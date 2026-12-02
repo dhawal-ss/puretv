@@ -30,6 +30,7 @@ import com.puretv.twitch.core.model.ChannelEmote
 import com.puretv.twitch.core.model.EmoteProvider
 import com.puretv.twitch.core.follows.FollowRow
 import com.puretv.twitch.core.follows.FollowedChannelsSource
+import com.puretv.twitch.core.follows.FollowStatus
 import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.StreamQuality
@@ -87,6 +88,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -131,6 +133,7 @@ class HomeViewModel(
     private val liveFollows: LiveFollowsMonitor,
     private val watchHistoryDao: WatchHistoryDao,
     private val vodProgressDao: VodProgressDao,
+    private val followStatus: FollowStatus,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
@@ -149,6 +152,10 @@ class HomeViewModel(
     // Cancel-and-replace so a resume + timer refresh landing together can't run
     // two overlapping loads that flicker isLoading against each other.
     private var refreshJob: Job? = null
+
+    // Declared above init on purpose: init's refresh() sets it, and a declaration
+    // below init would run its "= 0L" afterwards and wipe that out.
+    private var lastRefreshAt = 0L
 
     init {
         // "Continue watching": channels watched before, and broadcasts left part way.
@@ -215,10 +222,13 @@ class HomeViewModel(
                 if (!loggedIn) rebuildContinueWatching()
             }
         }
+        // A follow or unfollow in PureTV: the shared feed was dropped, so this asks
+        // again and "Live now" gains or loses the channel without a restart.
+        viewModelScope.launch {
+            followStatus.changes.drop(1).collect { refreshFollowedLive() }
+        }
         refresh()
     }
-
-    private var lastRefreshAt = 0L
 
     /**
      * The screen's refresh, on each return to it and on its poll. Skipped while a
@@ -243,8 +253,7 @@ class HomeViewModel(
             // follow list and then checking it. Through the shared monitor, so this
             // refresh is also the go-live banner's check and never doubles it.
             if (prefs.userId.isNotBlank()) {
-                runCatching { liveFollows.followedLive(prefs.userId) }
-                    .onSuccess { live -> _state.update { it.copy(followedLive = live.sortedByDescending { s -> s.viewerCount }) } }
+                refreshFollowedLive(prefs.userId)
             } else {
                 // Signed out (or just logged out): the last account's follows must
                 // not linger as a FOLLOWING hero above the sign-in panel.
@@ -259,6 +268,17 @@ class HomeViewModel(
             }
             refreshContinueLive()
         }
+    }
+
+    /**
+     * Followed "Live now" (Twitch follows and PureTV follows) through the shared
+     * monitor. The user id is read from settings each time, never kept in a field.
+     */
+    private suspend fun refreshFollowedLive(userId: String? = null) {
+        val id = userId ?: settings.flow.first().userId
+        if (id.isBlank()) return
+        runCatching { liveFollows.followedLive(id) }
+            .onSuccess { live -> _state.update { it.copy(followedLive = live.sortedByDescending { s -> s.viewerCount }) } }
     }
 
     /**
@@ -320,9 +340,9 @@ data class TvFollowingUiState(
 
 /**
  * Drives the Following destination (its own nav-rail entry, not just Home's
- * shelf). TV ships no local-pin store the way desktop does, so every row
- * comes straight from the Twitch follow graph and [FollowedChannelsSource.load]
- * always sees an empty pin list.
+ * shelf). Rows are the viewer's Twitch follows merged with PureTV follows (the
+ * source reads those itself, so [FollowedChannelsSource.load] gets no extra pins);
+ * a follow or unfollow made on the channel page reloads the list at once.
  *
  * Mirrors the desktop app's `FollowedRailViewModel`: a single in-flight load,
  * cancelled and replaced on [refresh] so a screen re-entry and a manual retry
@@ -335,6 +355,7 @@ data class TvFollowingUiState(
 class TvFollowingViewModel(
     private val source: FollowedChannelsSource,
     private val settings: AppSettingsStore,
+    private val followStatus: FollowStatus,
 ) : ViewModel() {
     private val _state = MutableStateFlow(TvFollowingUiState())
     val state: StateFlow<TvFollowingUiState> = _state.asStateFlow()
@@ -343,6 +364,10 @@ class TvFollowingViewModel(
 
     // Bumped on every sign-out; a load that started under an older count is stale.
     @Volatile private var signOutCount = 0
+
+    // Above init on purpose: init's refresh() sets it, and a declaration below init
+    // would run its "= 0L" afterwards and wipe that out.
+    private var lastRefreshAt = 0L
 
     /** Lowercased logins with their go-live bell on (press Menu on a channel to change). */
     val alertLogins: StateFlow<Set<String>> = settings.flow
@@ -377,10 +402,13 @@ class TvFollowingViewModel(
                 }
             }
         }
+        // A PureTV follow or unfollow: reload right away (not refreshIfStale, which
+        // would skip a change made within a few seconds of the last load).
+        viewModelScope.launch {
+            followStatus.changes.drop(1).collect { refresh() }
+        }
         refresh()
     }
-
-    private var lastRefreshAt = 0L
 
     /**
      * The screen's refresh when it opens. Skipped while a load is still running or

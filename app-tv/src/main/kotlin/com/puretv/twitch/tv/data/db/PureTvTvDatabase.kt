@@ -185,10 +185,60 @@ const val VOD_PROGRESS_CREATE_SQL =
         "`durationMs` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `title` TEXT NOT NULL, " +
         "`channelLogin` TEXT NOT NULL, `thumbnailUrl` TEXT NOT NULL, PRIMARY KEY(`vodId`))"
 
+/**
+ * A channel followed in PureTV itself (core's `LocalFollow`), kept on this TV for
+ * every future version: never cleared, never cached-and-dropped, and only ever
+ * migrated additively. Keyed by Twitch broadcaster id, so a renamed channel stays
+ * one row. Same table as the phone's.
+ */
+@Entity(tableName = "local_follows")
+data class LocalFollowEntity(
+    @PrimaryKey val broadcasterId: String,
+    val login: String,
+    val displayName: String,
+    val avatarUrl: String,
+    val followedAt: Long,
+)
+
+@Dao
+interface LocalFollowDao {
+    @Query("SELECT * FROM local_follows ORDER BY followedAt DESC")
+    fun observeAll(): Flow<List<LocalFollowEntity>>
+
+    @Query("SELECT * FROM local_follows ORDER BY followedAt DESC")
+    suspend fun all(): List<LocalFollowEntity>
+
+    /** Ignore, not replace: following again keeps the original followedAt. Returns -1 per skipped row. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(rows: List<LocalFollowEntity>): List<Long>
+
+    @Query("DELETE FROM local_follows WHERE broadcasterId = :broadcasterId")
+    suspend fun deleteById(broadcasterId: String)
+
+    @Query("DELETE FROM local_follows WHERE login = :login COLLATE NOCASE")
+    suspend fun deleteByLogin(login: String)
+}
+
+/**
+ * Must match Room's own `createSql` for [LocalFollowEntity] in `schemas/.../3.json`
+ * character for character (LocalFollowsMigrationTest checks it).
+ */
+const val LOCAL_FOLLOWS_CREATE_SQL =
+    "CREATE TABLE IF NOT EXISTS `local_follows` (`broadcasterId` TEXT NOT NULL, `login` TEXT NOT NULL, " +
+        "`displayName` TEXT NOT NULL, `avatarUrl` TEXT NOT NULL, `followedAt` INTEGER NOT NULL, " +
+        "PRIMARY KEY(`broadcasterId`))"
+
 /** Version 2 adds VOD resume. Additive only, so every existing row survives. */
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL(VOD_PROGRESS_CREATE_SQL)
+    }
+}
+
+/** Version 3 adds PureTV follows. Additive only, so every existing row survives. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(LOCAL_FOLLOWS_CREATE_SQL)
     }
 }
 
@@ -200,8 +250,9 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         WatchHistoryEntry::class,
         SearchHistoryEntry::class,
         VodProgressEntity::class,
+        LocalFollowEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class PureTvTvDatabase : RoomDatabase() {
@@ -211,6 +262,7 @@ abstract class PureTvTvDatabase : RoomDatabase() {
     abstract fun watchHistoryDao(): WatchHistoryDao
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun vodProgressDao(): VodProgressDao
+    abstract fun localFollowDao(): LocalFollowDao
 
     companion object {
         const val DB_NAME = "puretv_tv.db"
