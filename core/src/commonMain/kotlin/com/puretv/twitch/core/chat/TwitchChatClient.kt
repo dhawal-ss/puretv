@@ -267,6 +267,20 @@ internal object ChatLogin {
 /** Twitch rejects chat messages longer than 500 characters outright. */
 internal const val MAX_CHAT_MESSAGE_LENGTH = 500
 
+/** CTCP framing: a `/me` line is `\u0001ACTION text\u0001` on the wire, both ways. */
+internal const val CTCP_DELIMITER = '\u0001'
+internal const val ACTION_PREFIX = "\u0001ACTION "
+
+/**
+ * The PRIVMSG body for `/me [text]`: the CTCP ACTION form IRC clients use (and
+ * Twitch sends everyone else's `/me` lines in), with [text] trimmed so the closing
+ * delimiter survives [outgoingChatBody]'s 500-character clamp.
+ */
+internal fun actionChatBody(text: String): String {
+    val room = MAX_CHAT_MESSAGE_LENGTH - ACTION_PREFIX.length - 1
+    return ACTION_PREFIX + outgoingChatBody(text).take(room) + CTCP_DELIMITER
+}
+
 /**
  * The exact body [TwitchChatClient.sendMessage] puts on the wire for [message]:
  * line breaks neutralised to spaces and truncated to [MAX_CHAT_MESSAGE_LENGTH].
@@ -382,6 +396,7 @@ object TwitchIrcParser {
                 color = tags["color"].orEmpty().ifBlank { "#9B5DE5" },
                 badges = parseBadges(tags["badges"]),
                 userId = tags["user-id"].orEmpty(),
+                emoteSets = parseEmoteSets(tags["emote-sets"]),
             )
             // USERSTATE is sent on JOIN and after each of our own sends. It carries
             // our per-channel identity (channel sub/mod badges, color) — more
@@ -391,12 +406,17 @@ object TwitchIrcParser {
                 displayName = tags["display-name"].orEmpty(),
                 color = tags["color"].orEmpty().ifBlank { "#9B5DE5" },
                 badges = parseBadges(tags["badges"]),
+                emoteSets = parseEmoteSets(tags["emote-sets"]),
             )
             else -> null
         }
     }
 
-    private fun buildMessageEvent(tags: Map<String, String>, prefix: String, message: String, channel: String): ChatMessage? {
+    private fun buildMessageEvent(tags: Map<String, String>, prefix: String, rawMessage: String, channel: String): ChatMessage? {
+        // A /me line arrives as CTCP "\u0001ACTION text\u0001". Twitch counts its emote
+        // ranges in the inner text, so unwrap it before they are applied; left as is,
+        // every /me line showed "ACTION" and had its emotes cut off-by-eight.
+        val message = unwrapAction(rawMessage) ?: rawMessage
         val username = prefix.substringBefore("!").ifBlank { tags["display-name"].orEmpty() }
         if (username.isBlank()) return null
         val badges = parseBadges(tags["badges"])
@@ -421,6 +441,16 @@ object TwitchIrcParser {
             replyParentBody = tags["reply-parent-msg-body"]?.ifBlank { null },
             userId = tags["user-id"].orEmpty(),
         )
+    }
+
+    /** emote-sets=0,33,300374282 -> ["0", "33", "300374282"] */
+    private fun parseEmoteSets(raw: String?): List<String> =
+        raw.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** The text inside a CTCP ACTION (`/me`) body, or null when [body] is not one. */
+    internal fun unwrapAction(body: String): String? {
+        if (!body.startsWith(ACTION_PREFIX)) return null
+        return body.removePrefix(ACTION_PREFIX).removeSuffix(CTCP_DELIMITER.toString())
     }
 
     /** badges=broadcaster/1,subscriber/12 -> [Badge(broadcaster,1), Badge(subscriber,12)] */

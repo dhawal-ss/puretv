@@ -534,6 +534,7 @@ private fun ChatBadgeChip(text: String, bg: Color, fg: Color) {
 /** Section headings in the picker, matching desktop's `EmotePickerPanel`. */
 private fun EmoteSource.pickerLabel(): String = when (this) {
     EmoteSource.TWITCH_CHANNEL -> "Channel"
+    EmoteSource.TWITCH_USER -> "Your emotes"
     EmoteSource.TWITCH_GLOBAL -> "Global"
     EmoteSource.BTTV -> "BetterTTV"
     EmoteSource.FFZ -> "FrankerFaceZ"
