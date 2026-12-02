@@ -32,7 +32,8 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
-import com.puretv.twitch.core.model.ChannelInfo
+import com.puretv.twitch.core.chat.ChatUserCard
+import com.puretv.twitch.core.chat.messagesFrom
 import com.puretv.twitch.core.model.ChatMessage
 import java.time.Instant
 import java.time.LocalDate
@@ -40,26 +41,6 @@ import java.time.Period
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-
-/**
- * Who a chatter is, for the sheet a tap on their name opens. The name and colour
- * come from the tapped row, so the sheet has something to show at once; the
- * profile and follow date fill in as they load.
- */
-data class ChatUserCard(
-    val login: String,
-    val displayName: String,
-    val color: String,
-    /** The row whose name was tapped, offered for Reply when it can take one. */
-    val origin: ChatMessage? = null,
-    /** Helix (or anonymous GQL) profile: avatar and account creation date. Null until loaded or if it failed. */
-    val profile: ChannelInfo? = null,
-    val profileLoading: Boolean = true,
-    /** Null while loading or when it could not be found out; see [followedAt]. */
-    val followKnown: Boolean? = null,
-    /** ISO-8601, or null when [followKnown] is true and they do not follow. */
-    val followedAt: String? = null,
-)
 
 /**
  * The user card: avatar, name in their chat colour, login, account age, when they
@@ -81,9 +62,7 @@ internal fun ChatUserCardSheet(
 ) {
     val c = PureTvTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    val theirs = remember(messages, card.login) {
-        messages.filter { !it.isSystem && it.username.equals(card.login, ignoreCase = true) }.takeLast(MAX_RECENT)
-    }
+    val theirs = remember(messages, card.login) { messagesFrom(card.login, messages) }
     val nameColor = remember(card.color) { parseChatColor(card.color, c.primary) }
 
     ModalBottomSheet(
@@ -110,7 +89,7 @@ internal fun ChatUserCardSheet(
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
-                            card.profile?.displayName?.ifBlank { null } ?: card.displayName,
+                            card.shownName,
                             color = nameColor,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
@@ -224,5 +203,3 @@ private fun formatDateWithAge(iso: String): String? {
     }
     return "$formatted · $ageText"
 }
-
-private const val MAX_RECENT = 30
