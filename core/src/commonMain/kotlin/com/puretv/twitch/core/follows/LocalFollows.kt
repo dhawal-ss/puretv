@@ -193,7 +193,8 @@ object LocalFollowsFile {
             else -> throw IllegalArgumentException("That file isn't a PureTV follow list.")
         }
         val parsed = entries.take(MAX_ENTRIES).map { entry(it) }
-        val usable = parsed.filterNotNull().distinctFollows({ it.id }, { it.login })
+        // Entries that carry an id go first, so a duplicate without one never wins over it.
+        val usable = parsed.filterNotNull().sortedBy { it.id.isBlank() }.distinctFollows({ it.id }, { it.login })
         return LocalFollowsImport(usable, skipped = entries.size - usable.size)
     }
 
@@ -211,7 +212,10 @@ object LocalFollowsFile {
         return LocalFollow(id = id, login = login, displayName = name, avatarUrl = avatar, followedAt = followedAt)
     }
 
-    /** Display names: control characters out, at most 64 characters. */
+    /** Display names: control and text-direction characters out, at most 64 characters. */
     private fun cleanName(raw: String?): String =
-        raw.orEmpty().filterNot { it.isISOControl() || it == '‮' || it == '‭' }.trim().take(64)
+        raw.orEmpty().filterNot { it.isISOControl() || it.isBidiControl() }.trim().take(64)
+
+    private fun Char.isBidiControl(): Boolean =
+        this == '\u200E' || this == '\u200F' || this == '\u061C' || this in '\u202A'..'\u202E' || this in '\u2066'..'\u2069'
 }

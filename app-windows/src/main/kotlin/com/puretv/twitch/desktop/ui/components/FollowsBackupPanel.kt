@@ -102,7 +102,7 @@ fun FollowsBackupPanel(koin: Koin) {
                                 }
                                 LocalFollowsFile.decode(file.readText(Charsets.UTF_8))
                             }
-                            val added = status.importLocal(parsed.follows)
+                            val added = withContext(Dispatchers.Default) { status.importLocal(parsed.follows) }
                             importNote(added, alreadySaved = parsed.follows.size - added, skipped = parsed.skipped)
                         }
                     },

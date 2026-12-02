@@ -67,6 +67,18 @@ class LocalFollowsTest {
         assertEquals("a", LocalFollowsFile.decode("""[{"id":"1","login":"a","displayName":"  "}]""").follows.single().displayName)
     }
 
+    @Test fun everyTextDirectionCharacterIsStripped() {
+        val text = """[{"id":"1","login":"a","displayName":"A\u202Ab\u2066c\u2069d\u200Fe\u061C"}]"""
+        assertEquals("Abcde", LocalFollowsFile.decode(text).follows.single().displayName)
+    }
+
+    @Test fun aDuplicateWithAnIdWinsOverOneWithout() {
+        val text = """[{"login":"a"},{"id":"7","login":"A"}]"""
+        val follows = LocalFollowsFile.decode(text).follows
+        assertEquals(listOf("7"), follows.map { it.id })
+        assertEquals(1, LocalFollowsFile.decode(text).skipped)
+    }
+
     @Test fun negativeOrTextTimestampsBecomeUnknown() {
         val text = """[{"id":"1","login":"a","followedAt":-5},{"id":"2","login":"b","followedAt":"123"}]"""
         assertEquals(listOf(0L, 0L), LocalFollowsFile.decode(text).follows.map { it.followedAt })

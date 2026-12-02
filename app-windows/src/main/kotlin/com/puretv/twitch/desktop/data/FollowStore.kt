@@ -107,15 +107,21 @@ class FollowStore(
     }
 
     override suspend fun addAll(follows: List<LocalFollow>): Int = synchronized(lock) {
-        var list = _followed.value
+        // Sets instead of a scan per entry: an import can carry thousands of channels.
+        val list = _followed.value.toMutableList()
+        val ids = list.mapNotNullTo(HashSet()) { it.id.ifBlank { null } }
+        val logins = list.mapTo(HashSet()) { it.login.lowercase() }
         var added = 0
         for (f in follows) {
             if (f.login.isBlank()) continue
-            if (list.any { it.toLocal().matches(f.id, f.login) || it.login.equals(f.login, ignoreCase = true) }) continue
-            list = list + f.toChannel().stamped()
+            val login = f.login.lowercase()
+            if (login in logins || (f.id.isNotBlank() && f.id in ids)) continue
+            list += f.toChannel().stamped()
+            logins += login
+            if (f.id.isNotBlank()) ids += f.id
             added++
         }
-        if (added > 0) persistLocked(list)
+        if (added > 0) persistLocked(list.toList())
         added
     }
 
