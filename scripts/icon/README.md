@@ -6,6 +6,7 @@ icon at 1024 px, for reference and for anywhere else it's needed (store pages, t
 
 - `python3 android.py` writes the phone and TV launcher layers (foreground, background,
   monochrome) and the notification icon as vector drawables.
+- `python3 readme.py` writes the banner at the top of the repo README.
 - `python3 desktop_and_tv.py` writes the desktop `.ico`, `.icns` and `.png`, the window
   and tray icons, and the Android TV banner. It needs Google Chrome, ImageMagick 7 and,
   for the `.icns`, macOS.

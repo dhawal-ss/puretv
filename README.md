@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1>PureTV</h1>
+<img src="docs/images/banner.png" alt="PureTV" width="720">
 
 **Live streams without the ads. On Windows, Mac, Linux, your phone, and your TV.**
 
