@@ -65,6 +65,8 @@ sealed class ChatChange {
     data class DeleteUser(val login: String) : ChatChange()
     data class DeleteMessage(val id: String) : ChatChange()
     data class Modes(val update: ChatEvent.RoomState) : ChatChange()
+    /** The room's recent history, already moderated and marked [ChatMessage.isHistory], oldest first. */
+    data class History(val rows: List<ChatMessage>) : ChatChange()
 }
 
 /**
@@ -100,11 +102,21 @@ class ChatTimeline(
         events: List<ChatEvent>,
         onSelfState: (ChatEvent.SelfState) -> Unit = {},
         decorate: (ChatMessage) -> ChatMessage = { it },
+    ): List<ChatChange> = changesFor(events, onSelfState, decorate, history = false)
+
+    private fun changesFor(
+        events: List<ChatEvent>,
+        onSelfState: (ChatEvent.SelfState) -> Unit,
+        decorate: (ChatMessage) -> ChatMessage,
+        history: Boolean,
     ): List<ChatChange> {
         val out = ArrayList<ChatChange>(events.size)
+        fun incoming(message: ChatMessage): ChatMessage =
+            incoming(message, decorate).let { if (history) it.copy(isHistory = true) else it }
+        fun systemRow(text: String): ChatMessage = systemRow(text, history)
         for (event in events) {
             when (event) {
-                is ChatEvent.Message -> out += ChatChange.Add(incoming(event.message, decorate))
+                is ChatEvent.Message -> out += ChatChange.Add(incoming(event.message))
                 is ChatEvent.SelfState -> onSelfState(event)
                 // A moderator timed out or banned someone (target set): that user's rows
                 // are tombstoned rather than removed, so "<message deleted>" keeps the
@@ -121,16 +133,31 @@ class ChatTimeline(
                 // their message rather than nothing.
                 is ChatEvent.UserNotice -> {
                     event.systemMessage.ifBlank { null }?.let { out += ChatChange.Add(systemRow(it)) }
-                    event.raw?.takeIf { it.message.isNotBlank() }?.let { out += ChatChange.Add(incoming(it, decorate)) }
+                    event.raw?.takeIf { it.message.isNotBlank() }?.let { out += ChatChange.Add(incoming(it)) }
                 }
                 // Twitch telling the viewer why a send did not go through (or a room mode
                 // they ran into): show it instead of the message just vanishing.
                 is ChatEvent.Notice -> out += ChatChange.Add(systemRow(event.text))
                 is ChatEvent.RoomState -> out += ChatChange.Modes(event)
                 is ChatEvent.ConnectionState -> {}
+                // Built here, by the one collector, so its rows share this timeline's
+                // id counter and emote decoration with live rows.
+                is ChatEvent.History -> if (!history) historyRows(event.events, decorate)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { out += ChatChange.History(it) }
             }
         }
         return out
+    }
+
+    /**
+     * [events] from before the viewer joined as finished rows: moderation inside
+     * them already applied (a timeout tombstones that user's earlier lines), each
+     * marked [ChatMessage.isHistory], one row per message id.
+     */
+    private fun historyRows(events: List<ChatEvent>, decorate: (ChatMessage) -> ChatMessage): List<ChatMessage> {
+        val changes = changesFor(events, onSelfState = {}, decorate = decorate, history = true)
+        return ChatTimelineState().applying(changes).messages.distinctBy { it.id }
     }
 
     /** Mentions are viewer-relative, so they are worked out here where the login is known. */
@@ -138,9 +165,10 @@ class ChatTimeline(
         decorate(message).copy(mentionsSelf = ChatModeration.mentionsSelf(message.message, selfLogin()))
 
     /** A non-user row (sub and raid notices, "chat cleared"): no name, no badges. */
-    private fun systemRow(text: String): ChatMessage = ChatMessage(
+    private fun systemRow(text: String, history: Boolean): ChatMessage = ChatMessage(
         // "sys-" never collides with Twitch's UUID ids or the "self-" echo ids (list keys).
         id = "sys-" + (systemCounter++).toString(),
+        isHistory = history,
         channel = channel,
         username = "",
         displayName = "",
@@ -188,6 +216,16 @@ fun ChatTimelineState.applying(changes: List<ChatChange>, max: Int = MAX_CHAT_RO
                 if (mentions.isNotEmpty() || pings != null) ChatModeration.markMessageDeletedInPlace(pings(), change.id)
             }
             is ChatChange.Modes -> newModes = newModes.merge(change.update)
+            // History goes above everything already shown, minus any line that arrived
+            // live first. It never pings: those mentions are old news.
+            is ChatChange.History -> {
+                val shown = rows.mapTo(HashSet(rows.size)) { it.id }
+                val older = change.rows.filter { it.id !in shown }
+                if (older.isNotEmpty()) {
+                    rows.addAll(0, older)
+                    rowsChanged = true
+                }
+            }
         }
     }
 

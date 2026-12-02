@@ -810,7 +810,8 @@ class StreamViewModel(
             _state.update { it.copy(canChat = saved?.accessToken != null && saved.login != null, selfLogin = saved?.login) }
             // Each redial reads the sign-in again: the token is refreshed about every 4 hours
             // while a stream can stay open far longer.
-            chatClient.connect(channelLogin, saved?.accessToken, saved?.login) {
+            val loadHistory = settingsStore.settings.value.chatHistory
+            chatClient.connect(channelLogin, saved?.accessToken, saved?.login, loadHistory) {
                 settingsStore.loadTokens()?.let { it.accessToken to it.login } ?: (null to null)
             }
             // A busy chat arrives in batches (about ten a second), each applied in one

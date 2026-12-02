@@ -65,6 +65,8 @@ val coreModule = module {
     // Chat
     factory { TwitchChatClient(get()) }
     single { com.puretv.twitch.core.chat.BadgeRepository(get()) }
+    // Follow dates for the chat user card (public api.ivr.fi; Helix needs moderator scopes).
+    single { com.puretv.twitch.core.chat.FollowAgeClient(get()) }
     // Slash commands typed in the composer (Helix calls since Twitch retired IRC commands).
     single { com.puretv.twitch.core.chat.ChatCommandHandler(get()) }
 

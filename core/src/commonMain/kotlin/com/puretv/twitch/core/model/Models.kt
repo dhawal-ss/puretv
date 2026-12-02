@@ -149,6 +149,9 @@ data class ChatMessage(
     /** The author's numeric Twitch id (IRC `user-id` tag). Blank when unknown, for
      *  example on system rows. Looks up per-user extras such as 7TV name paints. */
     val userId: String = "",
+    /** Loaded from the recent-messages service when chat opened, not seen live.
+     *  Drawn slightly dimmed so the viewer can tell where live chat starts. */
+    val isHistory: Boolean = false,
 )
 
 /** A non-base emote drawn over a base emote (7TV zero-width / overlay cosmetics). */
@@ -213,6 +216,12 @@ sealed class ChatEvent {
      * for it; [text] is already written for people.
      */
     data class Notice(val msgId: String, val text: String) : ChatEvent()
+    /**
+     * The room's recent chat from before the viewer joined (see `RecentMessages`),
+     * sent once per joined channel, possibly after the first live lines. [events]
+     * are in the order they happened: messages, notices and moderation.
+     */
+    data class History(val channel: String, val events: List<ChatEvent>) : ChatEvent()
 }
 
 @Serializable
@@ -302,6 +311,10 @@ data class AppSettings(
     val chatTimestamps: Boolean = false,
     val animateEmotes: Boolean = true,
     val chatFraction: Float = 0.5f,
+    // Show the room's last messages from before you joined (recent-messages service).
+    val chatHistory: Boolean = true,
+    // The one-time "uploaded images are public" notice was accepted. Android phone only.
+    val imageUploadNoticeSeen: Boolean = false,
 
     // UI
     val theme: String = "dark", // palette key: dark (Violet Dusk), ember, teal, amoled, forest

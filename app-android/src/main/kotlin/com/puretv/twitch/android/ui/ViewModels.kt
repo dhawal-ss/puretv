@@ -4,7 +4,9 @@ import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
+import android.net.Uri
 import com.puretv.twitch.android.data.AppSettingsStore
+import com.puretv.twitch.android.data.ImageUploader
 import com.puretv.twitch.android.data.SessionManager
 import com.puretv.twitch.android.data.db.CachedStreamDao
 import com.puretv.twitch.android.data.db.SearchHistoryDao
@@ -38,6 +40,9 @@ import com.puretv.twitch.core.chat.TwitchChatClient
 import com.puretv.twitch.core.chat.applying
 import com.puretv.twitch.core.chat.batchedEvery
 import com.puretv.twitch.core.chat.buildSelfEcho
+import com.puretv.twitch.core.chat.canReplyTo
+import com.puretv.twitch.core.chat.FollowAgeClient
+import com.puretv.twitch.android.ui.components.ChatUserCard
 import com.puretv.twitch.core.chat.localNoticeRow
 import com.puretv.twitch.core.chat.outgoingChatBody
 import com.puretv.twitch.core.emotes.EmoteRepository
@@ -88,13 +93,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -586,7 +591,21 @@ data class StreamUiState(
     val lowLatency: Boolean = false,
     /** Settings > Even out loud and quiet audio, also switchable from the player controls. */
     val audioNormalizer: Boolean = false,
+    /** The message the composer is replying to (a double-tap on it), if any. */
+    val replyingTo: ChatMessage? = null,
+    /** The chatter whose name was tapped, while their card is open. */
+    val userCard: ChatUserCard? = null,
+    /** 0..1 while a picked image uploads; null otherwise. */
+    val imageUploadProgress: Float? = null,
+    /** The one-time "uploads are public" notice was accepted. */
+    val imageUploadNoticeSeen: Boolean = false,
 )
+
+/** How a chat image upload ended, delivered once to the chat panel. */
+sealed interface ImageUploadResult {
+    data class Uploaded(val link: String) : ImageUploadResult
+    data class Failed(val message: String) : ImageUploadResult
+}
 
 @OptIn(UnstableApi::class)
 class StreamViewModel(
@@ -604,18 +623,21 @@ class StreamViewModel(
     private val playableStreamCache: PlayableStreamCache,
     private val badgeRepository: BadgeRepository,
     private val sevenTvEventClient: SevenTvEventClient,
+    private val followAgeClient: FollowAgeClient,
+    private val imageUploader: ImageUploader,
     private val chatCommands: ChatCommandHandler,
     private val userEmoteRepository: UserEmoteRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(StreamUiState())
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
 
-    /**
-     * Logins the viewer asked to see with `/user name` (or `/usercard`). Nothing
-     * collects this yet; while nothing does, the command says so in chat instead.
-     */
-    private val _userCardRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val userCardRequests: SharedFlow<String> = _userCardRequests.asSharedFlow()
+    // Buffered, so a result that lands while the panel is being recreated (rotation)
+    // waits for it instead of being lost.
+    private val _imageUploads = Channel<ImageUploadResult>(Channel.BUFFERED)
+    val imageUploads: Flow<ImageUploadResult> = _imageUploads.receiveAsFlow()
+
+    // The open user card's lookups; replaced when another name is tapped.
+    private var userCardJob: Job? = null
 
     // Identity for the optimistic local echo of our own sent messages: Twitch never
     // echoes your own PRIVMSG back. Login comes from the stored session, the rest
@@ -754,6 +776,11 @@ class StreamViewModel(
             }
         }
         viewModelScope.launch {
+            settingsStore.flow.map { it.imageUploadNoticeSeen }.distinctUntilChanged().collect { seen ->
+                _state.update { it.copy(imageUploadNoticeSeen = seen) }
+            }
+        }
+        viewModelScope.launch {
             // Anonymous (read-only) IRC login when the user hasn't authenticated yet,
             // `TwitchChatClient` falls back to a `justinfanNNNN` identity for `null`.
             // Sending requires a real OAuth token (see Section 5.1).
@@ -775,7 +802,7 @@ class StreamViewModel(
             val username = settings.username.takeIf { it.isNotBlank() }
             selfLogin = username
             _state.update { it.copy(isLoggedIn = token != null, selfLogin = username) }
-            chatClient.connect(channelLogin, token, username)
+            chatClient.connect(channelLogin, token, username, loadHistory = settings.chatHistory)
             // A busy chat arrives in batches (about ten a second), each applied in
             // one state update instead of one per message. Core's ChatTimeline holds
             // the chat rules every app shares (moderation tombstones, sub and raid
@@ -843,6 +870,80 @@ class StreamViewModel(
         }
     }
 
+    /** Starts a reply to [message] (a double-tap, or Reply on the user card). */
+    fun startReply(message: ChatMessage) {
+        if (message.canReplyTo()) _state.update { it.copy(replyingTo = message) }
+    }
+
+    fun cancelReply() {
+        _state.update { it.copy(replyingTo = null) }
+    }
+
+    /**
+     * Opens the card for [message]'s author: name and colour at once, then the
+     * profile (avatar, account age) and when they followed this channel.
+     */
+    fun openUserCard(message: ChatMessage) {
+        if (message.isSystem || message.username.isBlank()) return
+        openUserCard(message.username.lowercase(), message.displayName, message.color, origin = message)
+    }
+
+    private fun openUserCard(login: String, displayName: String, color: String, origin: ChatMessage?) {
+        userCardJob?.cancel()
+        _state.update {
+            it.copy(userCard = ChatUserCard(login = login, displayName = displayName, color = color, origin = origin))
+        }
+        // Only this card: a lookup finishing after another name was tapped is dropped.
+        fun updateCard(change: (ChatUserCard) -> ChatUserCard) = _state.update { s ->
+            val card = s.userCard
+            if (card != null && card.login == login) s.copy(userCard = change(card)) else s
+        }
+        userCardJob = viewModelScope.launch {
+            launch {
+                val profile = runCatching { channelRepository.getChannel(login) }.getOrNull()
+                updateCard { it.copy(profile = profile, profileLoading = false) }
+            }
+            launch {
+                val follow = followAgeClient.load(login, channelLogin)
+                updateCard { it.copy(followKnown = follow != null, followedAt = follow?.followedAt) }
+            }
+        }
+    }
+
+    fun dismissUserCard() {
+        userCardJob?.cancel()
+        _state.update { it.copy(userCard = null) }
+    }
+
+    /** The viewer accepted the one-time notice that uploaded images are public. */
+    fun acceptImageUploadNotice() {
+        _state.update { it.copy(imageUploadNoticeSeen = true) }
+        viewModelScope.launch { settingsStore.update { it.copy(imageUploadNoticeSeen = true) } }
+    }
+
+    /** Uploads a picked image; the link (or why not) arrives on [imageUploads]. One at a time. */
+    fun uploadImage(uri: Uri) {
+        if (_state.value.imageUploadProgress != null) return
+        _state.update { it.copy(imageUploadProgress = 0f) }
+        viewModelScope.launch {
+            var shown = 0f
+            val result = imageUploader.upload(uri) { progress ->
+                // Ktor reports every chunk; a few dozen screen updates are plenty.
+                if (progress - shown >= 0.02f || progress >= 1f) {
+                    shown = progress
+                    _state.update { s -> if (s.imageUploadProgress != null) s.copy(imageUploadProgress = progress) else s }
+                }
+            }
+            _state.update { it.copy(imageUploadProgress = null) }
+            _imageUploads.send(
+                result.fold(
+                    onSuccess = { ImageUploadResult.Uploaded(it) },
+                    onFailure = { ImageUploadResult.Failed(it.message ?: "Couldn't upload the image.") },
+                ),
+            )
+        }
+    }
+
     /**
      * What the composer sends. Slash commands (`/block`, `/ban`, `/w`, ...) are Helix
      * calls since Twitch retired IRC commands; core runs them and the result shows as
@@ -857,10 +958,12 @@ class StreamViewModel(
         when (val outcome = chatCommands.handle(text, room)) {
             is ChatSendOutcome.SendMessage -> sendAndEcho(outcome.wireText, outcome.echoText)
             is ChatSendOutcome.Notice -> showNotice(outcome.text)
-            is ChatSendOutcome.ShowUser ->
-                if (_userCardRequests.subscriptionCount.value == 0 || !_userCardRequests.tryEmit(outcome.login)) {
-                    showNotice("User cards aren't available here yet.")
-                }
+            is ChatSendOutcome.ShowUser -> {
+                // `/user name`: their card, dressed from their latest line here if they have one.
+                val login = outcome.login.lowercase()
+                val last = _state.value.chatMessages.lastOrNull { !it.isSystem && it.username.equals(login, ignoreCase = true) }
+                openUserCard(login, last?.displayName ?: outcome.login, last?.color.orEmpty(), origin = null)
+            }
             ChatSendOutcome.Done -> {}
         }
     }
@@ -885,7 +988,10 @@ class StreamViewModel(
 
     /** Sends [wireText] and echoes [echoText] (the same, except for `/me`, which echoes just its words). */
     private suspend fun sendAndEcho(wireText: String, echoText: String) {
-        chatClient.sendMessage(channelLogin, wireText)
+        // Twitch threads it under the parent from the tag; our echo shows the same line above it.
+        // Commands never get here, so a reply only ever goes with a chat line.
+        val replyParent = _state.value.replyingTo
+        chatClient.sendMessage(channelLogin, wireText, replyParent?.id)
         // Optimistic local echo: Twitch never sends our own message back, so render
         // it ourselves or the sender never sees what they typed. outgoingChatBody
         // mirrors the wire clamp, so the echo never shows more than was sent. The
@@ -899,10 +1005,11 @@ class StreamViewModel(
             channel = channelLogin,
             text = outgoingChatBody(echoText),
             timestamp = System.currentTimeMillis(),
+            replyParent = replyParent,
             emoteIndex = selfEchoIndex,
         )
         val echoed = listOf(ChatChange.Add(echo))
-        _state.update { it.withChat(echoed) }
+        _state.update { it.withChat(echoed).copy(replyingTo = null) }
     }
 
     /**
@@ -1111,6 +1218,10 @@ class SettingsViewModel(private val settingsStore: AppSettingsStore) : ViewModel
 
     fun setShowBadges(enabled: Boolean) = viewModelScope.launch {
         settingsStore.update { it.copy(showBadges = enabled) }
+    }
+
+    fun setChatHistory(enabled: Boolean) = viewModelScope.launch {
+        settingsStore.update { it.copy(chatHistory = enabled) }
     }
 
     fun setPreferredQuality(quality: com.puretv.twitch.core.model.StreamQuality) = viewModelScope.launch {

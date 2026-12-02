@@ -154,6 +154,8 @@ val androidModule = module {
     // the leave/return pause rules, shared by the stream screen and MainActivity.
     single { BackgroundPlayback(get(), get()) }
     single { AndroidUpdateManager(get()) }
+    // Chat image sharing (i.nuuls.com).
+    single { com.puretv.twitch.android.data.ImageUploader(androidContext(), get()) }
 
     // --- ViewModels --------------------------------------------------------
     // get() resolves each constructor argument by type, so argument order does
@@ -164,7 +166,7 @@ val androidModule = module {
     viewModel { BrowseViewModel(get(), get()) }
     viewModel { SearchViewModel(get(), get()) }
     viewModel { (gameId: String) -> CategoryViewModel(gameId, get()) }
-    viewModel { (channelLogin: String) -> StreamViewModel(channelLogin, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { (channelLogin: String) -> StreamViewModel(channelLogin, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { (channelLogin: String) -> ChannelViewModel(channelLogin, get(), get(), get()) }
     viewModel { (launch: VodLaunch) -> VodPlayerViewModel(launch, get(), get(), get(), get(), get(), get(), get()) }
     viewModel { SettingsViewModel(get()) }

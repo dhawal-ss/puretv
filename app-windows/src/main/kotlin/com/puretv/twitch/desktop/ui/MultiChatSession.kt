@@ -159,7 +159,8 @@ class MultiChatSession(
                 var joined = false
                 launch { loadEmotes() }
                 // Each redial reads the sign-in again, so a refreshed token is picked up.
-                chatClient.connect(login, saved?.accessToken, saved?.login) {
+                val loadHistory = settingsStore.settings.value.chatHistory
+                chatClient.connect(login, saved?.accessToken, saved?.login, loadHistory) {
                     settingsStore.loadTokens()?.let { it.accessToken to it.login } ?: (null to null)
                 }
                 chatClient.events.batchedEvery().collect { batch ->
@@ -320,6 +321,8 @@ internal fun eventsForRoom(batch: List<ChatEvent>, login: String, joined: Boolea
                     open = true // a row from this room proves its connection is up
                     mine += event
                 }
+            // Names its room, so the previous room's history can never land here.
+            is ChatEvent.History -> if (event.channel.equals(login, ignoreCase = true)) mine += event
             is ChatEvent.UserNotice -> {
                 val room = event.raw?.channel
                 if (room != null) {
