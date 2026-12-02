@@ -196,22 +196,16 @@ class HomeViewModel(
                 when (session) {
                     is SessionState.LoggedOut ->
                         _state.update { it.copy(isLoggedIn = false, isLoading = it.topStreams.isEmpty(), error = null) }
-                    is SessionState.LoggedIn -> {
-                        userId = session.userId
-                        loadLoggedInHome()
-                    }
+                    is SessionState.LoggedIn -> loadLoggedInHome()
                 }
             }
         }
-        // A follow or unfollow made on twitch.tv: the shared feed was dropped, so
-        // this asks Twitch again and "Live now" gains or loses the channel.
+        // A follow or unfollow (in PureTV, or on twitch.tv): the shared feed was
+        // dropped, so this asks again and "Live now" gains or loses the channel.
         viewModelScope.launch {
             followStatus.changes.drop(1).collect { refreshFollowedLive() }
         }
     }
-
-    /** The signed-in viewer's id, for "Live now"; set by the session collector. */
-    @Volatile private var userId: String = ""
 
     /**
      * Followed "Live now", asked of Twitch directly (one /streams/followed call)
@@ -222,7 +216,10 @@ class HomeViewModel(
      * Following) fetched reuses that answer, and a go-live it sees is announced.
      */
     private suspend fun refreshFollowedLive() {
-        val id = userId.ifBlank { return }
+        // Read from the session, not a field: a field declared below init was reset to
+        // "" by its own initializer after the session collector had set it, so every
+        // refresh after the first load quietly did nothing.
+        val id = (sessionManager.state.value as? SessionState.LoggedIn)?.userId ?: return
         runCatching { liveFollows.followedLive(id) }
             .onSuccess { live -> _state.update { it.copy(followedLive = live.sortedByDescending { s -> s.viewerCount }) } }
     }
