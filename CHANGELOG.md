@@ -11,6 +11,136 @@ release notes automatically.
 
 ---
 
+## Android 1.6.0 - 2026-12-02
+
+The big one: follow channels right from PureTV, a much better chat, and swipe controls on the player.
+
+### New
+- **Follow from inside PureTV.** Tap Follow and the channel is saved in
+  PureTV right away, kept through updates, and listed in Following and Live now
+  next to the channels you follow on Twitch. Twitch only lets its own apps
+  change Twitch follows, so for those PureTV opens twitch.tv and checks again
+  when you come back. You can export your PureTV follows from Settings and
+  import them on another phone or the desktop app. Thanks to drewbitt for the idea
+  ([#44](https://github.com/dhawal-ss/puretv/discussions/44)).
+- **Chat opens with what you missed.** The last messages from before you joined
+  show up slightly faded, so you're not staring at an empty chat. You can turn
+  this off in Settings, Chat.
+- **Tap a name to see who it is:** profile picture, when they joined Twitch,
+  when they followed the channel, and what they've said in chat. Long-press a
+  name to mention them, double-tap a message to reply to it, and long-press a
+  message to copy it.
+- **Share images in chat.** Tap the picture button, pick a photo, and PureTV
+  uploads it to i.nuuls.com and puts the link in your message (and on your
+  clipboard). Location and other hidden photo details are removed first.
+- **Chat commands work.** /block, /unblock, /w, /ban, /timeout, /unban, /clear,
+  /delete, /slow, /followers, /subscribers, /emoteonly, /uniquechat, /color and
+  /announce now do what they say, and tell you when Twitch says no. Type /help
+  for the list.
+- **Swipe for brightness and volume.** Swipe up or down on the left of the
+  video for brightness, on the right for volume. You can turn it off in
+  Settings, Playback.
+- **Double-tap to skip on past broadcasts.** Double-tap the left or right side
+  to jump 10 seconds; keep tapping to go further.
+- **See how long a stream has been live** on every live thumbnail.
+- **A new icon:** the PureTV P with a play button, on a violet circle. It
+  follows your phone's themed icons too.
+
+### Fixed
+- **Your sub emotes show up.** Emotes from channels you're subscribed to now
+  appear in suggestions and the emote picker, and as pictures in what you send.
+- **Animated emotes move.** They used to sit on their first frame. If you'd
+  rather they didn't, Settings, Chat, Animate emotes turns them off.
+- **Big animated emotes no longer stay blank** in busy chats.
+- **The video no longer sits under the status bar** in portrait.
+- **/me messages look right,** without a stray "ACTION".
+- The viewer count shows once while you watch, not twice.
+- **Live now on Home keeps up.** Following or unfollowing a channel used to
+  show up there only after restarting the app.
+
+### Good to know
+- **Sign out and back in once** to use the new chat commands and see all of
+  your own emotes. Until then everything else keeps working and you stay
+  signed in.
+- **PureTV is now under the GNU GPL v3** instead of MIT. It's still free and
+  open source; the difference is that anyone who shares a changed version has
+  to keep it open too.
+
+Thanks to algernon-shrike for the long list of ideas in
+[#46](https://github.com/dhawal-ss/puretv/issues/46): most of this release
+came from it.
+
+## Android TV 1.6.0 - 2026-12-02
+
+Follow channels from your TV, chat that moves, and a better idea of what's on.
+
+### New
+- **Follow channels from the TV.** Press Follow on a channel's page and
+  PureTV keeps it on your TV, kept through updates, next to your Twitch follows
+  in Following and Live now. Channels you follow only in PureTV get a small
+  "PureTV follow" note. Thanks to drewbitt for the idea
+  ([#44](https://github.com/dhawal-ss/puretv/discussions/44)).
+- **Chat opens with what you missed.** The last messages from before you tuned
+  in show up slightly faded. You can turn this off in Settings, Chat.
+- **See how long a stream has been live** on every live card.
+- **A new icon and banner.** The banner spells PureTV with the new P, the one
+  with a play button in it.
+
+### Fixed
+- **Animated emotes move.** They used to sit on their first frame. If you'd
+  rather they didn't, Settings, Chat, Animate emotes turns them off.
+- **Big animated emotes no longer stay blank** in busy chats.
+- **You can get from the search box to the results.** The remote used to get
+  stuck in the box; press down, or the keyboard's search key, to move to what
+  it found.
+- **Channel pages fit on screen.** On channels without a banner, the profile
+  picture used to fill the whole screen and hide the buttons.
+
+### Good to know
+- **PureTV is now under the GNU GPL v3** instead of MIT. It's still free and
+  open source; the difference is that anyone who shares a changed version has
+  to keep it open too.
+
+## 1.18.0 - 2026-12-02
+
+Animated emotes, user cards and chat commands come to the desktop app.
+
+### New
+- **Your PureTV follows and Twitch follows live together.** Channels you
+  follow in PureTV now sit next to the ones you follow on Twitch in the side
+  rail, Following and Home, and the ones you saved before carry over. Export
+  and import them from Settings to move them to another computer or to the
+  phone app.
+- **Click a name in chat to see who it is:** profile picture, when they joined
+  Twitch, when they followed the channel, and what they've said in chat.
+- **Chat opens with what you missed.** The last messages from before you
+  joined show up slightly faded. You can turn this off in Settings.
+- **Chat commands work.** /block, /unblock, /w, /ban, /timeout, /unban, /clear,
+  /delete, /slow, /followers, /subscribers, /emoteonly, /uniquechat, /color and
+  /announce now do what they say, and tell you when Twitch says no. Type /help
+  for the list.
+- **A new icon:** the PureTV P with a play button, on a violet circle, in the
+  taskbar, Dock and tray.
+
+### Fixed
+- **GIF emotes are animated.** Twitch and FFZ animated emotes used to show as a
+  still picture. Thanks to retroaiwa for reporting it
+  ([#45](https://github.com/dhawal-ss/puretv/issues/45)).
+- **Your sub emotes show up** in suggestions and the emote picker.
+- **Channel pages show the channel's name again** on normal-sized windows.
+  The buttons used to crowd it out.
+- **Reply only shows up where it works.** Messages Twitch can't take replies
+  to, like system notices, no longer offer it.
+- **Search is ready to type into** as soon as you open it.
+
+### Good to know
+- **Sign out and back in once** to use the new chat commands and see all of
+  your own emotes. Until then everything else keeps working and you stay
+  signed in.
+- **PureTV is now under the GNU GPL v3** instead of MIT. It's still free and
+  open source; the difference is that anyone who shares a changed version has
+  to keep it open too.
+
 ## Android 1.5.1 - 2026-12-02
 
 You stay signed in again.

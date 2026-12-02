@@ -1,6 +1,6 @@
 {
-  "versionCode": 13,
-  "versionName": "1.5.1",
+  "versionCode": 14,
+  "versionName": "1.6.0",
   "apkUrl": "https://github.com/dhawal-ss/puretv/releases/download/tv-latest/PureTV-FireTV-AndroidTV.apk",
-  "notes": "You stay signed in again. 1.5.0 signed you out of Twitch every few hours; 1.5.1 fixes that. If you were signed out, sign in once more and it will stick.\n\nStill on 1.4 or older? This button can't update you. Uninstall PureTV and sideload 1.5.1 from the GitHub releases page instead (see the 1.5.0 notes there)."
+  "notes": "Follow channels from your TV, chat that opens with what you missed, and how long each stream has been live. Animated emotes move now, the remote can get from the search box to the results, channel pages fit on screen, and there's a new icon.\n\nStill on 1.4 or older? This button can't update you. Uninstall PureTV and sideload 1.6.0 from the GitHub releases page instead."
 }
