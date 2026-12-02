@@ -83,13 +83,19 @@ class TwitchApiClient(
         }.body()
     }
 
-    /** GET /streams — by user login(s) and/or game id(s). */
-    suspend fun getStreams(userLogins: List<String> = emptyList(), gameIds: List<String> = emptyList(), first: Int = 20): List<StreamInfo> {
+    /** GET /streams — by user login(s), user id(s) and/or game id(s). Up to 100 users per call. */
+    suspend fun getStreams(
+        userLogins: List<String> = emptyList(),
+        gameIds: List<String> = emptyList(),
+        first: Int = 20,
+        userIds: List<String> = emptyList(),
+    ): List<StreamInfo> {
         val resp: HelixEnvelope<StreamInfo> = withRateLimitRetry {
             authedClient().get("${TwitchConfig.API_BASE}/streams") {
                 header("Client-Id", TwitchConfig.CLIENT_ID)
                 tokenProvider()?.let { header("Authorization", "Bearer $it") }
                 userLogins.forEach { parameter("user_login", it) }
+                userIds.forEach { parameter("user_id", it) }
                 gameIds.forEach { parameter("game_id", it) }
                 parameter("first", first.toString())
             }.body()

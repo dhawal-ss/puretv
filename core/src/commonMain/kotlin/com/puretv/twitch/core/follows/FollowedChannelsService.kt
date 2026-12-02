@@ -62,6 +62,9 @@ class FollowedChannelsService(
     // Each app points this at its LiveFollowsMonitor, so the rail and the go-live
     // alerts share one /streams/followed request instead of making one each.
     private val followedLive: suspend (userId: String) -> List<StreamInfo> = { api.getFollowedStreams(it) },
+    // PureTV follows kept on this device (phone). Read fresh on every load and unioned
+    // with the Twitch list, so a Twitch refresh can never drop one. Null: none (TV).
+    private val localFollows: LocalFollowStore? = null,
 ) : FollowedChannelsSource {
     // Several loaders run at once (the rail in each window, Following, the multi-stream
     // picker), so the cache is an immutable map swapped whole: a reader never sees it
@@ -88,15 +91,33 @@ class FollowedChannelsService(
         // Something followed on twitch.tv after the cached list was fetched still shows
         // up the moment it goes live: /streams/followed already knows about it.
         val liveFollows = followedLive.await()
+        val pins = (localPins + localFollows?.let { store -> resilientChunk { store.all() } }.orEmpty().map { it.toRef() })
+            .distinctFollows({ it.id }, { it.login })
+        val remoteIds = remote.mapTo(HashSet()) { it.id }
+        val remoteLogins = remote.mapTo(HashSet()) { it.login.lowercase() }
+        fun onTwitch(ref: FollowedRef) = (ref.id.isNotBlank() && ref.id in remoteIds) || ref.login.lowercase() in remoteLogins
+        val pinOnly = pins.filterNot(::onTwitch)
+        val pinOnlyLogins = pinOnly.mapTo(HashSet()) { it.login.lowercase() }
+        // The live feed may carry PureTV follows too; anything else in it that is not
+        // in the follow list yet was just followed on twitch.tv.
         val newlyFollowed = liveFollows.orEmpty()
             .map { FollowedRef(it.userId, it.userLogin, it.userName) }
-        val refs = (remote + newlyFollowed + localPins).distinctBy { it.login.lowercase() }
-        val remoteLogins = remote.mapTo(HashSet()) { it.login.lowercase() }
-        // With /streams/followed in hand only local pins the user does not follow on
-        // Twitch still need a per-channel check; without it, every ref does.
-        val toCheck = if (liveFollows == null) refs else localPins.filter { it.login.lowercase() !in remoteLogins }
-        val streamChunks = toCheck.map { it.login }.chunked(100)
-            .map { chunk -> async { resilientChunk { api.getStreams(userLogins = chunk, first = 100) } } }
+        val refs = (remote + newlyFollowed + pins).distinctFollows({ it.id }, { it.login })
+        // With /streams/followed in hand only pins the user does not follow on Twitch
+        // still need a check; without it, every ref does. By id where there is one
+        // (`/streams?user_id=`), by login for legacy pins saved without an id.
+        val toCheck = if (liveFollows == null) {
+            refs
+        } else {
+            // A feed that already carries PureTV follows (the phone's) needs no second look.
+            val feedIds = liveFollows.mapTo(HashSet()) { it.userId }
+            val feedLogins = liveFollows.mapTo(HashSet()) { it.userLogin.lowercase() }
+            pinOnly.filterNot { (it.id.isNotBlank() && it.id in feedIds) || it.login.lowercase() in feedLogins }
+        }
+        val streamChunks = toCheck.filter { it.id.isNotBlank() }.map { it.id }.chunked(100)
+            .map { chunk -> async { resilientChunk { api.getStreams(userIds = chunk, first = 100) } } } +
+            toCheck.filter { it.id.isBlank() }.map { it.login }.chunked(100)
+                .map { chunk -> async { resilientChunk { api.getStreams(userLogins = chunk, first = 100) } } }
         // Only resolve profiles we don't already have. Blank-id refs (e.g. legacy local
         // pins saved without an id) are skipped; they render with the initial fallback.
         val missingIds = refs.filter { profileCache[it.login.lowercase()] == null && it.id.isNotBlank() }.map { it.id }
@@ -107,7 +128,7 @@ class FollowedChannelsService(
         // cached. Remaining avatars fill in after enrichment below.
         val live: List<StreamInfo> = (liveFollows.orEmpty() + streamChunks.awaitAll().flatten())
             .distinctBy { it.userLogin.lowercase() }
-        onLive(buildFollowedList(refs, live, profileCache))
+        onLive(buildFollowedList(refs, live, profileCache, pinOnlyLogins))
 
         // Best-effort enrichment. A failed /users chunk leaves that chunk's avatars as
         // initials; successful chunks still populate the cache.
@@ -116,7 +137,7 @@ class FollowedChannelsService(
         }
         if (fetched.isNotEmpty()) profileCache = profileCache + fetched
 
-        buildFollowedList(refs, live, profileCache)
+        buildFollowedList(refs, live, profileCache, pinOnlyLogins)
     }
 
     override fun clear() {

@@ -23,6 +23,8 @@ class FollowStatusTest {
         var singleChecks = 0
         var listReads = 0
         var invalidations = 0
+        var localInvalidations = 0
+        val local = InMemoryLocalFollowStore()
 
         val status = FollowStatus(
             checkOne = { _, id ->
@@ -37,8 +39,12 @@ class FollowStatusTest {
             },
             onFollowsChanged = { invalidations++ },
             recheckDelay = 3.seconds,
+            local = local,
+            onLocalFollowsChanged = { localInvalidations++ },
         )
     }
+
+    private fun lf(id: String, login: String) = LocalFollow(id, login, login)
 
     @Test fun singleCheckRecordsTheAnswer() = runTest {
         val h = Harness()
@@ -157,6 +163,91 @@ class FollowStatusTest {
         h.status.checkAll("me", emptyList())
         assertEquals(0, h.singleChecks)
         assertEquals(0, h.listReads)
+    }
+
+    @Test fun followingInPureTvSavesAtOnceAndTellsListeners() = runTest {
+        val h = Harness()
+        h.status.followLocally(lf("42", "chan"))
+        assertEquals(listOf("chan"), h.local.follows.value.map { it.login })
+        assertEquals(1, h.status.changes.value)
+        assertEquals(1, h.localInvalidations, "the live feed is dropped so Home picks it up")
+        assertEquals(0, h.invalidations, "the Twitch list is not refetched for a PureTV follow")
+        assertEquals(0, h.singleChecks, "no Twitch request at all")
+        h.status.unfollowLocally("42", "chan")
+        assertTrue(h.local.follows.value.isEmpty())
+        assertEquals(2, h.status.changes.value)
+    }
+
+    @Test fun kindsCombineTwitchAndPureTv() = runTest {
+        val h = Harness()
+        h.local.add(lf("2", "local"))
+        h.local.add(lf("3", "both"))
+        h.twitch["3"] = true
+        h.twitch["4"] = true
+        listOf("1", "2", "3", "4").forEach { h.status.check("me", it) }
+        val local = h.local.follows.value
+        val snap = h.status.state.value
+        assertEquals(FollowKind.NONE, snap.channel("1", "none", local).kind)
+        assertEquals(FollowKind.PURETV, snap.channel("2", "local", local).kind)
+        assertEquals(FollowKind.TWITCH, snap.channel("3", "both", local).kind)
+        assertEquals(FollowKind.TWITCH, snap.channel("4", "twitch", local).kind)
+        assertFalse(snap.channel("9", "unasked", local).known)
+        assertTrue(snap.channel("9", "local", listOf(lf("9", "x"))).known, "a PureTV follow is known without Twitch")
+    }
+
+    @Test fun unfollowingOnTwitchAlsoDropsThePureTvCopy() = runTest {
+        val h = Harness()
+        h.local.add(lf("42", "chan"))
+        h.twitch["42"] = true
+        h.status.check("me", "42")
+        h.twitch["42"] = false
+        val result = h.status.recheckAfterVisit("me", "42", "chan")
+        assertTrue(result.changed)
+        assertTrue(h.local.follows.value.isEmpty(), "otherwise the channel would still look followed")
+        assertEquals(1, h.localInvalidations)
+    }
+
+    @Test fun aPureTvFollowSurvivesATripThatChangedNothing() = runTest {
+        val h = Harness()
+        h.local.add(lf("42", "chan"))
+        h.status.check("me", "42") // not on Twitch
+        h.status.recheckAfterVisit("me", "42", "chan") // looked at Twitch, did not follow
+        assertEquals(1, h.local.follows.value.size)
+    }
+
+    @Test fun aFailedRecheckNeverDropsThePureTvCopy() = runTest {
+        val h = Harness()
+        h.local.add(lf("42", "chan"))
+        h.twitch["42"] = true
+        h.status.check("me", "42")
+        h.failChecks = true
+        h.status.recheckAfterVisit("me", "42", "chan")
+        assertEquals(1, h.local.follows.value.size)
+    }
+
+    @Test fun followingOnTwitchKeepsThePureTvCopy() = runTest {
+        val h = Harness()
+        h.local.add(lf("42", "chan"))
+        h.status.check("me", "42")
+        h.twitch["42"] = true
+        h.status.recheckAfterVisit("me", "42", "chan")
+        assertEquals(1, h.local.follows.value.size)
+    }
+
+    @Test fun importCountsOnlyNewFollows() = runTest {
+        val h = Harness()
+        h.local.add(lf("1", "a"))
+        assertEquals(1, h.status.importLocal(listOf(lf("1", "a"), lf("2", "b"))))
+        assertEquals(1, h.status.changes.value)
+        assertEquals(0, h.status.importLocal(listOf(lf("2", "b"))))
+        assertEquals(1, h.status.changes.value, "importing nothing new changes nothing")
+    }
+
+    @Test fun signOutKeepsPureTvFollows() = runTest {
+        val h = Harness()
+        h.status.followLocally(lf("1", "a"))
+        h.status.clear()
+        assertEquals(1, h.local.follows.value.size)
     }
 
     @Test fun channelUrlKeepsOnlyLoginCharacters() {
