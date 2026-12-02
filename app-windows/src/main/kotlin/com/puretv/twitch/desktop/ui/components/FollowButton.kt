@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -128,10 +130,11 @@ fun rememberFollowControl(
 
     if (login.isBlank() || (userId.isNotBlank() && broadcasterId == userId)) return null
 
+    val state = snapshot.takeIf { userId.isNotBlank() && it.userId == userId }?.channel(broadcasterId, login, local)
+        ?: ChannelFollow(twitch = null, local = local.holds(broadcasterId, login))
     return FollowControl(
         displayName = displayName,
-        state = snapshot.takeIf { userId.isNotBlank() && it.userId == userId }?.channel(broadcasterId, login, local)
-            ?: ChannelFollow(twitch = null, local = local.holds(broadcasterId, login)),
+        state = state,
         message = message,
         follow = {
             scope.launch {
@@ -151,6 +154,9 @@ fun rememberFollowControl(
             if (!openInBrowser(FollowStatus.channelUrl(login))) {
                 awaitingReturn = false
                 message = "Couldn't open twitch.tv"
+            } else if (state.kind == FollowKind.TWITCH) {
+                // Said here too, for the stream header, which opens twitch.tv without the menu.
+                message = "Unfollowing happens on twitch.tv. Opened it in your browser."
             }
         },
     )
@@ -184,11 +190,9 @@ fun FollowButton(
             else -> control.openOnTwitch()
         }
     }
-    val label = when (kind) {
-        FollowKind.NONE -> "Follow"
-        FollowKind.PURETV -> "Following"
-        FollowKind.TWITCH -> "Following on Twitch"
-    }
+    // "Following" for both kinds: the bars were sized for it, and the menu and the
+    // content description say which kind it is.
+    val label = if (following) "Following" else "Follow"
     Box(modifier) {
         if (iconOnly) {
             ExpressiveIconButton(
@@ -202,6 +206,7 @@ fun FollowButton(
             ExpressiveButton(
                 text = label,
                 onClick = onClick,
+                modifier = Modifier.semantics { contentDescription = describe(control, kind, menus) },
                 style = if (following) ExpressiveButtonStyle.Tonal else notFollowedStyle,
                 size = size,
                 icon = if (following) ExpressiveIcons.Check else ExpressiveIcons.Add,
