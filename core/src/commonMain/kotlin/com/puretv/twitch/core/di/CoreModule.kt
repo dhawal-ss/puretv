@@ -63,6 +63,8 @@ val coreModule = module {
     // Chat
     factory { TwitchChatClient(get()) }
     single { com.puretv.twitch.core.chat.BadgeRepository(get()) }
+    // Follow dates for the chat user card (public api.ivr.fi; Helix needs moderator scopes).
+    single { com.puretv.twitch.core.chat.FollowAgeClient(get()) }
 
     // Emotes
     // Each app binds a PersistentEmoteCache over its own cache folder; this

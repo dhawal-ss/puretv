@@ -35,6 +35,9 @@ import com.puretv.twitch.core.chat.TwitchChatClient
 import com.puretv.twitch.core.chat.applying
 import com.puretv.twitch.core.chat.batchedEvery
 import com.puretv.twitch.core.chat.buildSelfEcho
+import com.puretv.twitch.core.chat.canReplyTo
+import com.puretv.twitch.core.chat.FollowAgeClient
+import com.puretv.twitch.android.ui.components.ChatUserCard
 import com.puretv.twitch.core.chat.outgoingChatBody
 import com.puretv.twitch.core.emotes.EmoteRepository
 import com.puretv.twitch.core.emotes.PickableEmote
@@ -569,6 +572,10 @@ data class StreamUiState(
     val lowLatency: Boolean = false,
     /** Settings > Even out loud and quiet audio, also switchable from the player controls. */
     val audioNormalizer: Boolean = false,
+    /** The message the composer is replying to (a double-tap on it), if any. */
+    val replyingTo: ChatMessage? = null,
+    /** The chatter whose name was tapped, while their card is open. */
+    val userCard: ChatUserCard? = null,
 )
 
 @OptIn(UnstableApi::class)
@@ -587,9 +594,13 @@ class StreamViewModel(
     private val playableStreamCache: PlayableStreamCache,
     private val badgeRepository: BadgeRepository,
     private val sevenTvEventClient: SevenTvEventClient,
+    private val followAgeClient: FollowAgeClient,
 ) : ViewModel() {
     private val _state = MutableStateFlow(StreamUiState())
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
+
+    // The open user card's lookups; replaced when another name is tapped.
+    private var userCardJob: Job? = null
 
     // Identity for the optimistic local echo of our own sent messages: Twitch never
     // echoes your own PRIVMSG back. Login comes from the stored session, the rest
@@ -802,8 +813,52 @@ class StreamViewModel(
         }
     }
 
+    /** Starts a reply to [message] (a double-tap, or Reply on the user card). */
+    fun startReply(message: ChatMessage) {
+        if (message.canReplyTo()) _state.update { it.copy(replyingTo = message) }
+    }
+
+    fun cancelReply() {
+        _state.update { it.copy(replyingTo = null) }
+    }
+
+    /**
+     * Opens the card for [message]'s author: name and colour at once, then the
+     * profile (avatar, account age) and when they followed this channel.
+     */
+    fun openUserCard(message: ChatMessage) {
+        if (message.isSystem || message.username.isBlank()) return
+        val login = message.username.lowercase()
+        userCardJob?.cancel()
+        _state.update {
+            it.copy(userCard = ChatUserCard(login = login, displayName = message.displayName, color = message.color, origin = message))
+        }
+        // Only this card: a lookup finishing after another name was tapped is dropped.
+        fun updateCard(change: (ChatUserCard) -> ChatUserCard) = _state.update { s ->
+            val card = s.userCard
+            if (card != null && card.login == login) s.copy(userCard = change(card)) else s
+        }
+        userCardJob = viewModelScope.launch {
+            launch {
+                val profile = runCatching { channelRepository.getChannel(login) }.getOrNull()
+                updateCard { it.copy(profile = profile, profileLoading = false) }
+            }
+            launch {
+                val follow = followAgeClient.load(login, channelLogin)
+                updateCard { it.copy(followKnown = follow != null, followedAt = follow?.followedAt) }
+            }
+        }
+    }
+
+    fun dismissUserCard() {
+        userCardJob?.cancel()
+        _state.update { it.copy(userCard = null) }
+    }
+
     fun sendChatMessage(text: String) = viewModelScope.launch {
-        chatClient.sendMessage(channelLogin, text)
+        // Twitch threads it under the parent from the tag; our echo shows the same line above it.
+        val replyParent = _state.value.replyingTo
+        chatClient.sendMessage(channelLogin, text, replyParent?.id)
         // Optimistic local echo: Twitch never sends our own message back, so render
         // it ourselves or the sender never sees what they typed. outgoingChatBody
         // mirrors the wire clamp, so the echo never shows more than was sent. The
@@ -817,10 +872,11 @@ class StreamViewModel(
             channel = channelLogin,
             text = outgoingChatBody(text),
             timestamp = System.currentTimeMillis(),
+            replyParent = replyParent,
             emoteIndex = selfEchoIndex,
         )
         val echoed = listOf(ChatChange.Add(echo))
-        _state.update { it.withChat(echoed) }
+        _state.update { it.withChat(echoed).copy(replyingTo = null) }
     }
 
     /**

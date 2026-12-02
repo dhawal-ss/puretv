@@ -212,6 +212,12 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                         roomModes = state.roomModes,
                         badges = state.badges,
                         showBadges = state.showBadges,
+                        replyingTo = state.replyingTo,
+                        onReply = viewModel::startReply,
+                        onCancelReply = viewModel::cancelReply,
+                        userCard = state.userCard,
+                        onOpenUserCard = viewModel::openUserCard,
+                        onDismissUserCard = viewModel::dismissUserCard,
                         modifier = Modifier.weight(chatFraction).fillMaxHeight(),
                     )
                 }
@@ -252,6 +258,12 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                     roomModes = state.roomModes,
                     badges = state.badges,
                     showBadges = state.showBadges,
+                    replyingTo = state.replyingTo,
+                    onReply = viewModel::startReply,
+                    onCancelReply = viewModel::cancelReply,
+                    userCard = state.userCard,
+                    onOpenUserCard = viewModel::openUserCard,
+                    onDismissUserCard = viewModel::dismissUserCard,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             }

@@ -4,8 +4,10 @@ import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +39,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,6 +49,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -52,22 +59,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +97,7 @@ import com.puretv.twitch.core.chat.RankChip
 import com.puretv.twitch.core.chat.missingRankChips
 import com.puretv.twitch.core.chat.ChatRoomModes
 import com.puretv.twitch.core.chat.ComposerSuggestion
+import com.puretv.twitch.core.chat.canReplyTo
 import com.puretv.twitch.core.chat.completeWord
 import com.puretv.twitch.core.chat.labels
 import com.puretv.twitch.core.chat.composerSuggestions
@@ -134,6 +149,15 @@ fun ChatPanel(
     showBadges: Boolean = true,
     /** Shown in place of the composer when [canSend] is false. */
     noComposerText: String = "Log in to chat",
+    /** The message the composer is replying to, shown as a bar above it. */
+    replyingTo: ChatMessage? = null,
+    /** Starts a reply (double-tap a message, or Reply on the user card). */
+    onReply: (ChatMessage) -> Unit = {},
+    onCancelReply: () -> Unit = {},
+    /** The chatter whose card is open (a tap on their name), if any. */
+    userCard: ChatUserCard? = null,
+    onOpenUserCard: (ChatMessage) -> Unit = {},
+    onDismissUserCard: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val c = PureTvTheme.colors
@@ -145,6 +169,10 @@ fun ChatPanel(
     var fieldFocused by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val composerFocus = remember { FocusRequester() }
+    val clipboard = LocalClipboardManager.current
+    val haptics = LocalHapticFeedback.current
+    val snackbar = remember { SnackbarHostState() }
 
     // Key on the newest message id, not messages.size: the list is capped at 200
     // (takeLast(200) in the VM), so size saturates and a size-keyed effect would
@@ -232,6 +260,64 @@ fun ChatPanel(
     // and only when the rows change.
     val lastHistoryId = remember(messages) { messages.lastOrNull { it.isHistory }?.id }
 
+    // ---- Message actions ----
+    fun notify(text: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(text, duration = SnackbarDuration.Short)
+        }
+    }
+    // After a frame, so a closing sheet has handed focus back first.
+    fun focusComposer() {
+        if (!canSend) return
+        pickerOpen = false
+        scope.launch {
+            withFrameNanos { }
+            runCatching { composerFocus.requestFocus() }
+            keyboard?.show()
+        }
+    }
+    fun mention(login: String, displayName: String) {
+        if (!canSend) return
+        // Same name rule as @-completion: a re-cased login keeps its styling, anything else is the login.
+        val name = if (displayName.equals(login, ignoreCase = true)) displayName else login
+        val (text, cursor) = insertAtCursor(draft.text, draft.selection.end, "@$name")
+        draft = TextFieldValue(text, TextRange(cursor))
+        focusComposer()
+    }
+    // One instance for as long as canSend holds, so a chat batch recomposing the panel
+    // does not hand every row new lambdas (and make every row recompose with it).
+    val latestOnReply by rememberUpdatedState(onReply)
+    val latestOnOpenUserCard by rememberUpdatedState(onOpenUserCard)
+    val rowActions = remember(canSend) { ChatRowActions(
+        onNameClick = { latestOnOpenUserCard(it) },
+        onNameLongClick = if (canSend) {
+            { m ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                mention(m.username, m.displayName)
+            }
+        } else {
+            null
+        },
+        onDoubleTap = if (canSend) {
+            { m ->
+                if (m.canReplyTo()) {
+                    latestOnReply(m)
+                    focusComposer()
+                }
+            }
+        } else {
+            null
+        },
+        onLongPress = { m ->
+            if (!m.deleted) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                clipboard.setText(AnnotatedString(m.message))
+                notify("Message copied")
+            }
+        },
+    ) }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // The picker takes about half the chat pane, capped so a tall portrait pane
         // still shows plenty of chat. Derived from this pane's own height, so the
@@ -254,6 +340,7 @@ fun ChatPanel(
                                     emotes = emotes,
                                     badges = badges,
                                     showBadges = showBadges,
+                                    actions = rowActions,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
@@ -286,6 +373,8 @@ fun ChatPanel(
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                         )
                     }
+                    // "Message copied" and friends, over the bottom of the list.
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                 }
             }
 
@@ -317,6 +406,10 @@ fun ChatPanel(
                         },
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     )
+                }
+
+                replyingTo?.let { parent ->
+                    ReplyBar(parent, onCancel = onCancelReply, modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp))
                 }
 
                 // The composer itself: a surfaceHigh pill that squares off to 16dp the
@@ -353,7 +446,7 @@ fun ChatPanel(
                             cursorBrush = SolidColor(c.primary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { send() }),
-                            modifier = Modifier.fillMaxWidth().onFocusChanged {
+                            modifier = Modifier.fillMaxWidth().focusRequester(composerFocus).onFocusChanged {
                                 fieldFocused = it.isFocused
                                 // Picker and keyboard take turns, like Twitch's app: tapping
                                 // back into the field brings the keyboard and folds the picker.
@@ -397,6 +490,80 @@ fun ChatPanel(
                 }
             }
         }
+
+        userCard?.let { card ->
+            ChatUserCardSheet(
+                card = card,
+                messages = messages,
+                emotes = emotes,
+                canSend = canSend,
+                canReplyToOrigin = card.origin?.canReplyTo() == true,
+                onMention = {
+                    onDismissUserCard()
+                    mention(card.login, card.displayName)
+                },
+                onReply = {
+                    card.origin?.let(onReply)
+                    onDismissUserCard()
+                    focusComposer()
+                },
+                onCopyName = {
+                    clipboard.setText(AnnotatedString(card.login))
+                    onDismissUserCard()
+                    notify("Name copied")
+                },
+                onDismiss = onDismissUserCard,
+            )
+        }
+    }
+}
+
+/** What a chat row's gestures do. Null entries are off (signed out: nothing to send). */
+private class ChatRowActions(
+    /** Tap a name: their user card. */
+    val onNameClick: (ChatMessage) -> Unit,
+    /** Long-press a name: "@name " into the composer. */
+    val onNameLongClick: ((ChatMessage) -> Unit)?,
+    /** Double-tap a message: reply to it. */
+    val onDoubleTap: ((ChatMessage) -> Unit)?,
+    /** Long-press a message: copy its text. */
+    val onLongPress: (ChatMessage) -> Unit,
+)
+
+/** "Replying to @name: what they said", with a way out, above the composer while a reply is set. */
+@Composable
+private fun ReplyBar(parent: ChatMessage, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    val c = PureTvTheme.colors
+    val nameColor = remember(parent.color) { parseChatColor(parent.color, c.primary) }
+    val text = remember(parent, nameColor) {
+        buildAnnotatedString {
+            append("Replying to ")
+            withStyle(SpanStyle(color = nameColor, fontWeight = FontWeight.Bold)) { append("@" + parent.displayName) }
+            append(": " + parent.message)
+        }
+    }
+    Row(
+        modifier = modifier
+            .clip(PureTvTheme.shapes.mdShape)
+            .background(c.surfaceContainer)
+            .padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = c.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        ExpressiveIconButton(
+            icon = ExpressiveIcons.Close,
+            contentDescription = "Cancel reply",
+            onClick = onCancel,
+            boxSize = 40.dp,
+            iconSize = 18.dp,
+        )
     }
 }
 
@@ -406,12 +573,14 @@ fun ChatPanel(
  * standing (not just on press) when it @-mentions the viewer, so a ping is
  * legible while scrolling past rather than only while touched.
  */
+@OptIn(ExperimentalFoundationApi::class) // combinedClickable
 @Composable
 private fun ChatMessageRow(
     message: ChatMessage,
     emotes: Map<String, String>,
     badges: BadgeIndex,
     showBadges: Boolean,
+    actions: ChatRowActions,
     modifier: Modifier = Modifier,
 ) {
     val c = PureTvTheme.colors
@@ -442,9 +611,7 @@ private fun ChatMessageRow(
         label = "chatRowFill",
     )
     val nameColor = remember(message.color) { parseChatColor(message.color, c.primary) }
-    val timestamp = remember(message.timestamp) {
-        runCatching { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestamp)) }.getOrDefault("")
-    }
+    val timestamp = remember(message.timestamp) { formatClock(message.timestamp) }
     // Keyed on the whole message, not its id: a moderator's delete arrives as a
     // copy with the same id, and an id key would keep showing the original words.
     val (bodyText, bodyInline) = remember(message, emotes) { buildChatBody(message, emotes) }
@@ -455,11 +622,30 @@ private fun ChatMessageRow(
             .alpha(if (message.isHistory) HISTORY_ALPHA else 1f)
             .clip(shapes.mdShape)
             .background(fill)
-            // No destination exists for a tap yet (no reply feature on Android), so
-            // onClick is a no-op: the interaction source only drives the press fill.
-            .clickable(interactionSource = interaction, indication = null, onClick = {})
+            // The row's one gesture handler (the name has its own): double-tap replies,
+            // long-press copies. A plain tap does nothing; the interaction source still
+            // drives the press fill. Emotes are inline text content, so they count as
+            // the message rather than catching taps of their own.
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onLongClickLabel = "Copy message",
+                onLongClick = { actions.onLongPress(message) },
+                onDoubleClick = actions.onDoubleTap?.let { reply -> { reply(message) } },
+                onClick = {},
+            )
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
+        message.replyParentDisplayName?.let { parent ->
+            Text(
+                "↪ replying to @$parent: ${message.replyParentBody.orEmpty()}",
+                style = MaterialTheme.typography.labelMedium,
+                color = c.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(bottom = 2.dp),
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val resolvedBadges = remember(message.badges, badges) {
                 if (badges === BadgeIndex.EMPTY) emptyList()
@@ -489,7 +675,15 @@ private fun ChatMessageRow(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                // Tap for their card, long-press to @-mention them.
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .combinedClickable(
+                        onClickLabel = "Show user card",
+                        onClick = { actions.onNameClick(message) },
+                        onLongClickLabel = "Mention",
+                        onLongClick = actions.onNameLongClick?.let { mention -> { mention(message) } },
+                    ),
             )
             Text(timestamp, style = PureTvType.dataSmall, color = c.onSurfaceVariant.copy(alpha = 0.6f))
         }
@@ -714,7 +908,7 @@ private fun SuggestionStrip(
 // twitchEmoteUrl(id) comes from EmoteText.kt (same package): the CDN URL builder
 // for first-party Twitch emotes.
 
-private fun buildChatBody(message: ChatMessage, emotes: Map<String, String>): Pair<AnnotatedString, Map<String, InlineTextContent>> {
+internal fun buildChatBody(message: ChatMessage, emotes: Map<String, String>): Pair<AnnotatedString, Map<String, InlineTextContent>> {
     val inline = HashMap<String, InlineTextContent>()
     val text = buildAnnotatedString {
         message.parsedParts.forEach { part ->
@@ -763,12 +957,16 @@ private fun AnnotatedString.Builder.appendChatEmote(
 }
 
 /** Twitch sends chat colors as `#RRGGBB` hex strings (or empty for the default). */
-private fun parseChatColor(hex: String, fallback: Color): Color =
+internal fun parseChatColor(hex: String, fallback: Color): Color =
     if (hex.isBlank()) {
         fallback
     } else {
         runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
     }
+
+/** "HH:mm" in the device's time zone, for chat rows and the user card. */
+internal fun formatClock(epochMs: Long): String =
+    runCatching { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochMs)) }.getOrDefault("")
 
 /** New lines closer together than this snap into view instead of gliding. */
 private const val GLIDE_MIN_GAP_MS = 500L
