@@ -221,4 +221,7 @@ val verifyReleaseSigningKey by tasks.registering {
         }
     }
 }
-tasks.matching { it.name == "packageRelease" }.configureEach { dependsOn(verifyReleaseSigningKey) }
+tasks.matching { it.name == "packageRelease" }.configureEach {
+    dependsOn(verifyReleaseSigningKey)
+    dependsOn(":core:verifyReleaseClientSecret")
+}

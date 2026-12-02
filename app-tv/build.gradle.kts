@@ -229,4 +229,7 @@ val verifyTvReleaseSigningKey by tasks.registering {
         }
     }
 }
-tasks.matching { it.name == "packageRelease" }.configureEach { dependsOn(verifyTvReleaseSigningKey) }
+tasks.matching { it.name == "packageRelease" }.configureEach {
+    dependsOn(verifyTvReleaseSigningKey)
+    dependsOn(":core:verifyReleaseClientSecret")
+}
