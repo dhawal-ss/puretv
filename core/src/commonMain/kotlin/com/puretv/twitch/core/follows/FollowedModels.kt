@@ -20,6 +20,8 @@ data class FollowRow(
      *  callers that only care about who is live stay unchanged. */
     val title: String = "",
     val thumbnailUrl: String = "",
+    /** Helix `started_at` of the live stream, for the uptime badge. Blank offline. */
+    val startedAt: String = "",
 )
 
 /** The followed rail split into live (viewers desc) and offline (name asc). */
@@ -53,6 +55,7 @@ fun buildFollowedList(
             gameName = stream?.gameName ?: "",
             title = stream?.title.orEmpty(),
             thumbnailUrl = stream?.thumbnailUrl.orEmpty(),
+            startedAt = stream?.startedAt.orEmpty(),
         )
     }
 

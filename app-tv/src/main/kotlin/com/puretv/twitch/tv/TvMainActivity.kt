@@ -21,6 +21,7 @@ import com.puretv.twitch.tv.data.AppSettingsStore
 import com.puretv.twitch.tv.notify.TvGoLiveMonitor
 import com.puretv.twitch.tv.ui.Routes
 import com.puretv.twitch.tv.ui.components.LocalStreamPrewarm
+import com.puretv.twitch.tv.ui.components.ProvideTvMinuteClock
 import com.puretv.twitch.tv.ui.components.TvGoLiveBanner
 import com.puretv.twitch.tv.update.TvUpdateManager
 import com.puretv.twitch.tv.ui.PureTvTvNavHost
@@ -98,7 +99,8 @@ class TvMainActivity : ComponentActivity() {
             PureTvTvTheme(variant = themeVariant.value) {
                 CompositionLocalProvider(LocalStreamPrewarm provides streamPrewarm) {
                     Box(Modifier.fillMaxSize()) {
-                        PureTvTvNavHost(navController = navController)
+                        // One minute tick shared by every live card's uptime badge.
+                        ProvideTvMinuteClock { PureTvTvNavHost(navController = navController) }
                         // Drawn above every screen and never focusable (see TvGoLiveBanner),
                         // so it shows over Home, Following or a playing stream without
                         // touching where the D-pad is.

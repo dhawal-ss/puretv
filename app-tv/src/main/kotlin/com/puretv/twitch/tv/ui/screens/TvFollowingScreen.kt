@@ -54,6 +54,7 @@ import com.puretv.twitch.tv.ui.components.TvButtonSize
 import com.puretv.twitch.tv.ui.components.TvButtonStyle
 import com.puretv.twitch.tv.ui.components.TvExpressiveButton
 import com.puretv.twitch.tv.ui.components.TvLivePill
+import com.puretv.twitch.tv.ui.components.TvLiveUptimeText
 import com.puretv.twitch.tv.ui.components.TvNavDestination
 import com.puretv.twitch.tv.ui.components.TvNavDrawer
 import com.puretv.twitch.tv.ui.components.TvPageTitle
@@ -365,6 +366,7 @@ private fun TvFollowLiveCard(
             }
             Box(Modifier.fillMaxSize().background(c.cardScrim))
             TvLivePill(modifier = Modifier.align(Alignment.TopStart).padding(10.dp), height = 28.dp, pulse = false)
+            TvLiveUptimeText(startedAt = row.startedAt, modifier = Modifier.align(Alignment.BottomStart).padding(10.dp))
             Text(
                 text = formatTvViewerCount(row.viewerCount.toLong()),
                 style = PureTvTvType.dataSmall,

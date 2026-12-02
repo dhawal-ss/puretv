@@ -42,4 +42,11 @@ class BuildFollowedListTest {
         val result = buildFollowedList(listOf(ref("alice")), listOf(stream("alice", 10, game = "Chess")), emptyMap())
         assertEquals("Chess", result.live.single().gameName)
     }
+
+    @Test fun startTimeCarriedForLiveRowsAndBlankOffline() {
+        val live = stream("alice", 10).copy(startedAt = "2026-06-15T10:00:00Z")
+        val result = buildFollowedList(listOf(ref("alice"), ref("bob")), listOf(live), emptyMap())
+        assertEquals("2026-06-15T10:00:00Z", result.live.single().startedAt)
+        assertEquals("", result.offline.single().startedAt)
+    }
 }

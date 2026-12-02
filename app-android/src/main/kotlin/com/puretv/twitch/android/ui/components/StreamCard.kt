@@ -33,7 +33,8 @@ fun streamThumbUrl(template: String, width: Int = 640, height: Int = 360): Strin
 /**
  * The core discovery unit, reused on Home, Search, and Channel. An
  * [ExpressiveCard] holding a 16:9 thumbnail clipped to `shapes.thumbShape`, with
- * a [LivePill] pinned top-left and the mono viewer count bottom-right over
+ * a [LivePill] pinned top-left, how long it has been live bottom-left
+ * ([LiveUptimeText]) and the mono viewer count bottom-right over
  * [PureTvAndroidColors.cardScrim] so both stay legible over a bright frame, then
  * a clean type hierarchy below the art: channel name, category, title.
  *
@@ -61,6 +62,10 @@ fun StreamCard(stream: StreamInfo, onClick: () -> Unit, modifier: Modifier = Mod
                 )
                 Box(Modifier.fillMaxSize().background(c.cardScrim))
                 LivePill(modifier = Modifier.align(Alignment.TopStart).padding(8.dp), height = 22.dp, pulse = false)
+                LiveUptimeText(
+                    startedAt = stream.startedAt,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+                )
                 Text(
                     formatViewerCount(stream.viewerCount.toLong()),
                     style = PureTvType.dataSmall,
