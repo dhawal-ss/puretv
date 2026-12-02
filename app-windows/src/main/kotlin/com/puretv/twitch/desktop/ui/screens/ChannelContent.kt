@@ -6,6 +6,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -185,67 +186,80 @@ private fun IdentityRow(
 ) {
     val c = PureTvTheme.colors
 
-    Row(
-        modifier = Modifier.fillMaxWidth().offset(y = (-72).dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        HeroAvatar(displayName = displayName, imageUrl = channel?.profileImageUrl)
-        Spacer(Modifier.width(20.dp))
-        Column(modifier = Modifier.weight(1f).padding(bottom = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    displayName,
-                    style = MaterialTheme.typography.displayMedium,
-                    color = c.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+    // Four large buttons need about 750dp. Beside the name they only fit on a
+    // wide window; otherwise they would squeeze the name column to nothing (the
+    // name vanished and "Partner" wrapped one letter per line), so below that
+    // they get their own line under the name.
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().offset(y = (-72).dp)) {
+        val inline = maxWidth >= 1180.dp
+        val actions: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ExpressiveButton(
+                    text = if (isLive) "Watch now" else "Channel is offline",
+                    onClick = onWatch,
+                    style = ExpressiveButtonStyle.Filled,
+                    size = ExpressiveButtonSize.Large,
+                    icon = ExpressiveIcons.Play,
+                    enabled = isLive,
                 )
-                if (isLive) {
-                    Spacer(Modifier.width(14.dp))
-                    LivePill()
-                }
-            }
-            // Metadata line: mono, real ChannelInfo fields only, separated by " · ".
-            val meta = buildList {
-                channel?.broadcasterType?.takeIf { it.isNotBlank() }
-                    ?.let { add(it.replaceFirstChar(Char::uppercase)) }
-                channel?.viewCount?.takeIf { it > 0 }
-                    ?.let { add("${formatViewerCount(it)} views") }
-            }
-            if (meta.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text(meta.joinToString("  ·  "), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
-            }
-            (follow?.message ?: bell.message)?.let { message ->
-                Spacer(Modifier.height(8.dp))
-                Text(message, style = MaterialTheme.typography.bodyMedium, color = c.primary)
+                FollowButton(follow, size = ExpressiveButtonSize.Large)
+                ExpressiveButton(
+                    text = if (bell.on) "Alerts on" else "Notify me",
+                    onClick = bell.toggle,
+                    style = if (bell.on) ExpressiveButtonStyle.Tonal else ExpressiveButtonStyle.Outlined,
+                    size = ExpressiveButtonSize.Large,
+                    icon = if (bell.on) ExpressiveIcons.NotifyOn else ExpressiveIcons.Notify,
+                )
+                ExpressiveButton(
+                    text = "Watch in new window",
+                    onClick = onWatchInNewWindow,
+                    style = ExpressiveButtonStyle.Outlined,
+                    size = ExpressiveButtonSize.Large,
+                    icon = ExpressiveIcons.OpenInNew,
+                    enabled = isLive,
+                )
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ExpressiveButton(
-                text = if (isLive) "Watch now" else "Channel is offline",
-                onClick = onWatch,
-                style = ExpressiveButtonStyle.Filled,
-                size = ExpressiveButtonSize.Large,
-                icon = ExpressiveIcons.Play,
-                enabled = isLive,
-            )
-            FollowButton(follow, size = ExpressiveButtonSize.Large)
-            ExpressiveButton(
-                text = if (bell.on) "Alerts on" else "Notify me",
-                onClick = bell.toggle,
-                style = if (bell.on) ExpressiveButtonStyle.Tonal else ExpressiveButtonStyle.Outlined,
-                size = ExpressiveButtonSize.Large,
-                icon = if (bell.on) ExpressiveIcons.NotifyOn else ExpressiveIcons.Notify,
-            )
-            ExpressiveButton(
-                text = "Watch in new window",
-                onClick = onWatchInNewWindow,
-                style = ExpressiveButtonStyle.Outlined,
-                size = ExpressiveButtonSize.Large,
-                icon = ExpressiveIcons.OpenInNew,
-                enabled = isLive,
-            )
+        Column {
+            Row(verticalAlignment = Alignment.Bottom) {
+                HeroAvatar(displayName = displayName, imageUrl = channel?.profileImageUrl)
+                Spacer(Modifier.width(20.dp))
+                Column(modifier = Modifier.weight(1f).padding(bottom = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            displayName,
+                            style = MaterialTheme.typography.displayMedium,
+                            color = c.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (isLive) {
+                            Spacer(Modifier.width(14.dp))
+                            LivePill()
+                        }
+                    }
+                    // Metadata line: mono, real ChannelInfo fields only, separated by " · ".
+                    val meta = buildList {
+                        channel?.broadcasterType?.takeIf { it.isNotBlank() }
+                            ?.let { add(it.replaceFirstChar(Char::uppercase)) }
+                        channel?.viewCount?.takeIf { it > 0 }
+                            ?.let { add("${formatViewerCount(it)} views") }
+                    }
+                    if (meta.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(meta.joinToString("  ·  "), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                    }
+                    (follow?.message ?: bell.message)?.let { message ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(message, style = MaterialTheme.typography.bodyMedium, color = c.primary)
+                    }
+                }
+                if (inline) actions()
+            }
+            if (!inline) {
+                Spacer(Modifier.height(16.dp))
+                actions()
+            }
         }
     }
 }
