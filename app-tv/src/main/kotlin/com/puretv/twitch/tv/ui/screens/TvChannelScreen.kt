@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -114,7 +114,10 @@ fun TvChannelScreen(
             .background(c.surface)
             .verticalScroll(rememberScrollState()),
     ) {
-        Box(modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp)) {
+        // A fixed height: inside verticalScroll the banner has no height limit, so
+        // with only a minimum it grew to its own aspect ratio (a square avatar became
+        // a whole screen tall) and pushed the name and buttons out of view.
+        Box(modifier = Modifier.fillMaxWidth().height(280.dp)) {
             if (!bannerUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = bannerUrl,

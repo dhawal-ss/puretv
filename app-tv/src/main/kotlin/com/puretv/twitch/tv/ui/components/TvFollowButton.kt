@@ -87,7 +87,7 @@ fun rememberTvFollow(broadcasterId: String, login: String, displayName: String, 
                         LocalFollow(broadcasterId, login.lowercase(), displayName, avatarUrl, System.currentTimeMillis()),
                     )
                 },
-                done = FollowStatus.FOLLOWED_IN_PURETV,
+                done = "Saved on this TV. $displayName is in Following now.",
             )
             FollowKind.PURETV -> attempt(
                 failure = "Couldn't remove the follow. Try again.",
