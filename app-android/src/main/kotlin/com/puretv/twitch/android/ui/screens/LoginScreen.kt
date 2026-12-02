@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.puretv.twitch.android.ui.components.pureTvMark
 import com.puretv.twitch.core.api.TwitchConfig
 import com.puretv.twitch.android.ui.LoginViewModel
 import com.puretv.twitch.android.ui.components.ExpressiveButton
@@ -208,11 +210,7 @@ private fun AppMark() {
                 color = c.primary,
             ),
     ) {
-        Text(
-            "P",
-            style = MaterialTheme.typography.displaySmall.copy(fontFamily = PureTvType.display, fontSize = 36.sp),
-            color = c.onPrimary,
-        )
+        Icon(pureTvMark(), contentDescription = null, tint = c.onPrimary, modifier = Modifier.fillMaxSize(0.58f))
     }
 }
 

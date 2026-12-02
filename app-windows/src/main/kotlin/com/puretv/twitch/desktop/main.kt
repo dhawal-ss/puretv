@@ -209,6 +209,7 @@ fun main(args: Array<String>) {
     // Create icon once before the Compose application loop so it isn't
     // recreated on every recomposition.
     val appIcon = createAppIcon()
+    val trayIcon = createTrayIcon()
     val trayState = koinApp.koin.get<TrayState>()
     val notifier = koinApp.koin.get<DesktopLiveNotifier>()
     // Started by Windows at sign-in: stay in the tray. Without a tray there would be
@@ -314,7 +315,7 @@ fun main(args: Array<String>) {
             // right after, so a go-live toast that had nowhere to go yet appears now.
             LaunchedEffect(Unit) { notifier.flushPending() }
             Tray(
-                icon = appIcon,
+                icon = trayIcon,
                 state = trayState,
                 tooltip = WINDOW_TITLE,
                 // A double-click on the icon, or a click on a go-live notification.

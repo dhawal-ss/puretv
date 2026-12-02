@@ -26,12 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.puretv.twitch.core.api.TwitchConfig
@@ -42,6 +41,7 @@ import com.puretv.twitch.tv.ui.components.TvButtonStyle
 import com.puretv.twitch.tv.ui.components.TvExpressiveButton
 import com.puretv.twitch.tv.ui.components.TvExpressiveIconButton
 import com.puretv.twitch.tv.ui.components.TvShieldPill
+import com.puretv.twitch.tv.ui.components.pureTvMark
 import com.puretv.twitch.tv.ui.components.shrinkToFitHeight
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import com.puretv.twitch.tv.ui.theme.PureTvTvType
@@ -284,26 +284,15 @@ fun TvLoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit, viewModel: LoginVi
     }
 }
 
-/** The app mark: a flat square carrying the "P", the same identity every screen opens on. */
+/** The app mark: a flat square carrying the PureTV "P", the same identity every screen opens on. */
 @Composable
 private fun AppMark(size: Dp = 104.dp) {
     val c = PureTvTvTheme.colors
-    // Converted through the current density rather than written as a literal
-    // `sp`, so the glyph and its line box stay a fixed fraction of the mark. A
-    // logo is not body copy: at a doubled system text size a plain `sp` would
-    // push the "P" straight out of its own square.
-    val density = LocalDensity.current
-    val glyph = with(density) { (size * 0.54f).toSp() }
-    val glyphLine = with(density) { (size * 0.62f).toSp() }
+    // A vector, not text, so the mark keeps its proportions at any system text size.
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.35f)).background(c.primary),
     ) {
-        Text(
-            "P",
-            style = MaterialTheme.typography.displaySmall.copy(fontSize = glyph, lineHeight = glyphLine),
-            color = c.onPrimary,
-            fontWeight = FontWeight.ExtraBold,
-        )
+        Icon(pureTvMark(withTv = size >= 40.dp), contentDescription = null, tint = c.onPrimary, modifier = Modifier.fillMaxSize(0.58f))
     }
 }

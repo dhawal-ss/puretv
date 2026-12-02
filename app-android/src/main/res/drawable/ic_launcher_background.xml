@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Adaptive-icon BACKGROUND. A near-black field with a soft off-center purple
-  glow (radial gradient) so the foreground mark reads as lit from within rather
-  than pasted onto flat color. Full 108x108 canvas: the launcher masks it.
+  Adaptive-icon BACKGROUND: violet, lighter at the top, with a soft highlight up
+  and to the left, the way light falls on a real button. Full 108dp canvas: the
+  launcher masks it (a circle on most phones and TVs).
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
@@ -12,14 +12,20 @@
     android:viewportHeight="108">
     <path android:pathData="M0,0 h108 v108 h-108 z">
         <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="radial"
-                android:centerX="42"
-                android:centerY="40"
-                android:gradientRadius="78"
-                android:startColor="#FF221033"
-                android:centerColor="#FF130A1E"
-                android:endColor="#FF0A0A0F" />
+            <gradient android:type="linear" android:startX="54" android:startY="18" android:endX="54" android:endY="90">
+                <item android:offset="0" android:color="#FFA472FF" />
+                <item android:offset="0.55" android:color="#FF7B3FF2" />
+                <item android:offset="1" android:color="#FF5420C9" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0 h108 v108 h-108 z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="39.6" android:centerY="26.6" android:gradientRadius="61.2">
+                <item android:offset="0" android:color="#47FFFFFF" />
+                <item android:offset="0.6" android:color="#00FFFFFF" />
+                <item android:offset="1" android:color="#00FFFFFF" />
+            </gradient>
         </aapt:attr>
     </path>
 </vector>

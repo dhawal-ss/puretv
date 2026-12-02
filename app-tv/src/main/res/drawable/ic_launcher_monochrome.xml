@@ -1,28 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Adaptive-icon MONOCHROME layer for Android 13+ themed icons. A single solid
-  silhouette (the system recolors it to match the user's wallpaper-derived
-  palette), so it must be one flat color with the meaning carried by SHAPE. The
-  shield is solid and the play triangle is knocked out as negative space via
-  evenOdd, so the mark still reads when tinted to a single hue. Same 66x66dp
-  safe zone as the foreground. Shared 1:1 with the phone app.
+  Adaptive-icon MONOCHROME layer (Android 13 themed icons): the same mark as the
+  foreground, as a plain silhouette the launcher tints.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M54,25
-            C61,30 70,32 78,32
-            L78,54
-            C78,69 68,79 54,85
-            C40,79 30,69 30,54
-            L30,32
-            C38,32 47,30 54,25 Z
-            M48,45
-            L48,65
-            L66,55 Z" />
+    <!-- The mark is drawn in a 1024 design space (scratch source: the circle icon);
+         72/1024 maps that circle onto the launcher's visible 72dp, centred. -->
+    <group android:scaleX="0.0703125" android:scaleY="0.0703125" android:translateX="18" android:translateY="18">
+      <group android:translateX="-17" android:translateY="-15">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M262 300Q262 244 318 244H520A166 166 0 0 1 520 576H374V724Q374 780 318 780Q262 780 262 724ZM470 334L470 486Q470 504 486 495L606 425Q620 416 606 407L486 337Q470 326 470 334Z" />
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="56"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M560 640V744Q560 782 596 782M528 676H616M664 676L716 784L768 676" />
+      </group>
+    </group>
 </vector>

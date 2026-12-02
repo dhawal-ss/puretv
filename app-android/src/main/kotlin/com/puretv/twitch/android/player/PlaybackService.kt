@@ -39,7 +39,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this).build().apply {
-                setSmallIcon(R.drawable.ic_launcher_monochrome)
+                setSmallIcon(R.drawable.ic_stat_puretv)
             },
         )
         val session = MediaSession.Builder(this, twitchPlayer.exoPlayer)

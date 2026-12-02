@@ -73,7 +73,7 @@ class GoLiveNotifications(private val context: Context) {
         val login = stream.userLogin.lowercase()
         val message = GoLiveText.forStream(stream)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.drawable.ic_stat_puretv)
             .setContentTitle(message.title)
             .setContentText(message.body)
             .setContentIntent(openIntent(requestCode = login.hashCode()) { putExtra(EXTRA_OPEN_CHANNEL, login) })
@@ -92,7 +92,7 @@ class GoLiveNotifications(private val context: Context) {
         }
         if (streams.size > INBOX_LINES) inbox.setSummaryText("and ${streams.size - INBOX_LINES} more")
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.drawable.ic_stat_puretv)
             .setContentTitle(message.title)
             .setContentText(message.body)
             .setStyle(inbox)

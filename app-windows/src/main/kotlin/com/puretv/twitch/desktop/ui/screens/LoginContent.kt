@@ -56,6 +56,7 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.ShieldPill
 import com.puretv.twitch.desktop.ui.components.expressiveSurface
+import com.puretv.twitch.desktop.ui.components.pureTvMark
 import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
@@ -216,14 +217,7 @@ private fun AppMark() {
                 color = c.primary,
             ),
     ) {
-        Text(
-            "P",
-            style = MaterialTheme.typography.displaySmall.copy(
-                fontFamily = PureTvType.display,
-                fontSize = 48.sp,
-            ),
-            color = c.onPrimary,
-        )
+        Icon(pureTvMark(), contentDescription = null, tint = c.onPrimary, modifier = Modifier.fillMaxSize(0.58f))
     }
 }
 

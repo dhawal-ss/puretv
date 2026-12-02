@@ -56,7 +56,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.WindowState
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
@@ -69,6 +68,7 @@ import com.puretv.twitch.core.stream.PlayableStreamCache
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.data.WatchProgressStore
 import com.puretv.twitch.desktop.ui.components.LocalStreamPrewarm
+import com.puretv.twitch.desktop.ui.components.pureTvMark
 import com.puretv.twitch.desktop.ui.emotes.EmoteFrameCache
 import com.puretv.twitch.desktop.ui.emotes.LocalEmoteAnimation
 import com.puretv.twitch.desktop.ui.emotes.LocalEmoteFrameCache
@@ -108,7 +108,6 @@ import com.puretv.twitch.desktop.ui.theme.RouteDepth
 import com.puretv.twitch.desktop.ui.theme.RouteTransition
 import com.puretv.twitch.desktop.ui.theme.routeDirection
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
-import com.puretv.twitch.desktop.ui.theme.PureTvType
 import com.puretv.twitch.desktop.ui.theme.ShapeIntensity
 import com.puretv.twitch.desktop.ui.theme.ThemeVariant
 import com.puretv.twitch.desktop.player.WindowPlayback
@@ -714,7 +713,7 @@ private fun CustomTitleBar(
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppMark(size = 26.dp, corner = 9.dp, fontSize = 15.sp)
+            AppMark(size = 26.dp, corner = 9.dp)
             Spacer(Modifier.width(10.dp))
             Text(
                 "PureTV for Twitch",
@@ -748,7 +747,7 @@ private fun CustomTitleBar(
 }
 
 /**
- * The app mark: a rounded-square primary chip holding a "P". It morphs to a full
+ * The app mark: a rounded-square primary chip holding the PureTV "P". It morphs to a full
  * circle on hover, which is the smallest and most-seen instance of the shape
  * language the rest of the app is built on.
  */
@@ -756,7 +755,6 @@ private fun CustomTitleBar(
 private fun AppMark(
     size: androidx.compose.ui.unit.Dp,
     corner: androidx.compose.ui.unit.Dp,
-    fontSize: androidx.compose.ui.unit.TextUnit,
 ) {
     val c = PureTvTheme.colors
     val interaction = remember { MutableInteractionSource() }
@@ -771,13 +769,7 @@ private fun AppMark(
             .hoverable(interaction),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            "P",
-            color = c.onPrimary,
-            fontFamily = PureTvType.display,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = fontSize,
-        )
+        Icon(pureTvMark(withTv = size >= 40.dp), contentDescription = null, tint = c.onPrimary, modifier = Modifier.fillMaxSize(0.62f))
     }
 }
 
