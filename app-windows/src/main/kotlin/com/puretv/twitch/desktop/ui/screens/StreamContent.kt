@@ -135,7 +135,7 @@ import com.puretv.twitch.desktop.ui.components.RtxMenuState
 import com.puretv.twitch.desktop.ui.components.Avatar
 import com.puretv.twitch.desktop.ui.components.ChatMessageRow
 import com.puretv.twitch.desktop.ui.components.CountBadge
-import com.puretv.twitch.desktop.ui.components.EmoteImage
+import com.puretv.twitch.desktop.ui.components.EmoteGlyph
 import com.puretv.twitch.desktop.ui.components.ExpressiveButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
@@ -1565,7 +1565,7 @@ internal fun ChatInputBar(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (s is ComposerSuggestion.Emote) {
-                                EmoteImage(s.emote.imageUrl, s.emote.code, modifier = Modifier.size(20.dp))
+                                EmoteGlyph(s.emote.imageUrl, s.emote.code, s.emote.animated, 20.dp, naturalAspect = false)
                                 Spacer(Modifier.width(5.dp))
                             }
                             Text(

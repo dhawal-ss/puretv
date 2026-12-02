@@ -40,7 +40,7 @@ class AnimatedEmoteRenderTest {
             // As App provides it: the window's clock, running while the content is composed.
             val windowClock = rememberEmoteClock().also { clock = it }
             CompositionLocalProvider(LocalEmoteFrameCache provides cache, LocalEmoteClock provides windowClock) {
-                AnimatedEmote("e", "e", Modifier.size(8.dp)) { _, _, _ -> }
+                AnimatedEmote("e", "e", Modifier.size(8.dp)) { _, _, _, _ -> }
             }
         }
         try {

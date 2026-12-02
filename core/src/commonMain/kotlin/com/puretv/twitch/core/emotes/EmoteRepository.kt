@@ -167,20 +167,6 @@ class EmoteRepository(
         }
     }
 
-    private fun JsonObject.toFfzEmote(): ChannelEmote {
-        val id = this["id"]!!.jsonPrimitive.content
-        val name = this["name"]!!.jsonPrimitive.content
-        val urls = this["urls"]?.jsonObject
-        val bestUrl = urls?.get("4") ?: urls?.get("2") ?: urls?.get("1")
-        return ChannelEmote(
-            id = id,
-            name = name,
-            url = bestUrl?.jsonPrimitive?.content?.let { if (it.startsWith("http")) it else "https:$it" } ?: "",
-            provider = EmoteProvider.FFZ,
-            animated = false,
-        )
-    }
-
     // ---- 7TV ----
 
     private suspend fun fetchSevenTvGlobal(): List<ChannelEmote> {
@@ -195,6 +181,24 @@ class EmoteRepository(
         return emoteSet["emotes"]?.jsonArray.orEmpty()
             .mapNotNull { runCatching { it.jsonObject.toSevenTvEmote() }.getOrNull() } // skip malformed entries (audit L6)
     }
+}
+
+internal fun JsonObject.toFfzEmote(): ChannelEmote {
+    val id = this["id"]!!.jsonPrimitive.content
+    val name = this["name"]!!.jsonPrimitive.content
+    val urls = this["urls"]?.jsonObject
+    // Animated FFZ emotes list their moving (WebP) version under `animated`; `urls` only
+    // holds a still of it. Null or absent for every other emote.
+    val animatedUrls = this["animated"] as? JsonObject
+    val animatedUrl = animatedUrls?.let { it["4"] ?: it["2"] ?: it["1"] }
+    val bestUrl = animatedUrl ?: urls?.get("4") ?: urls?.get("2") ?: urls?.get("1")
+    return ChannelEmote(
+        id = id,
+        name = name,
+        url = bestUrl?.jsonPrimitive?.content?.let { if (it.startsWith("http")) it else "https:$it" } ?: "",
+        provider = EmoteProvider.FFZ,
+        animated = animatedUrl != null,
+    )
 }
 
 internal fun JsonObject.toSevenTvEmote(): ChannelEmote {

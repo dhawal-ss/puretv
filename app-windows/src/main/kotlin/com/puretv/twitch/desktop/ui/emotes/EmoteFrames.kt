@@ -16,7 +16,17 @@ class AnimatedEmoteFrames(
     val frames: List<ImageBitmap>,
     val durationsMs: List<Int>,
     private val nativeImages: List<Image> = emptyList(),
+    /**
+     * The emote's own size, before [frames] were scaled down to save memory. Layout uses
+     * it, so the animated emote takes exactly the box the static one (loaded at full size
+     * by Coil) had, with no reflow and no shrinking on very high-DPI screens.
+     */
+    val width: Int = frames.firstOrNull()?.width ?: 0,
+    val height: Int = frames.firstOrNull()?.height ?: 0,
 ) {
+    /** Off-heap pixel bytes held by [frames]; the cache budgets by this. */
+    val byteSize: Long = frames.sumOf { it.width.toLong() * it.height * 4 }
+
     @Volatile private var closed = false
 
     /** Visible for tests: whether [close] has freed the native handles. */
@@ -35,10 +45,13 @@ class AnimatedEmoteFrames(
 }
 
 /**
- * Frame index to show at [elapsedMs] given per-frame [durationsMs], looping.
- * Zero/negative durations are floored to 100ms so a codec reporting 0 never
- * divides by zero or pins on frame 0.
+ * How long a frame really shows. GIFs that ask for 10 ms or less (often 0, from old
+ * encoders) are played at 100 ms, as browsers do; taking them literally makes those
+ * emotes race, and a 0 would never advance at all.
  */
+fun normalizeFrameDuration(ms: Int): Int = if (ms <= 10) 100 else ms
+
+/** Frame index to show at [elapsedMs] given per-frame [durationsMs], looping. */
 fun frameIndexAt(elapsedMs: Long, durationsMs: List<Int>): Int = FrameTimeline(durationsMs).indexAt(elapsedMs)
 
 /**
@@ -53,7 +66,7 @@ class FrameTimeline(durationsMs: List<Int>) {
     init {
         var sum = 0L
         durationsMs.forEachIndexed { i, d ->
-            sum += if (d <= 0) 100 else d
+            sum += normalizeFrameDuration(d)
             ends[i] = sum
         }
         total = sum
