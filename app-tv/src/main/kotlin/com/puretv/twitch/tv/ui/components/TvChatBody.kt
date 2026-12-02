@@ -73,6 +73,6 @@ private fun AnnotatedString.Builder.appendChatEmote(
     }
 }
 
-/** Twitch first-party emote CDN URL (static, dark, 2x), built from the emote id. */
+/** Twitch first-party emote CDN URL (dark, 2x); `default` serves the GIF for animated emotes. */
 private fun twitchEmoteUrl(id: String): String =
-    "https://static-cdn.jtvnw.net/emoticons/v2/$id/static/dark/2.0"
+    "https://static-cdn.jtvnw.net/emoticons/v2/$id/default/dark/2.0"

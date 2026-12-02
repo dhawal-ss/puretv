@@ -175,6 +175,7 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     implementation(libs.coil.compose)
+    implementation(libs.coil.gif)
     implementation(libs.coil.network)
 
     // QR generation for the device-code login screen (encoder only, no Android

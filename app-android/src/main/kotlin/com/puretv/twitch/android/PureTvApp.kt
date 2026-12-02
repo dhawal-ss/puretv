@@ -1,8 +1,16 @@
 package com.puretv.twitch.android
 
 import android.app.Application
+import android.os.Build
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
+import coil3.request.transitionFactory
 import com.puretv.twitch.android.data.AppSettingsStore
 import com.puretv.twitch.android.data.TokenRefresher
 import com.puretv.twitch.android.di.androidModule
@@ -11,28 +19,23 @@ import com.puretv.twitch.android.notify.GoLiveNotifications
 import com.puretv.twitch.android.notify.GoLiveScheduler
 import com.puretv.twitch.android.player.BackgroundPlayback
 import com.puretv.twitch.android.player.TwitchPlayer
+import com.puretv.twitch.android.ui.theme.crossfadeFactory
 import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.di.coreModule
 import com.puretv.twitch.core.notify.LiveFollowsMonitor
-import android.util.Log
 import com.puretv.twitch.core.perf.TimingLog
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.startKoin
-import coil3.ImageLoader
-import coil3.PlatformContext
-import coil3.SingletonImageLoader
-import coil3.request.transitionFactory
-import com.puretv.twitch.android.ui.theme.crossfadeFactory
 
 /**
  * SECTION 11: wires `coreModule` (shared) + `androidModule` (phone/tablet
@@ -60,6 +63,16 @@ class PureTvApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .transitionFactory(crossfadeFactory(applicationContext))
+            // Animated emotes (Twitch GIFs, BTTV/FFZ/7TV GIF and WebP) used to show
+            // only their first frame. ImageDecoder handles GIF and animated WebP on
+            // API 28+; older devices fall back to Coil's GIF decoder.
+            .components {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    add(AnimatedImageDecoder.Factory())
+                } else {
+                    add(GifDecoder.Factory())
+                }
+            }
             .build()
 
     @OptIn(UnstableApi::class)

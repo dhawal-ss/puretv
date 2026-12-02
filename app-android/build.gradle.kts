@@ -169,6 +169,7 @@ dependencies {
 
     implementation(libs.workmanager)
     implementation(libs.coil.compose)
+    implementation(libs.coil.gif)
     implementation(libs.coil.network)
 
     testImplementation(libs.kotlin.test)
