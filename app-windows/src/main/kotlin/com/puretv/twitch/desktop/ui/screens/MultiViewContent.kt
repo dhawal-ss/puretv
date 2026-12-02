@@ -61,6 +61,12 @@ import com.puretv.twitch.desktop.ui.chat.ChatAppearance
 import com.puretv.twitch.desktop.ui.chat.ChatScale
 import com.puretv.twitch.desktop.ui.chat.LocalChatAppearance
 import com.puretv.twitch.desktop.ui.components.LocalBadgeIndex
+import com.puretv.twitch.desktop.ui.components.ChatRowActions
+import com.puretv.twitch.desktop.ui.components.ChatRowAnchor
+import com.puretv.twitch.desktop.ui.components.ChatUserCardPopup
+import com.puretv.twitch.core.chat.mentionNameFor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.player.VlcPlayerView
 import com.puretv.twitch.desktop.ui.FollowedRailViewModel
@@ -442,6 +448,30 @@ private fun MultiChatColumn(
     val c = PureTvTheme.colors
     val chat by viewModel.chatState.collectAsState()
     val replay by viewModel.vodChatState.collectAsState()
+    // Mention and Reply (from a row or the user card) write into the composer and focus it.
+    val composer = remember { ComposerRequests() }
+    val clipboard = LocalClipboardManager.current
+    // The row a user card was opened from, so the card lines up with it.
+    var cardAnchor by remember { mutableStateOf<ChatRowAnchor?>(null) }
+    val canChat = chat.canChat
+    val rowActions = remember(viewModel, canChat) {
+        ChatRowActions(
+            onOpenUserCard = { anchor ->
+                cardAnchor = anchor
+                viewModel.openUserCard(anchor.message)
+            },
+            onReply = if (canChat) {
+                { m ->
+                    viewModel.startReply(m)
+                    composer.focus()
+                }
+            } else {
+                null
+            },
+            onMention = if (canChat) { m -> composer.insert("@" + mentionNameFor(m.username, m.displayName)) } else null,
+            onCopyMessage = { m -> clipboard.setText(AnnotatedString(m.message)) },
+        )
+    }
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier
@@ -493,7 +523,7 @@ private fun MultiChatColumn(
                         key(replayOf.videoId) {
                             ChatMessageList(
                                 messages = if (replay.videoId == replayOf.videoId) replay.messages else emptyList(),
-                                onReply = null,
+                                actions = null,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -501,8 +531,26 @@ private fun MultiChatColumn(
                         key(chat.channel) {
                             ChatMessageList(
                                 messages = chat.messages,
-                                onReply = if (chat.canChat) viewModel::startReply else null,
+                                actions = rowActions,
                                 modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        chat.userCard?.let { card ->
+                            ChatUserCardPopup(
+                                card = card,
+                                anchor = cardAnchor,
+                                messages = chat.messages,
+                                canChat = canChat,
+                                onMention = {
+                                    viewModel.dismissUserCard()
+                                    composer.insert("@" + card.mentionName)
+                                },
+                                onReply = {
+                                    card.origin?.let(viewModel::startReply)
+                                    viewModel.dismissUserCard()
+                                    composer.focus()
+                                },
+                                onDismiss = viewModel::dismissUserCard,
                             )
                         }
                     }
@@ -529,6 +577,7 @@ private fun MultiChatColumn(
             onSend = viewModel::sendChat,
             onFocusChanged = onInputFocusChanged,
             onRequestSignIn = onRequestSignIn,
+            requests = composer,
         )
     }
 }

@@ -57,7 +57,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -85,6 +92,7 @@ import com.puretv.twitch.core.chat.completeWord
 import com.puretv.twitch.core.chat.labels
 import com.puretv.twitch.core.chat.composerSuggestions
 import com.puretv.twitch.core.chat.insertAtCursor
+import com.puretv.twitch.core.chat.mentionNameFor
 import com.puretv.twitch.core.chat.TabCompletion
 import com.puretv.twitch.core.chat.isCurrent
 import com.puretv.twitch.core.chat.recentChatters
@@ -134,6 +142,9 @@ import com.puretv.twitch.desktop.ui.components.AdBlockPill
 import com.puretv.twitch.desktop.ui.components.RtxMenuState
 import com.puretv.twitch.desktop.ui.components.Avatar
 import com.puretv.twitch.desktop.ui.components.ChatMessageRow
+import com.puretv.twitch.desktop.ui.components.ChatRowActions
+import com.puretv.twitch.desktop.ui.components.ChatRowAnchor
+import com.puretv.twitch.desktop.ui.components.ChatUserCardPopup
 import com.puretv.twitch.desktop.ui.components.CountBadge
 import com.puretv.twitch.desktop.ui.components.EmoteGlyph
 import com.puretv.twitch.desktop.ui.components.ExpressiveButton
@@ -431,6 +442,7 @@ private fun StreamScreen(
     val latestMenuOpen = rememberUpdatedState(settingsMenuOpen)
     var heldKey = 0
     val latestViewModel = rememberUpdatedState(viewModel)
+    val latestUserCardOpen = rememberUpdatedState(state.userCard != null)
 
     // "Even out loud and quiet audio" from the controls bar or the A key: a short note
     // says which way it went, since the only other sign is the sound (and on VLC a second
@@ -463,6 +475,12 @@ private fun StreamScreen(
             if (latestChatFocused.value) {
                 heldKey = 0
                 return@KeyEventDispatcher false
+            }
+            // An open user card takes Esc first, as the shortcuts sheet does: in theater or
+            // fullscreen Esc would otherwise leave that mode and the card would stay up.
+            if (e.keyCode == KeyEvent.VK_ESCAPE && latestUserCardOpen.value) {
+                if (e.id == KeyEvent.KEY_PRESSED) latestViewModel.value.dismissUserCard()
+                return@KeyEventDispatcher true
             }
             // Hold-to-compare (X): preview Off while held, restore the saved mode on
             // release: instant live A/B of the upscaler. Handled before the
@@ -759,6 +777,30 @@ private fun StreamScreen(
             // keeps the slide inside the panel.
             // Outside the panel, so closing chat keeps the tab it was on.
             var chatTab by remember { mutableStateOf(ChatTab.Chat) }
+            // Mention and Reply (from a row or the user card) write into the composer and focus it.
+            val composer = remember { ComposerRequests() }
+            val clipboard = LocalClipboardManager.current
+            // The row a user card was opened from, so the card lines up with it.
+            var cardAnchor by remember { mutableStateOf<ChatRowAnchor?>(null) }
+            val canChat = state.canChat
+            val rowActions = remember(viewModel, canChat) {
+                ChatRowActions(
+                    onOpenUserCard = { anchor ->
+                        cardAnchor = anchor
+                        viewModel.openUserCard(anchor.message)
+                    },
+                    onReply = if (canChat) {
+                        { m ->
+                            viewModel.startReply(m)
+                            composer.focus()
+                        }
+                    } else {
+                        null
+                    },
+                    onMention = if (canChat) { m -> composer.insert("@" + mentionNameFor(m.username, m.displayName)) } else null,
+                    onCopyMessage = { m -> clipboard.setText(AnnotatedString(m.message)) },
+                )
+            }
             Box(
                 modifier = Modifier
                     .width(chatWidth)
@@ -801,7 +843,7 @@ private fun StreamScreen(
                                 when (chatTab) {
                                     ChatTab.Chat -> ChatMessageList(
                                         messages = state.chatMessages,
-                                        onReply = if (state.canChat) viewModel::startReply else null,
+                                        actions = rowActions,
                                         modifier = Modifier.fillMaxSize(),
                                         namePaints = namePaints,
                                     )
@@ -811,11 +853,29 @@ private fun StreamScreen(
                                         } else {
                                             ChatMessageList(
                                                 messages = state.mentionMessages,
-                                                onReply = if (state.canChat) viewModel::startReply else null,
+                                                actions = rowActions,
                                                 modifier = Modifier.fillMaxSize(),
                                                 namePaints = namePaints,
                                             )
                                         }
+                                }
+                                state.userCard?.let { card ->
+                                    ChatUserCardPopup(
+                                        card = card,
+                                        anchor = cardAnchor,
+                                        messages = state.chatMessages,
+                                        canChat = canChat,
+                                        onMention = {
+                                            viewModel.dismissUserCard()
+                                            composer.insert("@" + card.mentionName)
+                                        },
+                                        onReply = {
+                                            card.origin?.let(viewModel::startReply)
+                                            viewModel.dismissUserCard()
+                                            composer.focus()
+                                        },
+                                        onDismiss = viewModel::dismissUserCard,
+                                    )
                                 }
                             }
                         }
@@ -833,6 +893,7 @@ private fun StreamScreen(
                         onSend = viewModel::sendChatMessage,
                         onFocusChanged = { chatInputFocused = it },
                         onRequestSignIn = onRequestSignIn,
+                        requests = composer,
                     )
                 }
             }
@@ -1308,8 +1369,8 @@ private fun MentionsEmptyState(modifier: Modifier = Modifier) {
 @Composable
 internal fun ChatMessageList(
     messages: List<ChatMessage>,
-    /** Null offers no Reply (signed out, or a replay of past chat). */
-    onReply: ((ChatMessage) -> Unit)?,
+    /** What clicks on a row do (name, Reply, right-click); null for a read-only replay of past chat. */
+    actions: ChatRowActions?,
     modifier: Modifier = Modifier,
     /** 7TV name paints by Twitch user id; a lookup per row, nothing per frame. */
     namePaints: Map<String, SevenTvPaint> = emptyMap(),
@@ -1351,7 +1412,7 @@ internal fun ChatMessageList(
             contentPadding = PaddingValues(vertical = 14.dp),
         ) {
             items(messages, key = { it.id }) {
-                ChatMessageRow(message = it, onReply = onReply, namePaint = namePaints[it.userId])
+                ChatMessageRow(message = it, actions = actions, namePaint = namePaints[it.userId])
             }
         }
         // Twitch parity: paused while scrolled up. Clicking snaps to the bottom and resumes
@@ -1384,6 +1445,26 @@ internal fun ChatMessageList(
     }
 }
 
+/**
+ * Lets the chat panel write into the composer it does not own and focus it: Mention puts
+ * `@name ` at the cursor, Reply just focuses the box. Requests made while the composer is
+ * not shown (signed out) are dropped.
+ */
+@Stable
+class ComposerRequests {
+    internal val requests = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    /** Inserts [text] at the cursor (space-padded, as a picked emote is) and focuses the box. */
+    fun insert(text: String) {
+        requests.tryEmit(text)
+    }
+
+    /** Focuses the box. */
+    fun focus() {
+        requests.tryEmit("")
+    }
+}
+
 @Composable
 internal fun ChatInputBar(
     canChat: Boolean,
@@ -1395,6 +1476,8 @@ internal fun ChatInputBar(
     onCancelReply: () -> Unit = {},
     onFocusChanged: (Boolean) -> Unit = {},
     onRequestSignIn: () -> Unit = {},
+    /** Mention and Reply from the chat rows and the user card. */
+    requests: ComposerRequests? = null,
 ) {
     val c = PureTvTheme.colors
 
@@ -1435,6 +1518,20 @@ internal fun ChatInputBar(
     var fieldFocused by remember { mutableStateOf(false) }
     // The emote picker's search box is a second text input in the chat column.
     var searchFocused by remember { mutableStateOf(false) }
+    val fieldFocus = remember { FocusRequester() }
+    LaunchedEffect(requests) {
+        requests?.requests?.collect { text ->
+            if (text.isNotEmpty()) {
+                val (t, cur) = insertAtCursor(value.text, value.selection.end, text)
+                value = TextFieldValue(t, TextRange(cur))
+            }
+            // Focus once the user card that asked has gone: a focusable popup that is
+            // still up would take the focus straight back.
+            withFrameNanos { }
+            withFrameNanos { }
+            runCatching { fieldFocus.requestFocus() }
+        }
+    }
 
     fun submit() {
         val trimmed = value.text.trim()
@@ -1629,6 +1726,7 @@ internal fun ChatInputBar(
                         // the user is typing (otherwise f/t/c/space would be eaten).
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(fieldFocus)
                             .onFocusChanged {
                                 fieldFocused = it.isFocused
                                 onFocusChanged(it.isFocused || searchFocused)

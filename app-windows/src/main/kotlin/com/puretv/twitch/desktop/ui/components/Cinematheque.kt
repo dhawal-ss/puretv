@@ -35,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.getValue
@@ -46,6 +47,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -377,15 +383,56 @@ val LocalBadgeIndex = staticCompositionLocalOf { BadgeIndex.EMPTY }
 
 // ── Rich chat message row (timestamp · badges · emotes) ──────────────────────────
 
+/** Where a chat row sits in its window, in pixels, so a user card opened from it can line up. */
+data class ChatRowAnchor(val message: ChatMessage, val top: Int, val bottom: Int)
+
+/**
+ * What a chat row's clicks do: a click on the name opens the author's card, the Reply
+ * button starts a reply, and right-click offers all of it plus Mention and Copy. Built
+ * once per chat list, so a batch of new rows does not hand every row new lambdas.
+ * A null entry is off (signed out, there is nothing to send).
+ */
+@Stable
+class ChatRowActions(
+    val onOpenUserCard: ((ChatRowAnchor) -> Unit)? = null,
+    val onReply: ((ChatMessage) -> Unit)? = null,
+    val onMention: ((ChatMessage) -> Unit)? = null,
+    val onCopyMessage: ((ChatMessage) -> Unit)? = null,
+) {
+    /** The right-click menu for [message]; [anchor] is read only if the card is picked. */
+    fun menuFor(message: ChatMessage, anchor: () -> ChatRowAnchor?): List<MenuAction> = buildList {
+        if (onReply != null && message.canReplyTo()) add(MenuAction("Reply") { onReply.invoke(message) })
+        if (onMention != null) add(MenuAction("Mention @" + message.displayName) { onMention.invoke(message) })
+        if (onOpenUserCard != null) {
+            add(MenuAction("Show user card") { anchor()?.let(onOpenUserCard) })
+        }
+        if (onCopyMessage != null && !message.deleted) add(MenuAction("Copy message") { onCopyMessage.invoke(message) })
+    }
+}
+
+/** A row's latest layout, read only when it is clicked (no state, so scrolling writes nothing). */
+private class RowPlacement {
+    var coordinates: LayoutCoordinates? = null
+
+    fun anchor(message: ChatMessage): ChatRowAnchor? {
+        val coords = coordinates?.takeIf { it.isAttached } ?: return null
+        val bounds = coords.boundsInWindow()
+        return ChatRowAnchor(message, bounds.top.toInt(), bounds.bottom.toInt())
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChatMessageRow(
     message: ChatMessage,
     modifier: Modifier = Modifier,
     showTimestamps: Boolean = LocalChatAppearance.current.showTimestamps,
-    onReply: ((ChatMessage) -> Unit)? = null,
+    /** Clicks on the row and its name; null leaves the row read-only (a replay, the user card's own list). */
+    actions: ChatRowActions? = null,
     /** The author's 7TV name paint, drawn over their Twitch colour when set. */
     namePaint: SevenTvPaint? = null,
+    /** False leaves out the badges and the name: the user card lists one person's lines. */
+    showAuthor: Boolean = true,
 ) {
     val c = PureTvTheme.colors
     val appearance = LocalChatAppearance.current
@@ -421,8 +468,18 @@ fun ChatMessageRow(
         rowHovered -> c.surfaceHigh
         else -> Color.Transparent
     }
+    val placement = remember { RowPlacement() }
     val rowModifier = modifier
         .fillMaxWidth()
+        .then(
+            if (actions == null) {
+                Modifier
+            } else {
+                Modifier
+                    .onPlaced { placement.coordinates = it }
+                    .contextMenu(actions = { actions.menuFor(message) { placement.anchor(message) } })
+            },
+        )
         // Lines from before the viewer joined (recent-messages history) sit back a little.
         .alpha(if (message.isHistory) CHAT_HISTORY_ALPHA else 1f)
         .clip(PureTvTheme.shapes.mdShape)
@@ -431,7 +488,7 @@ fun ChatMessageRow(
         .padding(horizontal = if (appearance.compact) 8.dp else 12.dp, vertical = if (appearance.compact) 2.dp else 7.dp)
     Column(modifier = rowModifier) {
         val parentName = message.replyParentDisplayName
-        if (parentName != null) {
+        if (parentName != null && showAuthor) {
             Text(
                 "replying to @" + parentName,
                 style = MaterialTheme.typography.labelSmall,
@@ -451,9 +508,9 @@ fun ChatMessageRow(
             Text(ts, style = PureTvType.dataSmall, color = c.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.padding(end = 2.dp))
         }
         val badgeIndex = LocalBadgeIndex.current
-        val resolvedBadges = if (badgeIndex === BadgeIndex.EMPTY) emptyList()
+        val resolvedBadges = if (badgeIndex === BadgeIndex.EMPTY || !showAuthor) emptyList()
             else message.badges.mapNotNull { badgeIndex.resolve(it.setId, it.version) }
-        if (!appearance.showBadges) {
+        if (!appearance.showBadges || !showAuthor) {
             // Badges turned off in Settings > Chat: name and message only.
         } else if (resolvedBadges.isNotEmpty()) {
             // Badge art is already square (BadgeIndex resolves the 2x CDN image),
@@ -476,12 +533,26 @@ fun ChatMessageRow(
                 buildAnnotatedString { withStyle(SpanStyle(brush = brush)) { append(message.displayName) } }
             }
         }
-        if (paintedName != null) {
+        // A click on the name opens their user card.
+        val openCard = actions?.onOpenUserCard
+        val nameModifier = if (openCard == null) {
+            Modifier
+        } else {
+            Modifier
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(interactionSource = null, indication = null, onClickLabel = "Show user card") {
+                    placement.anchor(message)?.let(openCard)
+                }
+        }
+        if (!showAuthor) {
+            // The user card's list: the time and the words only.
+        } else if (paintedName != null) {
             Text(
                 paintedName,
                 color = nameColor,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
+                modifier = nameModifier,
             )
         } else {
             Text(
@@ -489,6 +560,7 @@ fun ChatMessageRow(
                 color = nameColor,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
+                modifier = nameModifier,
             )
         }
 
@@ -524,6 +596,7 @@ fun ChatMessageRow(
         }
         // Only a real Twitch message takes a reply: not our own echoed lines (no Twitch
         // id yet) nor a deleted one. Twitch refuses any other parent id.
+        val onReply = actions?.onReply
         if (onReply != null && message.canReplyTo()) {
             IconButton(
                 onClick = { onReply(message) },

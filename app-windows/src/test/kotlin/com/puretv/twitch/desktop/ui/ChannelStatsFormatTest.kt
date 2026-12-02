@@ -36,4 +36,18 @@ class ChannelStatsFormatTest {
         assertEquals("15m", uptimeLabel("2026-06-15T11:45:00Z", now))
         assertNull(uptimeLabel(null, now))
     }
+
+    @Test fun dateWithAgeLabelGivesTheLocalDateAndHowLongAgo() {
+        val zone = java.time.ZoneOffset.UTC
+        val today = java.time.LocalDate.of(2026, 12, 2)
+        val uk = java.util.Locale.UK
+        assertEquals("12 Mar 2019 · 7 years", dateWithAgeLabel("2019-03-12T10:00:00Z", zone, today, uk))
+        assertEquals("1 Dec 2025 · 1 year", dateWithAgeLabel("2025-12-01T10:00:00Z", zone, today, uk))
+        assertEquals("2 Oct 2026 · 2 months", dateWithAgeLabel("2026-10-02T10:00:00Z", zone, today, uk))
+        // Helix created_at carries fractional seconds.
+        assertEquals("1 Dec 2026 · 1 day", dateWithAgeLabel("2026-12-01T23:00:00.123456Z", zone, today, uk))
+        assertEquals("2 Dec 2026 · today", dateWithAgeLabel("2026-12-02T08:00:00Z", zone, today, uk))
+        assertNull(dateWithAgeLabel("", zone, today, uk))
+        assertNull(dateWithAgeLabel("not a date", zone, today, uk))
+    }
 }
