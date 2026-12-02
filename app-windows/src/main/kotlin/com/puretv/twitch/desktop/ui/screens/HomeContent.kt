@@ -46,8 +46,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.core.model.StreamInfo
 import com.puretv.twitch.core.playback.FlipOrigin
-import com.puretv.twitch.desktop.data.FollowStore
-import com.puretv.twitch.desktop.data.FollowedChannel
 import com.puretv.twitch.core.vod.WatchProgress
 import com.puretv.twitch.desktop.data.WatchProgressStore
 import com.puretv.twitch.desktop.ui.FollowCardState
@@ -62,6 +60,8 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.desktop.ui.components.ExpressiveCard
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.ExpressivePanel
+import com.puretv.twitch.desktop.ui.components.FollowButton
+import com.puretv.twitch.desktop.ui.components.FollowControl
 import com.puretv.twitch.desktop.ui.components.LivePill
 import com.puretv.twitch.desktop.ui.components.SectionHeading
 import com.puretv.twitch.desktop.ui.components.ShieldPill
@@ -70,6 +70,7 @@ import com.puretv.twitch.desktop.ui.components.StreamCardSkeleton
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
 import com.puretv.twitch.desktop.ui.components.formatViewerCount
 import com.puretv.twitch.desktop.ui.components.prewarmStreamOnHover
+import com.puretv.twitch.desktop.ui.components.rememberFollowControl
 import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
 import com.puretv.twitch.desktop.ui.components.channelWindowMenu
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
@@ -120,12 +121,6 @@ fun HomeContent(
     val progressMap by watchStore.progress.collectAsState()
     val continueItems = remember(progressMap) { watchStore.continueWatching() }
 
-    // Read/write the same local follow list ChannelContent uses, so the hero's
-    // Follow/Following button is real rather than a decorative copy of ViewModel
-    // state that goes stale the moment it's clicked.
-    val followStore = remember { koin.get<FollowStore>() }
-    val followedChannels by followStore.followed.collectAsState()
-
     val stagger = remember { StaggerLedger() }
     LazyVerticalGrid(
         columns = GridCells.Fixed(4),
@@ -146,22 +141,14 @@ fun HomeContent(
                 val hero = featuredStream(state.following, state.topStreams)
                 if (hero != null) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        val isFollowed = followedChannels.any { it.login.equals(hero.login, ignoreCase = true) }
+                        // The same follow state the channel page and stream header use.
+                        val follow = rememberFollowControl(koin, hero.userId, hero.login, hero.userName)
                         HomeHero(
                             hero = hero,
-                            isFollowed = isFollowed,
+                            follow = follow,
                             onWatch = {
                                 flipOrigin.record(emptyList()) // flips use the live follows
                                 onOpenChannel(hero.login)
-                            },
-                            onToggleFollow = {
-                                if (isFollowed) {
-                                    followStore.unfollow(hero.login)
-                                } else {
-                                    followStore.follow(
-                                        FollowedChannel(id = hero.userId, login = hero.login, displayName = hero.userName),
-                                    )
-                                }
                             },
                         )
                     }
@@ -335,9 +322,8 @@ private fun SignInPrompt(onSignIn: () -> Unit, modifier: Modifier = Modifier) {
 /** The single stream to spotlight in the hero, with its display copy resolved. */
 private data class Featured(
     val login: String,
-    // Real Twitch channel id, only populated (and only needed) for a top-stream
-    // hero the user isn't following yet, so Follow can write a correct entry.
-    // A followed-live hero only ever unfollows, which needs just the login.
+    // Real Twitch channel id: the follow button asks Twitch about it and saves it
+    // with a PureTV follow.
     val userId: String,
     val userName: String,
     val title: String,
@@ -352,7 +338,7 @@ private fun featuredStream(following: List<FollowCardState>, top: List<StreamInf
     following.firstOrNull { it.isLive }?.let { f ->
         return Featured(
             login = f.login,
-            userId = "",
+            userId = f.userId,
             userName = f.displayName,
             title = f.title.ifBlank { f.displayName },
             gameName = f.gameName,
@@ -385,9 +371,8 @@ private fun featuredStream(following: List<FollowCardState>, top: List<StreamInf
 @Composable
 private fun HomeHero(
     hero: Featured,
-    isFollowed: Boolean,
+    follow: FollowControl?,
     onWatch: () -> Unit,
-    onToggleFollow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = PureTvTheme.colors
@@ -462,13 +447,11 @@ private fun HomeHero(
                     trailingIcon = ExpressiveIcons.ExpandMore,
                     onTrailingClick = onWatch,
                 )
-                ExpressiveButton(
-                    text = if (isFollowed) "Following" else "Follow",
-                    onClick = onToggleFollow,
-                    style = ExpressiveButtonStyle.Outlined,
-                    size = ExpressiveButtonSize.XLarge,
-                    icon = if (isFollowed) ExpressiveIcons.Check else ExpressiveIcons.Add,
-                )
+                FollowButton(follow, size = ExpressiveButtonSize.XLarge)
+            }
+            follow?.message?.let { message ->
+                Spacer(Modifier.height(10.dp))
+                Text(message, style = MaterialTheme.typography.bodyMedium, color = c.onSurface.copy(alpha = 0.82f))
             }
         }
     }

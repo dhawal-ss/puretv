@@ -57,6 +57,8 @@ import com.puretv.twitch.android.ui.components.ExpressiveIconButton
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
 import com.puretv.twitch.android.ui.components.ExpressivePanel
 import com.puretv.twitch.android.ui.components.FollowButton
+import com.puretv.twitch.android.ui.components.FollowSnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import com.puretv.twitch.android.ui.components.FollowControl
 import com.puretv.twitch.android.ui.components.FullScreenLoading
 import com.puretv.twitch.android.ui.components.LivePill
@@ -73,45 +75,49 @@ import org.koin.core.parameter.parametersOf
  * avatar straddling its lower edge, identity + live status, the watch CTA, and
  * an About panel, then the channel's past videos.
  *
- * The follow button shows whether the viewer follows the channel on Twitch, but
- * the follow itself happens on twitch.tv: Twitch only lets its own apps follow and
- * unfollow (see [rememberFollowControl]). Signed out, or on the viewer's own
- * channel, there is no follow button.
+ * "Follow" saves a PureTV follow on this device at once; a channel followed on
+ * Twitch shows as such, and only twitch.tv can unfollow it (see
+ * [rememberFollowControl]). On the viewer's own channel there is no follow button.
  */
 @Composable
 fun ChannelScreen(channelLogin: String, onWatch: () -> Unit, onOpenVod: (VodLaunch) -> Unit, onBack: () -> Unit) {
     val viewModel: ChannelViewModel = koinViewModel(parameters = { parametersOf(channelLogin) })
     val state by viewModel.state.collectAsState()
     val c = PureTvTheme.colors
+    val snackbar = remember { SnackbarHostState() }
 
     // No tab bar under this route, so the screen owns the navigation-bar inset
     // itself. Bottom only: the banner above stays flush against the top edge.
-    Column(modifier = Modifier.fillMaxSize().background(c.surface).navigationBarsPadding()) {
-        when {
-            state.isLoading -> {
-                BackHeader(onBack)
-                FullScreenLoading()
+    Box(modifier = Modifier.fillMaxSize().background(c.surface).navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            when {
+                state.isLoading -> {
+                    BackHeader(onBack)
+                    FullScreenLoading()
+                }
+                state.channel == null -> {
+                    BackHeader(onBack)
+                    ErrorState(message = state.error ?: "Channel not found.", onRetry = viewModel::retry)
+                }
+                else -> ChannelBody(
+                    state = state,
+                    channelLogin = channelLogin,
+                    snackbar = snackbar,
+                    onWatch = onWatch,
+                    onBack = onBack,
+                    videos = {
+                        VideosSection(
+                            state = state,
+                            onFilter = viewModel::setVideoFilter,
+                            onLoadMore = viewModel::loadMoreVideos,
+                            onRetry = viewModel::retryVideos,
+                            onOpen = onOpenVod,
+                        )
+                    },
+                )
             }
-            state.channel == null -> {
-                BackHeader(onBack)
-                ErrorState(message = state.error ?: "Channel not found.", onRetry = viewModel::retry)
-            }
-            else -> ChannelBody(
-                state = state,
-                channelLogin = channelLogin,
-                onWatch = onWatch,
-                onBack = onBack,
-                videos = {
-                    VideosSection(
-                        state = state,
-                        onFilter = viewModel::setVideoFilter,
-                        onLoadMore = viewModel::loadMoreVideos,
-                        onRetry = viewModel::retryVideos,
-                        onOpen = onOpenVod,
-                    )
-                },
-            )
         }
+        FollowSnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
 }
 
@@ -132,6 +138,7 @@ private fun BackHeader(onBack: () -> Unit) {
 private fun ChannelBody(
     state: ChannelUiState,
     channelLogin: String,
+    snackbar: SnackbarHostState,
     onWatch: () -> Unit,
     onBack: () -> Unit,
     videos: @Composable () -> Unit,
@@ -144,7 +151,9 @@ private fun ChannelBody(
         broadcasterId = channel?.id.orEmpty(),
         login = channel?.login ?: channelLogin,
         displayName = displayName,
+        avatarUrl = channel?.profileImageUrl.orEmpty(),
         checkOnShow = true,
+        snackbar = snackbar,
     )
     // Prefer the channel's offline banner; fall back to the profile portrait so
     // the header is never a flat placeholder square.

@@ -60,11 +60,14 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveChipRow
 import com.puretv.twitch.desktop.ui.components.ExpressiveIconButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.ExpressivePanel
+import com.puretv.twitch.desktop.ui.components.FollowButton
+import com.puretv.twitch.desktop.ui.components.FollowControl
 import com.puretv.twitch.desktop.ui.components.LivePill
 import com.puretv.twitch.desktop.ui.components.LocalStreamPrewarm
 import com.puretv.twitch.desktop.ui.components.expressiveSurface
 import com.puretv.twitch.desktop.ui.components.formatViewerCount
 import com.puretv.twitch.desktop.ui.components.rememberAlertBell
+import com.puretv.twitch.desktop.ui.components.rememberFollowControl
 import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
 import com.puretv.twitch.desktop.ui.WindowDestination
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -94,7 +97,6 @@ fun ChannelContent(koin: Koin, channelLogin: String, onWatch: () -> Unit, onPlay
         koin.get<ChannelViewModel> { parametersOf(channelLogin) }
     }
     val state by viewModel.state.collectAsState()
-    val isFollowed by viewModel.isFollowed.collectAsState()
     val c = PureTvTheme.colors
 
     // Opening a live channel's page is the strongest hint the viewer is about to
@@ -107,6 +109,13 @@ fun ChannelContent(koin: Koin, channelLogin: String, onWatch: () -> Unit, onPlay
     val channel = state.channel
     val displayName = channel?.displayName ?: channelLogin
     val bell = rememberAlertBell(remember { koin.get<DesktopSettingsStore>() }, channelLogin, displayName)
+    val follow = rememberFollowControl(
+        koin,
+        broadcasterId = channel?.id.orEmpty(),
+        login = channel?.login.orEmpty(),
+        displayName = displayName,
+        avatarUrl = channel?.profileImageUrl.orEmpty(),
+    )
     val seed = channel?.login ?: channelLogin
     // Prefer the channel's offline banner; fall back to the profile portrait so
     // the duotone seed is never the only thing carrying the header.
@@ -138,10 +147,9 @@ fun ChannelContent(koin: Koin, channelLogin: String, onWatch: () -> Unit, onPlay
                 displayName = displayName,
                 channel = channel,
                 isLive = state.isLive,
-                isFollowed = isFollowed,
+                follow = follow,
                 bell = bell,
                 onWatch = onWatch,
-                onToggleFollow = viewModel::toggleFollow,
                 onWatchInNewWindow = { openInNewWindow(WindowDestination.Stream(channelLogin)) },
             )
 
@@ -170,10 +178,9 @@ private fun IdentityRow(
     displayName: String,
     channel: ChannelInfo?,
     isLive: Boolean,
-    isFollowed: Boolean,
+    follow: FollowControl?,
     bell: AlertBell,
     onWatch: () -> Unit,
-    onToggleFollow: () -> Unit,
     onWatchInNewWindow: () -> Unit,
 ) {
     val c = PureTvTheme.colors
@@ -209,7 +216,7 @@ private fun IdentityRow(
                 Spacer(Modifier.height(8.dp))
                 Text(meta.joinToString("  ·  "), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
             }
-            bell.message?.let { message ->
+            (follow?.message ?: bell.message)?.let { message ->
                 Spacer(Modifier.height(8.dp))
                 Text(message, style = MaterialTheme.typography.bodyMedium, color = c.primary)
             }
@@ -223,14 +230,7 @@ private fun IdentityRow(
                 icon = ExpressiveIcons.Play,
                 enabled = isLive,
             )
-            ExpressiveButton(
-                text = if (isFollowed) "Following" else "Follow",
-                onClick = onToggleFollow,
-                style = ExpressiveButtonStyle.Outlined,
-                size = ExpressiveButtonSize.Large,
-                icon = if (isFollowed) ExpressiveIcons.Check else ExpressiveIcons.Add,
-                enabled = channel != null,
-            )
+            FollowButton(follow, size = ExpressiveButtonSize.Large)
             ExpressiveButton(
                 text = if (bell.on) "Alerts on" else "Notify me",
                 onClick = bell.toggle,

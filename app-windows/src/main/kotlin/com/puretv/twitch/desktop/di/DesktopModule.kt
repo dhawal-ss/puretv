@@ -37,9 +37,12 @@ import com.puretv.twitch.desktop.player.RtxVideoChoice
 import com.puretv.twitch.desktop.platform.RtxGpu
 import com.puretv.twitch.desktop.player.VlcPlayer
 import com.puretv.twitch.desktop.update.UpdateManager
+import com.puretv.twitch.core.follows.FollowStatus
 import com.puretv.twitch.core.follows.FollowedChannelsService
 import com.puretv.twitch.core.follows.FollowedChannelsSource
 import com.puretv.twitch.core.follows.FollowedRef
+import com.puretv.twitch.core.follows.LocalFollowStore
+import com.puretv.twitch.core.follows.withLiveLocalFollows
 import com.puretv.twitch.desktop.ui.BrowseViewModel
 import com.puretv.twitch.desktop.ui.CategoryViewModel
 import com.puretv.twitch.desktop.ui.ChannelStatsViewModel
@@ -93,8 +96,10 @@ val desktopModule = module {
     // Takes TokenHolder (from coreModule) so saved tokens flow back into the
     // shared HttpClient auth path on both fresh login and cold-start restore.
     single { DesktopSettingsStore(get()) }
-    // Local "Following" list (the in-app library) - see FollowStore.
+    // PureTV follows (the in-app library, following.json) - see FollowStore. The same
+    // object is the LocalFollowStore that core merges with the viewer's Twitch follows.
     single { FollowStore() }
+    single<LocalFollowStore> { get<FollowStore>() }
     // Go-live alerts. The monitor is the app's one asker of live status (see
     // LiveFollowsMonitor): the rail reads the followed feed through it, the alert timer
     // in main.kt polls the channels the viewer turned the bell on for, and whatever
@@ -109,8 +114,20 @@ val desktopModule = module {
         val notifier = get<DesktopLiveNotifier>()
         val streams = get<StreamRepository>()
         val http = get<HttpClient>()
+        val localFollows = get<LocalFollowStore>()
         LiveFollowsMonitor(
-            fetchLive = { userId -> api.getFollowedStreams(userId) },
+            // Twitch follows that are live, plus PureTV follows that are live, for the
+            // rail and Home. Alerts are separate (fetchWatched, per bell).
+            fetchLive = { userId ->
+                val renew: suspend () -> Unit = { store.refreshIfNeeded(http, force = true) }
+                val twitch = retryOnceIfUnauthorized(renew = renew) { api.getFollowedStreams(userId) }
+                withLiveLocalFollows(
+                    alreadyLive = twitch,
+                    local = localFollows.all(),
+                    byIds = { ids -> retryOnceIfUnauthorized(renew = renew) { api.getStreams(userIds = ids, first = 100) } },
+                    byLogins = { logins -> retryOnceIfUnauthorized(renew = renew) { api.getStreams(userLogins = logins, first = 100) } },
+                )
+            },
             // By login, so it covers channels the viewer does not follow and works signed
             // out. A 401 renews the sign-in once and asks again, because the tray can sit
             // for days and Twitch may drop a token early.
@@ -123,11 +140,34 @@ val desktopModule = module {
             onGoLive = { streams -> notifier.show(streams) },
         )
     }
-    // Followed-rail data: real Twitch follows (paginated) plus local pins, with live
-    // status from the shared monitor.
-    single<FollowedChannelsSource> {
+    // Followed-rail data: real Twitch follows (paginated) plus PureTV follows (the
+    // rail passes them in as pins), with live status from the shared monitor.
+    single {
         val monitor = get<LiveFollowsMonitor>()
         FollowedChannelsService(get(), followedLive = { userId -> monitor.followedLive(userId) })
+    }
+    single<FollowedChannelsSource> { get<FollowedChannelsService>() }
+    // Follow buttons. A PureTV follow is saved at once (signed in or not); a Twitch
+    // follow happens on twitch.tv, and the button re-checks when the window gets focus
+    // back. Either way the cached lists are dropped so the rail and Home update.
+    single {
+        val api = get<TwitchApiClient>()
+        val store = get<DesktopSettingsStore>()
+        val http = get<HttpClient>()
+        val follows = get<FollowedChannelsService>()
+        val monitor = get<LiveFollowsMonitor>()
+        FollowStatus(
+            checkOne = { userId, broadcasterId ->
+                retryOnceIfUnauthorized(renew = { store.refreshIfNeeded(http, force = true) }) { api.isFollowing(userId, broadcasterId) }
+            },
+            followedIds = { userId -> follows.followedIds(userId) },
+            onFollowsChanged = {
+                follows.forgetFollows()
+                monitor.forgetFeed()
+            },
+            local = get(),
+            onLocalFollowsChanged = { monitor.forgetFeed() },
+        )
     }
     // Per-VOD playback positions ("continue watching") - see WatchProgressStore.
     single { WatchProgressStore() }
@@ -192,7 +232,14 @@ val desktopModule = module {
     single { DesktopOAuthManager() }
 
     // --- ViewModels (plain factories - see note above) -------------------------
-    factory { HomeViewModel(get(), get(), get(), get()) }
+    factory {
+        val monitor = get<LiveFollowsMonitor>()
+        HomeViewModel(
+            get(), get(), get(), get(),
+            followedLiveFor = { userId -> monitor.followedLive(userId) },
+            followChanges = get<FollowStatus>().changes,
+        )
+    }
     factory {
         val store = get<DesktopSettingsStore>()
         val follows = get<FollowStore>()
@@ -225,7 +272,7 @@ val desktopModule = module {
     factory { params ->
         val playback = params.getOrNull<WindowPlayback>() ?: get<WindowPlayback>()
         StreamViewModel(
-            params.get<String>(), get(), get(), get(), get(), get(), get(), playback.player, get(), get(), get(), get(), get(), get(),
+            params.get<String>(), get(), get(), get(), get(), get(), get(), playback.player, get(), get(), get(), get(), get(),
             playback.playTicket, playback.isolated, playback.claims,
             userEmotes = get(), chatCommands = get(), userCardLoader = get(),
         )
@@ -251,7 +298,7 @@ val desktopModule = module {
         WindowRegistry(tiles = { koin.get<MultiSession>().current.value?.state?.value?.layout?.tiles?.size ?: 0 })
             .also { WindowRegistry.instance = it }
     }
-    factory { (channelLogin: String) -> ChannelViewModel(channelLogin, get(), get(), get()) }
+    factory { (channelLogin: String) -> ChannelViewModel(channelLogin, get(), get()) }
     factory { (channelLogin: String) -> ChannelStatsViewModel(channelLogin, get(), get()) }
     factory {
         val players = get<DesktopPlayerProvider>()

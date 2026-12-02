@@ -153,6 +153,9 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.desktop.ui.components.ExpressiveIconButton
 import com.puretv.twitch.desktop.ui.components.AlertBell
 import com.puretv.twitch.desktop.ui.components.rememberAlertBell
+import com.puretv.twitch.desktop.ui.components.FollowButton
+import com.puretv.twitch.desktop.ui.components.FollowControl
+import com.puretv.twitch.desktop.ui.components.rememberFollowControl
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.ExpressiveSlider
 import com.puretv.twitch.desktop.ui.components.LivePill
@@ -245,7 +248,6 @@ private fun StreamScreen(
         koin.get<StreamViewModel> { parametersOf(channelLogin, windowPlayback) }
     }
     val state by viewModel.state.collectAsState()
-    val isFollowed by viewModel.isFollowed.collectAsState()
     val vlcPlayer = remember(windowPlayback) { windowPlayback.player }
     // Once a stream has had a video surface, a flip to the next channel keeps it mounted.
     var keepSurface by remember { mutableStateOf(false) }
@@ -266,6 +268,13 @@ private fun StreamScreen(
     val appSettings by settingsStore.settings.collectAsState()
     val rtxStatus by vlcPlayer.rtxStatus.collectAsState()
     val bell = rememberAlertBell(settingsStore, channelLogin, state.channel?.displayName ?: channelLogin)
+    val follow = rememberFollowControl(
+        koin,
+        broadcasterId = state.channel?.id.orEmpty(),
+        login = state.channel?.login.orEmpty(),
+        displayName = state.channel?.displayName ?: channelLogin,
+        avatarUrl = state.channel?.profileImageUrl.orEmpty(),
+    )
     val shell = LocalAppShell.current
     val mode = shell.playerMode
     val mini = mode == PlayerMode.MINI
@@ -614,9 +623,7 @@ private fun StreamScreen(
                         avatarUrl = state.channel?.profileImageUrl,
                         streamInfo = state.streamInfo,
                         adBlockStatus = state.adBlockStatus,
-                        isFollowed = isFollowed,
-                        canFollow = state.channel != null,
-                        onToggleFollow = viewModel::toggleFollow,
+                        follow = follow,
                         bell = bell,
                         onBack = onBack,
                         onOpenMultiView = onOpenMultiView,
@@ -942,9 +949,7 @@ private fun TopBar(
     avatarUrl: String?,
     streamInfo: StreamInfo?,
     adBlockStatus: AdBlockStatus,
-    isFollowed: Boolean,
-    canFollow: Boolean,
-    onToggleFollow: () -> Unit,
+    follow: FollowControl?,
     bell: AlertBell,
     onBack: () -> Unit,
     onOpenMultiView: () -> Unit,
@@ -1005,7 +1010,7 @@ private fun TopBar(
             }
         }
         AdBlockPill(adBlockStatus)
-        bell.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.primary, maxLines = 1) }
+        (follow?.message ?: bell.message)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.primary, maxLines = 1) }
         ExpressiveIconButton(
             icon = if (bell.on) ExpressiveIcons.NotifyOn else ExpressiveIcons.Notify,
             contentDescription = if (bell.on) "Turn off go-live alerts" else "Tell me when this channel goes live",
@@ -1033,24 +1038,9 @@ private fun TopBar(
                 icon = ExpressiveIcons.Grid,
             )
         }
-        if (compactFollow) {
-            ExpressiveIconButton(
-                icon = if (isFollowed) ExpressiveIcons.Check else ExpressiveIcons.Add,
-                contentDescription = if (isFollowed) "Following" else "Follow",
-                onClick = onToggleFollow,
-                style = ExpressiveButtonStyle.Tonal,
-                enabled = canFollow,
-            )
-        } else {
-            ExpressiveButton(
-                text = if (isFollowed) "Following" else "Follow",
-                onClick = onToggleFollow,
-                style = ExpressiveButtonStyle.Tonal,
-                size = ExpressiveButtonSize.Medium,
-                icon = if (isFollowed) ExpressiveIcons.Check else ExpressiveIcons.Add,
-                enabled = canFollow,
-            )
-        }
+        // No menu here: it would open over the video, which is a native surface that
+        // covers it. A tap removes a PureTV follow, or opens twitch.tv for a Twitch one.
+        FollowButton(follow, notFollowedStyle = ExpressiveButtonStyle.Tonal, iconOnly = compactFollow, menus = false)
     }
     }
 }

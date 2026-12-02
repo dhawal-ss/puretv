@@ -7,6 +7,7 @@ import com.puretv.twitch.android.data.SecureTokenStore
 import com.puretv.twitch.android.data.SessionManager
 import com.puretv.twitch.android.data.TokenRefresher
 import com.puretv.twitch.android.data.db.MIGRATION_1_2
+import com.puretv.twitch.android.data.db.MIGRATION_2_3
 import com.puretv.twitch.android.data.db.PureTvDatabase
 import com.puretv.twitch.android.notify.DataStoreLiveNotifyStore
 import com.puretv.twitch.android.notify.GoLiveMonitor
@@ -17,6 +18,9 @@ import com.puretv.twitch.android.update.AndroidUpdateManager
 import com.puretv.twitch.core.follows.FollowedChannelsService
 import com.puretv.twitch.core.follows.FollowedChannelsSource
 import com.puretv.twitch.core.follows.FollowStatus
+import com.puretv.twitch.core.follows.LocalFollowStore
+import com.puretv.twitch.core.follows.withLiveLocalFollows
+import com.puretv.twitch.android.data.RoomLocalFollowStore
 import com.puretv.twitch.android.ui.BrowseViewModel
 import com.puretv.twitch.android.ui.CategoryViewModel
 import com.puretv.twitch.android.ui.ChannelViewModel
@@ -73,7 +77,7 @@ val androidModule = module {
         // data (watch/search history) on any schema bump. Every schema change
         // gets a real Migration instead (1 to 2 added vod_progress).
         Room.databaseBuilder(get(), PureTvDatabase::class.java, PureTvDatabase.DB_NAME)
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
     }
     single { get<PureTvDatabase>().vodProgressDao() }
@@ -84,6 +88,10 @@ val androidModule = module {
     single<EmoteCache> { PersistentEmoteCache(FileTextStore(File(androidContext().cacheDir, "emotes"))) }
     single { get<PureTvDatabase>().watchHistoryDao() }
     single { get<PureTvDatabase>().searchHistoryDao() }
+    single { get<PureTvDatabase>().localFollowDao() }
+    // PureTV follows: kept on this device for every future version (see LocalFollow).
+    single<LocalFollowStore> { RoomLocalFollowStore(get()) }
+    single { com.puretv.twitch.android.data.FollowsBackup(androidContext(), get(), get(), get()) }
 
     single { SecureTokenStore(get()) }
     single { AppSettingsStore(get(), get(), get<TokenHolder>()) }
@@ -102,9 +110,19 @@ val androidModule = module {
         val refresher = get<TokenRefresher>()
         val notifications = get<GoLiveNotifications>()
         val streamRepo = get<com.puretv.twitch.core.repository.StreamRepository>()
+        val localFollows = get<LocalFollowStore>()
         LiveFollowsMonitor(
+            // Twitch follows that are live, plus PureTV follows that are live, for Home
+            // "Live now" and Following. Alerts are separate (fetchWatched, per bell).
             fetchLive = { userId ->
-                retryOnceIfUnauthorized(renew = { refresher.refreshIfNeeded(force = true) }) { api.getFollowedStreams(userId) }
+                val renew: suspend () -> Unit = { refresher.refreshIfNeeded(force = true) }
+                val twitch = retryOnceIfUnauthorized(renew = renew) { api.getFollowedStreams(userId) }
+                withLiveLocalFollows(
+                    alreadyLive = twitch,
+                    local = localFollows.all(),
+                    byIds = { ids -> retryOnceIfUnauthorized(renew = renew) { api.getStreams(userIds = ids, first = 100) } },
+                    byLogins = { logins -> retryOnceIfUnauthorized(renew = renew) { api.getStreams(userLogins = logins, first = 100) } },
+                )
             },
             // By login, so it covers channels the viewer does not follow.
             fetchWatched = { logins ->
@@ -117,17 +135,16 @@ val androidModule = module {
         )
     }
     single { GoLiveMonitor(lazy { get<LiveFollowsMonitor>() }, lazy { get<AppSettingsStore>() }) }
-    // Followed-rail data: real Twitch follows (paginated), live status (from the
-    // shared monitor) and avatars. No local-pin store on Android, so
-    // FollowingViewModel always passes an empty pin list to `load`.
+    // Followed-list data: real Twitch follows (paginated) merged with PureTV follows,
+    // live status (from the shared monitor) and avatars.
     single {
         val monitor = get<LiveFollowsMonitor>()
-        FollowedChannelsService(get(), followedLive = { userId -> monitor.followedLive(userId) })
+        FollowedChannelsService(get(), followedLive = { userId -> monitor.followedLive(userId) }, localFollows = get())
     }
     single<FollowedChannelsSource> { get<FollowedChannelsService>() }
-    // Follow buttons (channel page, search rows). Following itself happens on
-    // twitch.tv; this notices the change on return and drops the cached follow list
-    // and live feed, so Following, Home and the rail pick it up.
+    // Follow buttons (channel page, search rows). A PureTV follow is saved here at
+    // once; a Twitch follow happens on twitch.tv, and this notices the change on
+    // return. Either way the cached lists are dropped so Following and Home update.
     single {
         val api = get<TwitchApiClient>()
         val refresher = get<TokenRefresher>()
@@ -142,6 +159,8 @@ val androidModule = module {
                 follows.forgetFollows()
                 monitor.forgetFeed()
             },
+            local = get(),
+            onLocalFollowsChanged = { monitor.forgetFeed() },
         )
     }
 

@@ -147,7 +147,7 @@ fun FollowingScreen(
                         Spacer(Modifier.height(24.dp))
                         MessagePanel(
                             title = "No follows yet",
-                            message = "Channels you follow on Twitch will show up here, live ones first.",
+                            message = "Channels you follow, on Twitch or in PureTV, show up here, live ones first.",
                         )
                     }
                 }
@@ -339,7 +339,7 @@ private fun LiveFollowCard(
                 if (row.gameName.isNotBlank()) {
                     Text(row.gameName, style = MaterialTheme.typography.bodySmall, color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (alerts) AlertsLabel()
+                FollowNotes(pureTvOnly = row.pureTvOnly, alerts = alerts)
             }
             AlertsMenu(open = menuOpen, alerts = alerts, onDismiss = { menuOpen = false }, onToggle = onToggleAlerts)
         }
@@ -392,7 +392,7 @@ private fun LiveListRow(row: FollowRow, onClick: () -> Unit, alerts: Boolean, on
                 color = c.onSurfaceVariant,
                 maxLines = 1,
             )
-            if (alerts) AlertsLabel()
+            FollowNotes(pureTvOnly = row.pureTvOnly, alerts = alerts)
             AlertsMenu(open = menuOpen, alerts = alerts, onDismiss = { menuOpen = false }, onToggle = onToggleAlerts)
         }
     }
@@ -458,7 +458,7 @@ private fun OfflineRow(row: FollowRow, onClick: () -> Unit, alerts: Boolean, onT
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (alerts) AlertsLabel()
+            FollowNotes(pureTvOnly = row.pureTvOnly, alerts = alerts)
             AlertsMenu(open = menuOpen, alerts = alerts, onDismiss = { menuOpen = false }, onToggle = onToggleAlerts)
         }
         ExpressiveButton(
@@ -491,9 +491,15 @@ private fun AlertsMenu(open: Boolean, alerts: Boolean, onDismiss: () -> Unit, on
     }
 }
 
+/**
+ * The quiet line under a follow's name: "PureTV follow" for one followed in PureTV
+ * but not on Twitch, and whether its go-live alerts are on. Nothing when neither.
+ */
 @Composable
-private fun AlertsLabel() {
-    Text("Go-live alerts on", style = MaterialTheme.typography.bodySmall, color = PureTvTheme.colors.onSurfaceVariant, maxLines = 1)
+private fun FollowNotes(pureTvOnly: Boolean, alerts: Boolean) {
+    val notes = listOfNotNull("PureTV follow".takeIf { pureTvOnly }, "Go-live alerts on".takeIf { alerts })
+    if (notes.isEmpty()) return
+    Text(notes.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = PureTvTheme.colors.onSurfaceVariant, maxLines = 1)
 }
 
 /** Circular avatar with an initial-letter fallback for a blank/unresolved [imageUrl]. */

@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.core.follows.FollowRow
+import com.puretv.twitch.core.follows.FollowStatus
 import com.puretv.twitch.desktop.ui.FollowedRailViewModel
 import com.puretv.twitch.desktop.ui.components.Avatar
 import com.puretv.twitch.desktop.ui.components.CoverImage
@@ -54,6 +55,7 @@ import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
 import org.koin.core.Koin
+import kotlinx.coroutines.flow.drop
 
 /**
  * Following as its own destination: live follows first in a card grid or a row
@@ -70,6 +72,8 @@ fun FollowingContent(koin: Koin, onOpenChannel: (String) -> Unit, onSignIn: () -
     var layout by remember { mutableStateOf(FollowingLayout.GRID) }
 
     LaunchedEffect(Unit) { viewModel.refresh() }
+    // A follow or unfollow made from a button reloads the page right away.
+    LaunchedEffect(Unit) { koin.get<FollowStatus>().changes.drop(1).collect { viewModel.refresh() } }
 
     val c = PureTvTheme.colors
     val noData = state.live.isEmpty() && state.offline.isEmpty()
@@ -279,6 +283,7 @@ private fun LiveFollowCard(row: FollowRow, onClick: () -> Unit, modifier: Modifi
             if (row.gameName.isNotBlank()) {
                 Text(row.gameName, style = MaterialTheme.typography.bodyMedium, color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            PureTvFollowNote(row)
         }
     }
 }
@@ -320,6 +325,7 @@ private fun LiveListRow(row: FollowRow, onClick: () -> Unit) {
             if (row.gameName.isNotBlank()) {
                 Text(row.gameName, style = MaterialTheme.typography.bodyMedium, color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            PureTvFollowNote(row)
         }
         Spacer(Modifier.width(16.dp))
         Text("${formatViewerCount(row.viewerCount)} watching", style = PureTvType.data, color = c.onSurfaceVariant)
@@ -367,20 +373,30 @@ private fun OfflineRow(row: FollowRow, onClick: () -> Unit) {
             .padding(horizontal = 20.dp, vertical = 14.dp),
     ) {
         Avatar(displayName = row.displayName, imageUrl = row.avatarUrl, size = 44)
-        Text(
-            row.displayName,
-            style = MaterialTheme.typography.titleMedium,
-            color = c.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                row.displayName,
+                style = MaterialTheme.typography.titleMedium,
+                color = c.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            PureTvFollowNote(row)
+        }
         ExpressiveButton(
             text = "View channel",
             onClick = onClick,
             style = ExpressiveButtonStyle.Outlined,
             size = ExpressiveButtonSize.Small,
         )
+    }
+}
+
+/** A quiet line on channels followed in PureTV but not on Twitch. */
+@Composable
+private fun PureTvFollowNote(row: FollowRow) {
+    if (row.pureTvOnly) {
+        Text("PureTV follow", style = MaterialTheme.typography.bodySmall, color = PureTvTheme.colors.onSurfaceVariant, maxLines = 1)
     }
 }
 

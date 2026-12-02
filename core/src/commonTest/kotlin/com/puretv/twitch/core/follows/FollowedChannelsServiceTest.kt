@@ -29,6 +29,10 @@ class FollowedChannelsServiceTest {
         return """{"data":[$data],"pagination":${if (cursor == null) "{}" else """{"cursor":"$cursor"}"""}}"""
     }
 
+    /** Logins a /streams request asks about, by `user_login` or by `user_id` (ids here are "id_<login>"). */
+    private fun askedLogins(url: io.ktor.http.Url): List<String> =
+        url.parameters.getAll("user_login").orEmpty() + url.parameters.getAll("user_id").orEmpty().map { it.removePrefix("id_") }
+
     private fun streamsFor(logins: List<String>): String {
         val live = logins.filter { it in liveLogins }
         val data = live.joinToString(",") {
@@ -60,7 +64,7 @@ class FollowedChannelsServiceTest {
                 }
                 url.encodedPath.endsWith("/streams") -> {
                     streamCalls.incrementAndGet()
-                    respond(streamsFor(url.parameters.getAll("user_login").orEmpty()), HttpStatusCode.OK, jsonHeaders)
+                    respond(streamsFor(askedLogins(url)), HttpStatusCode.OK, jsonHeaders)
                 }
                 url.encodedPath.endsWith("/users") -> {
                     userCalls.incrementAndGet()
@@ -99,7 +103,7 @@ class FollowedChannelsServiceTest {
                     else respond(followsPage(followLogins.drop(100), null), HttpStatusCode.OK, jsonHeaders)
                 }
                 url.encodedPath.endsWith("/streams") -> {
-                    val logins = url.parameters.getAll("user_login").orEmpty()
+                    val logins = askedLogins(url)
                     if (logins.none { it in liveLogins }) respond("boom", HttpStatusCode.InternalServerError, jsonHeaders)
                     else respond(streamsFor(logins), HttpStatusCode.OK, jsonHeaders)
                 }
@@ -130,7 +134,7 @@ class FollowedChannelsServiceTest {
                     if (after == null) respond(followsPage(followLogins.take(100), "P2"), HttpStatusCode.OK, jsonHeaders)
                     else respond(followsPage(followLogins.drop(100), null), HttpStatusCode.OK, jsonHeaders)
                 }
-                url.encodedPath.endsWith("/streams") -> respond(streamsFor(url.parameters.getAll("user_login").orEmpty()), HttpStatusCode.OK, jsonHeaders)
+                url.encodedPath.endsWith("/streams") -> respond(streamsFor(askedLogins(url)), HttpStatusCode.OK, jsonHeaders)
                 url.encodedPath.endsWith("/users") -> {
                     val ids = url.parameters.getAll("id").orEmpty()
                     // The first chunk holds id_c0..id_c99; fail the second (id_c100..).
@@ -156,7 +160,7 @@ class FollowedChannelsServiceTest {
             val url = request.url
             when {
                 url.encodedPath.endsWith("/channels/followed") -> respond(followsPage(listOf("c0"), null), HttpStatusCode.OK, jsonHeaders)
-                url.encodedPath.endsWith("/streams") -> respond(streamsFor(url.parameters.getAll("user_login").orEmpty()), HttpStatusCode.OK, jsonHeaders)
+                url.encodedPath.endsWith("/streams") -> respond(streamsFor(askedLogins(url)), HttpStatusCode.OK, jsonHeaders)
                 url.encodedPath.endsWith("/users") -> respond(usersFor(url.parameters.getAll("id").orEmpty()), HttpStatusCode.OK, jsonHeaders)
                 else -> respond("", HttpStatusCode.NotFound)
             }
@@ -181,7 +185,7 @@ class FollowedChannelsServiceTest {
             val url = request.url
             when {
                 url.encodedPath.endsWith("/channels/followed") -> respond(followsPage(listOf("c0", "c1"), null), HttpStatusCode.OK, jsonHeaders)
-                url.encodedPath.endsWith("/streams") -> respond(streamsFor(url.parameters.getAll("user_login").orEmpty()), HttpStatusCode.OK, jsonHeaders)
+                url.encodedPath.endsWith("/streams") -> respond(streamsFor(askedLogins(url)), HttpStatusCode.OK, jsonHeaders)
                 url.encodedPath.endsWith("/users") -> {
                     userCalls.incrementAndGet()
                     respond(usersFor(url.parameters.getAll("id").orEmpty()), HttpStatusCode.OK, jsonHeaders)
@@ -208,7 +212,7 @@ class FollowedChannelsServiceTest {
             val url = request.url
             when {
                 url.encodedPath.endsWith("/channels/followed") -> respond(followsPage(listOf("c0"), null), HttpStatusCode.OK, jsonHeaders)
-                url.encodedPath.endsWith("/streams") -> respond(streamsFor(url.parameters.getAll("user_login").orEmpty()), HttpStatusCode.OK, jsonHeaders)
+                url.encodedPath.endsWith("/streams") -> respond(streamsFor(askedLogins(url)), HttpStatusCode.OK, jsonHeaders)
                 url.encodedPath.endsWith("/users") -> {
                     userCalls++
                     respond(usersFor(url.parameters.getAll("id").orEmpty()), HttpStatusCode.OK, jsonHeaders)
@@ -233,7 +237,7 @@ class FollowedChannelsServiceTest {
             val url = request.url
             when {
                 url.encodedPath.endsWith("/channels/followed") -> respond(followsPage(listOf("c0"), null), HttpStatusCode.OK, jsonHeaders)
-                url.encodedPath.endsWith("/streams") -> respond(streamsFor(url.parameters.getAll("user_login").orEmpty()), HttpStatusCode.OK, jsonHeaders)
+                url.encodedPath.endsWith("/streams") -> respond(streamsFor(askedLogins(url)), HttpStatusCode.OK, jsonHeaders)
                 url.encodedPath.endsWith("/users") -> respond(usersFor(url.parameters.getAll("id").orEmpty()), HttpStatusCode.OK, jsonHeaders)
                 else -> respond("", HttpStatusCode.NotFound)
             }
@@ -279,7 +283,7 @@ class FollowedChannelsServiceTest {
             }
             url.encodedPath.endsWith("/streams") -> {
                 counts.streams.incrementAndGet()
-                respond(streamsFor(url.parameters.getAll("user_login").orEmpty()), HttpStatusCode.OK, jsonHeaders)
+                respond(streamsFor(askedLogins(url)), HttpStatusCode.OK, jsonHeaders)
             }
             url.encodedPath.endsWith("/users") -> respond(usersFor(url.parameters.getAll("id").orEmpty()), HttpStatusCode.OK, jsonHeaders)
             else -> respond("", HttpStatusCode.NotFound)

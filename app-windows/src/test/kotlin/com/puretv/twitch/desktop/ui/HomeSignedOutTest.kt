@@ -3,6 +3,7 @@ package com.puretv.twitch.desktop.ui
 import com.puretv.twitch.core.api.TwitchApiClient
 import com.puretv.twitch.core.di.TokenHolder
 import com.puretv.twitch.core.di.buildKtorClient
+import com.puretv.twitch.core.model.StreamInfo
 import com.puretv.twitch.core.repository.ChannelRepository
 import com.puretv.twitch.core.repository.StreamRepository
 import com.puretv.twitch.core.stream.StreamResolver
@@ -10,12 +11,16 @@ import com.puretv.twitch.core.stream.TwitchGqlClient
 import com.puretv.twitch.core.stream.TwitchGqlDirectoryClient
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.data.FollowStore
+import com.puretv.twitch.desktop.data.FollowedChannel
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -52,7 +57,12 @@ class HomeSignedOutTest {
 
     private class Setup(val vm: HomeViewModel, val requests: List<String>, val settings: DesktopSettingsStore)
 
-    private fun setup(signedIn: Boolean): Setup {
+    private fun setup(
+        signedIn: Boolean,
+        followStore: FollowStore = FollowStore(File(tmp, "follows").apply { mkdirs() }),
+        followedLiveFor: (suspend (String) -> List<StreamInfo>)? = null,
+        followChanges: Flow<Int> = emptyFlow(),
+    ): Setup {
         val requests = Collections.synchronizedList(mutableListOf<String>())
         val engine = MockEngine { request ->
             val host = request.url.host
@@ -77,8 +87,10 @@ class HomeSignedOutTest {
         val vm = HomeViewModel(
             streamRepository = StreamRepository(api, StreamResolver(client, TwitchGqlClient(client)), directory),
             channelRepository = ChannelRepository(api, directory),
-            followStore = FollowStore(File(tmp, "follows").apply { mkdirs() }),
+            followStore = followStore,
             settingsStore = settings,
+            followedLiveFor = followedLiveFor,
+            followChanges = followChanges,
         )
         return Setup(vm, requests, settings)
     }
@@ -129,6 +141,32 @@ class HomeSignedOutTest {
         s.settings.saveTokens("access-tok", "refresh-tok", expiresAtEpochSeconds = 9_999_999_999L, userId = "u1", login = "me")
         val state = s.vm.state.awaitMatching { it.isLoggedIn }
         assertTrue(state.isLoggedIn)
+        s.vm.dispose()
+    }
+
+    @Test fun signedInFollowingCardsJoinLiveTwitchFollowsToPureTvFollows() {
+        val store = FollowStore(File(tmp, "follows").apply { mkdirs() })
+        store.follow(FollowedChannel(id = "30", login = "pinned", displayName = "Pinned"))
+        val live = MutableStateFlow(listOf(StreamInfo(id = "s1", userId = "40", userLogin = "twitchonly", userName = "TwitchOnly", viewerCount = 9)))
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        val changes = MutableStateFlow(0)
+        val s = setup(
+            signedIn = true,
+            followStore = store,
+            followedLiveFor = { userId -> asked += userId; live.value },
+            followChanges = changes,
+        )
+
+        val state = s.vm.state.awaitMatching { home -> home.following.any { it.isLive } }
+        assertEquals(listOf("twitchonly" to true, "pinned" to false), state.following.map { it.login to it.isLive })
+        assertEquals("40", state.following.first().userId)
+        assertTrue(asked.all { it == "u1" })
+
+        // A follow change noticed elsewhere (twitch.tv, another screen) asks again.
+        live.value = emptyList()
+        changes.value = 1
+        val after = s.vm.state.awaitMatching { home -> home.following.none { it.isLive } }
+        assertEquals(listOf("pinned"), after.following.map { it.login })
         s.vm.dispose()
     }
 }

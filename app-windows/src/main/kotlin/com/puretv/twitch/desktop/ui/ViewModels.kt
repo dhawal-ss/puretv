@@ -84,6 +84,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -91,6 +92,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -106,9 +108,11 @@ import kotlinx.coroutines.launch
 
 // ---- Home ------------------------------------------------------------------
 
-/** A saved-channel card on Home — live (badge + viewers) or offline (dimmed). */
+/** A followed-channel card on Home — live (badge + viewers) or offline (dimmed). */
 data class FollowCardState(
     val login: String,
+    /** The broadcaster id, when known (for the hero's follow button). */
+    val userId: String = "",
     val displayName: String,
     val avatarUrl: String,
     val isLive: Boolean,
@@ -134,15 +138,22 @@ class HomeViewModel(
     private val channelRepository: ChannelRepository,
     private val followStore: FollowStore,
     private val settingsStore: DesktopSettingsStore,
+    /**
+     * Signed in: the viewer's live follows, Twitch and PureTV together (the shared
+     * LiveFollowsMonitor). Null, or signed out: PureTV follows only, asked by login.
+     */
+    private val followedLiveFor: (suspend (userId: String) -> List<StreamInfo>)? = null,
+    /** Bumped when a follow changes, here or on twitch.tv (FollowStatus.changes). */
+    private val followChanges: Flow<Int> = emptyFlow(),
 ) : DesktopViewModel() {
     // Seeded from the in-memory session flag so a signed-in cold start never
     // flashes the signed-out layout before the first emission.
     private val _state = MutableStateFlow(HomeUiState(isLoggedIn = settingsStore.isLoggedIn))
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
 
-    // Live status of the locally-followed channels. Refreshed when the followed
-    // set changes and on `refresh()`. `getStreams` returns only LIVE channels,
-    // so anything saved-but-absent here renders as offline.
+    // Live status of followed channels: PureTV follows, plus Twitch follows while
+    // signed in. Refreshed when a follow changes and on `refresh()`. Only LIVE
+    // channels come back, so a PureTV follow absent here renders as offline.
     private val followedLive = MutableStateFlow<List<StreamInfo>>(emptyList())
 
     // One load at a time: Retry, Refresh and a sign-in change cancel and replace
@@ -172,6 +183,9 @@ class HomeViewModel(
         scope.launch {
             followStore.followed.collect { refreshFollowedLive() }
         }
+        scope.launch {
+            followChanges.drop(1).collect { refreshFollowedLive() }
+        }
         // Signing in or out while Home is open reloads from the right source:
         // Helix once signed in, the anonymous directory (with its category
         // shelf) once signed out.
@@ -182,8 +196,11 @@ class HomeViewModel(
 
     private suspend fun refreshFollowedLive() {
         val logins = followStore.followed.value.map { it.login }
-        val live =
-            if (logins.isEmpty()) emptyList()
+        val userId = settingsStore.sessionUserId?.takeIf { settingsStore.isLoggedIn && it.isNotBlank() }
+        val fetch = followedLiveFor
+        val viaMonitor = if (userId != null && fetch != null) runCatching { fetch(userId) }.getOrNull() else null
+        val live = viaMonitor
+            ?: if (logins.isEmpty()) emptyList()
             else runCatching { streamRepository.streamsForChannels(logins) }.getOrDefault(emptyList())
         currentCoroutineContext().ensureActive()
         followedLive.value = live
@@ -194,11 +211,30 @@ class HomeViewModel(
         live: List<StreamInfo>,
     ): List<FollowCardState> {
         val liveByLogin = live.associateBy { it.userLogin.lowercase() }
-        return followed
+        val savedLogins = followed.mapTo(HashSet()) { it.login.lowercase() }
+        // Live Twitch follows that are not also PureTV follows. Offline Twitch follows
+        // stay in the rail and on Following; Home only lists who is on now.
+        val twitchLive = live
+            .filter { it.userLogin.lowercase() !in savedLogins }
+            .map { s ->
+                FollowCardState(
+                    login = s.userLogin,
+                    userId = s.userId,
+                    displayName = s.userName,
+                    avatarUrl = "",
+                    isLive = true,
+                    viewerCount = s.viewerCount,
+                    title = s.title,
+                    gameName = s.gameName,
+                    thumbnailUrl = s.thumbnailUrl,
+                )
+            }
+        return (followed
             .map { ch ->
                 val s = liveByLogin[ch.login.lowercase()]
                 if (s != null) FollowCardState(
                     login = ch.login,
+                    userId = ch.id.ifBlank { s.userId },
                     displayName = ch.displayName.ifBlank { s.userName },
                     avatarUrl = ch.profileImageUrl,
                     isLive = true,
@@ -208,11 +244,12 @@ class HomeViewModel(
                     thumbnailUrl = s.thumbnailUrl,
                 ) else FollowCardState(
                     login = ch.login,
+                    userId = ch.id,
                     displayName = ch.displayName,
                     avatarUrl = ch.profileImageUrl,
                     isLive = false,
                 )
-            }
+            } + twitchLive)
             // Live first (most viewers first), then offline alphabetically.
             .sortedWith(
                 compareByDescending<FollowCardState> { it.isLive }
@@ -549,7 +586,6 @@ class StreamViewModel(
     private val settingsStore: DesktopSettingsStore,
     private val vlcPlayer: DesktopPlayer,
     private val localStreamProxy: LocalStreamProxy,
-    private val followStore: FollowStore,
     private val apiClient: TwitchApiClient,
     private val sevenTvEventClient: SevenTvEventClient,
     private val badgeRepository: BadgeRepository,
@@ -620,10 +656,6 @@ class StreamViewModel(
     /** Set once the channel is known, so a load started by chat's emote sets includes its follower emotes. */
     @Volatile private var userEmotesRequested = false
     private var noticeCounter = 0
-
-    val isFollowed: StateFlow<Boolean> = followStore.followed
-        .map { list -> list.any { it.login.equals(channelLogin, ignoreCase = true) } }
-        .stateIn(scope, SharingStarted.Eagerly, followStore.isFollowed(channelLogin))
 
     init {
         claims.acquire(channelLogin)
@@ -1076,19 +1108,6 @@ class StreamViewModel(
         rebuildEmoteIndicesAndPublish()
     }
 
-    /** Adds/removes this channel from the local Following list (see [FollowStore]). */
-    fun toggleFollow() {
-        val ch = _state.value.channel ?: return
-        followStore.toggle(
-            FollowedChannel(
-                id = ch.id,
-                login = ch.login,
-                displayName = ch.displayName,
-                profileImageUrl = ch.profileImageUrl,
-            ),
-        )
-    }
-
     override fun onCleared() {
         chatClient.disconnect()
         sevenTvEventClient.disconnect()
@@ -1111,14 +1130,9 @@ class ChannelViewModel(
     private val channelLogin: String,
     private val channelRepository: ChannelRepository,
     private val streamRepository: StreamRepository,
-    private val followStore: FollowStore,
 ) : DesktopViewModel() {
     private val _state = MutableStateFlow(ChannelUiState())
     val state: StateFlow<ChannelUiState> = _state.asStateFlow()
-
-    val isFollowed: StateFlow<Boolean> = followStore.followed
-        .map { list -> list.any { it.login.equals(channelLogin, ignoreCase = true) } }
-        .stateIn(scope, SharingStarted.Eagerly, followStore.isFollowed(channelLogin))
 
     init {
         scope.launch {
@@ -1128,19 +1142,6 @@ class ChannelViewModel(
             }.getOrDefault(false)
             _state.update { it.copy(channel = channel, isLive = live) }
         }
-    }
-
-    /** Adds/removes this channel from the local Following list (see [FollowStore]). */
-    fun toggleFollow() {
-        val ch = _state.value.channel ?: return
-        followStore.toggle(
-            FollowedChannel(
-                id = ch.id,
-                login = ch.login,
-                displayName = ch.displayName,
-                profileImageUrl = ch.profileImageUrl,
-            ),
-        )
     }
 }
 

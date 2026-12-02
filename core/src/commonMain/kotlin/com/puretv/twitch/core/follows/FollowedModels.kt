@@ -22,6 +22,8 @@ data class FollowRow(
     val thumbnailUrl: String = "",
     /** Helix `started_at` of the live stream, for the uptime badge. Blank offline. */
     val startedAt: String = "",
+    /** Followed in PureTV only (not on Twitch), for a small marker in lists. */
+    val pureTvOnly: Boolean = false,
 )
 
 /** The followed rail split into live (viewers desc) and offline (name asc). */
@@ -31,14 +33,16 @@ data class FollowedList(val live: List<FollowRow>, val offline: List<FollowRow>)
  * Pure merge: combine normalized follows with the currently-live streams and any
  * resolved profiles into a [FollowedList]. Deterministic, no I/O.
  *
- * @param follows real follows ∪ local pins, already deduped by login.
+ * @param follows real follows ∪ local pins and PureTV follows, already deduped.
  * @param liveStreams streams currently live (from chunked GET /streams).
  * @param profiles login(lowercased) -> [Profile]; may be partial/empty.
+ * @param pureTvOnly lowercased logins followed in PureTV (or pinned) but not on Twitch.
  */
 fun buildFollowedList(
     follows: List<FollowedRef>,
     liveStreams: List<StreamInfo>,
     profiles: Map<String, Profile>,
+    pureTvOnly: Set<String> = emptySet(),
 ): FollowedList {
     val liveByLogin = liveStreams.associateBy { it.userLogin.lowercase() }
 
@@ -56,6 +60,7 @@ fun buildFollowedList(
             title = stream?.title.orEmpty(),
             thumbnailUrl = stream?.thumbnailUrl.orEmpty(),
             startedAt = stream?.startedAt.orEmpty(),
+            pureTvOnly = key in pureTvOnly,
         )
     }
 
