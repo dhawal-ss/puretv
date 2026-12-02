@@ -4,9 +4,6 @@
 
 **Live streams without the ads. On Windows, Mac, Linux, your phone, and your TV.**
 
-Ads get filtered out on your own device before the player ever sees them.
-No relay server, no account with us, no logging of what you watch.
-
 <br>
 
 [![Windows](https://img.shields.io/badge/Windows-Download-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/dhawal-ss/puretv/releases/latest)
