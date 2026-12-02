@@ -345,4 +345,8 @@ data class AppSettings(
     // change channel; off, they show the controls instead (the Channel Up/Down keys
     // always change channel).
     val tvRemoteFlip: Boolean = true,
+
+    // Phone player (issue #46): a vertical swipe on the left half of the video sets
+    // the screen brightness, on the right half the volume. Android phone only.
+    val playerSwipeGestures: Boolean = true,
 )

@@ -12,7 +12,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
@@ -68,6 +66,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import com.puretv.twitch.android.LocalIsInPip
 import com.puretv.twitch.android.player.PlayerSurface
+import com.puretv.twitch.android.player.SeekBurst
 import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.ui.VodLaunch
 import com.puretv.twitch.android.ui.VodPlayerUiState
@@ -77,7 +76,14 @@ import com.puretv.twitch.android.ui.components.ExpressiveButton
 import com.puretv.twitch.android.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.android.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
+import com.puretv.twitch.android.ui.components.PlayerSwipeIndicator
+import com.puretv.twitch.android.ui.components.PlayerSwipeState
+import com.puretv.twitch.android.ui.components.SeekBurstIndicator
 import com.puretv.twitch.android.ui.components.StoryboardPreview
+import com.puretv.twitch.android.ui.components.doubleTapSeekGestures
+import com.puretv.twitch.android.ui.components.playerSwipeGestures
+import com.puretv.twitch.android.ui.components.rememberPlayerSwipeGesturesEnabled
+import com.puretv.twitch.android.ui.components.rememberPlayerSwipeState
 import com.puretv.twitch.android.ui.components.expressiveClickable
 import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
@@ -93,8 +99,9 @@ import org.koin.core.parameter.parametersOf
  * A past broadcast. Portrait stacks the player over the title; landscape and
  * fullscreen give the video the whole screen. The controls are drawn here (not
  * by PlayerView) so the seek bar can be ours: play/pause, back and forward 10
- * seconds, a scrubber over the whole video, and a double tap on either half of
- * the picture to skip 10 seconds that way.
+ * seconds, a scrubber over the whole video, and a double tap on the left or
+ * right third of the picture to skip 10 seconds that way (more taps add more).
+ * Vertical swipes set brightness (left) and volume (right), as on live.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -107,6 +114,9 @@ fun VodPlayerScreen(launch: VodLaunch, onBack: () -> Unit) {
 
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var chatVisible by rememberSaveable { mutableStateOf(true) }
+    // Owned here rather than by the player area, which leaves composition on rotation.
+    val swipe = rememberPlayerSwipeState(isInPip)
+    val swipeEnabled = rememberPlayerSwipeGesturesEnabled()
     val showChat = chatVisible && !fullscreen && !isInPip
 
     // The replay follows the playback position. Polled once a second, and only
@@ -193,6 +203,8 @@ fun VodPlayerScreen(launch: VodLaunch, onBack: () -> Unit) {
             onSelectQuality = viewModel::setQuality,
             onResume = viewModel::resume,
             onStartOver = viewModel::startOver,
+            swipe = swipe,
+            swipeEnabled = swipeEnabled,
             modifier = modifier,
         )
     }
@@ -203,7 +215,14 @@ fun VodPlayerScreen(launch: VodLaunch, onBack: () -> Unit) {
             if (showChat) chatPane(Modifier.weight(0.38f).fillMaxHeight().background(c.surfaceLowest))
         }
     } else {
-        Column(modifier = Modifier.fillMaxSize().background(c.surfaceLowest).navigationBarsPadding()) {
+        // Below the status bar, like the live player: its icons sat on the video.
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(c.surfaceLowest)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .navigationBarsPadding(),
+        ) {
             playerArea(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             VodTitleBlock(launch = launch)
             if (showChat) chatPane(Modifier.weight(1f).fillMaxWidth())
@@ -241,6 +260,8 @@ private fun VodPlayerArea(
     onSelectQuality: (StreamQuality) -> Unit,
     onResume: () -> Unit,
     onStartOver: () -> Unit,
+    swipe: PlayerSwipeState,
+    swipeEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val twitchPlayer = koinInject<TwitchPlayer>()
@@ -255,6 +276,8 @@ private fun VodPlayerArea(
     // Where the scrubber thumb is while a finger drags it; null when not dragging.
     var scrubMs by remember { mutableStateOf<Long?>(null) }
     var lastTouchAt by remember { mutableLongStateOf(0L) }
+    // The run of skip taps in progress, if any (see doubleTapSeekGestures).
+    val seekBurst = remember { mutableStateOf<SeekBurst?>(null) }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -293,7 +316,12 @@ private fun VodPlayerArea(
         lastTouchAt = System.currentTimeMillis()
     }
 
-    Box(modifier = modifier.background(Color.Black)) {
+    // The seek bar row along the bottom is left to the slider.
+    Box(
+        modifier = modifier
+            .background(Color.Black)
+            .playerSwipeGestures(swipe, enabled = swipeEnabled && !isInPip, bottomDeadZone = 64.dp),
+    ) {
         PlayerSurface(
             playableUrl = state.playableUrl,
             useController = false,
@@ -302,22 +330,20 @@ private fun VodPlayerArea(
         )
 
         if (!isInPip) {
-            // One tap shows or hides the controls; a double tap skips 10 s
-            // back on the left half, forward on the right.
+            // One tap shows or hides the controls; a double tap skips 10 s back
+            // on the left third, forward on the right, and each tap after it
+            // skips 10 s more.
             Box(
-                modifier = Modifier.fillMaxSize().pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = {
-                            controlsVisible = !controlsVisible
-                            lastTouchAt = System.currentTimeMillis()
-                        },
-                        onDoubleTap = { offset ->
-                            seekBy(if (offset.x < size.width / 2) -SKIP_MS else SKIP_MS)
-                            controlsVisible = true
-                        },
-                    )
-                },
+                modifier = Modifier.fillMaxSize().doubleTapSeekGestures(
+                    burst = seekBurst,
+                    onTap = {
+                        controlsVisible = !controlsVisible
+                        lastTouchAt = System.currentTimeMillis()
+                    },
+                    onSeekBy = ::seekBy,
+                ),
             )
+            SeekBurstIndicator(seekBurst)
         }
 
         AnimatedVisibility(
@@ -457,6 +483,12 @@ private fun VodPlayerArea(
                     )
                 }
             }
+        }
+        if (!isInPip) {
+            PlayerSwipeIndicator(
+                state = swipe,
+                modifier = Modifier.align(Alignment.TopCenter).then(topInset).padding(top = 52.dp),
+            )
         }
     }
 }

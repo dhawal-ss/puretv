@@ -81,6 +81,11 @@ import com.puretv.twitch.android.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.android.ui.components.ExpressiveIconButton
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
 import com.puretv.twitch.android.ui.components.LivePill
+import com.puretv.twitch.android.ui.components.PlayerSwipeIndicator
+import com.puretv.twitch.android.ui.components.PlayerSwipeState
+import com.puretv.twitch.android.ui.components.playerSwipeGestures
+import com.puretv.twitch.android.ui.components.rememberPlayerSwipeGesturesEnabled
+import com.puretv.twitch.android.ui.components.rememberPlayerSwipeState
 import com.puretv.twitch.android.ui.components.expressiveClickable
 import com.puretv.twitch.android.ui.components.formatViewerCount
 import com.puretv.twitch.android.ui.theme.PureTvMotion
@@ -125,6 +130,10 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
     } else {
         AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
+    // Brightness/volume swipes. The state lives here, not in PlayerArea, which
+    // leaves composition on every rotation and would drop the brightness.
+    val swipe = rememberPlayerSwipeState(isInPip)
+    val swipeEnabled = rememberPlayerSwipeGesturesEnabled()
     var chatVisible by remember(state.chatEnabled) { mutableStateOf(state.chatEnabled) }
     var chatFraction by remember(state.chatFraction) { mutableStateOf(state.chatFraction.coerceIn(0.2f, 0.7f)) }
 
@@ -185,6 +194,8 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                     isInPip = isInPip,
                     metadata = metadata,
                     playTicket = viewModel.playTicket,
+                    swipe = swipe,
+                    swipeEnabled = swipeEnabled,
                     modifier = Modifier.weight(if (showChat) 1f - chatFraction else 1f).fillMaxHeight(),
                 )
                 if (showChat) {
@@ -218,7 +229,17 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
             }
         }
     } else {
-        Column(modifier = Modifier.fillMaxSize().background(c.surfaceLowest).navigationBarsPadding()) {
+        // Portrait keeps the video below the status bar (its icons sat on top of the
+        // stream) on a strip of the screen's own background. Consuming the inset
+        // here also zeroes the player's own top inset for its buttons. PiP has
+        // no bars to clear.
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(c.surfaceLowest)
+                .then(if (isInPip) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars))
+                .navigationBarsPadding(),
+        ) {
             PlayerArea(
                 state = state,
                 fullscreen = false,
@@ -235,6 +256,8 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                 isInPip = isInPip,
                 metadata = metadata,
                 playTicket = viewModel.playTicket,
+                swipe = swipe,
+                swipeEnabled = swipeEnabled,
                 modifier = if (isInPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
             )
             if (!isInPip) {
@@ -281,8 +304,10 @@ private fun BackgroundPlayNotificationPermission() {
 }
 
 /**
- * Avatar, name, category and viewer count, mirroring the desktop watch page's
- * top bar, plus the go-live bell so alerts can be turned on while watching. No
+ * Avatar, name and category, mirroring the desktop watch page's top bar, plus
+ * the go-live bell so alerts can be turned on while watching. The viewer count
+ * is not repeated here: it rides on the player's LIVE pill, the one place that
+ * is on screen in every layout (this row is portrait only). No
  * follow action here: unlike desktop's `StreamViewModel`, the Android one exposes
  * no `isFollowed`/`toggleFollow`, so a follow button would be chrome with nothing
  * behind it. Left out rather than faked.
@@ -311,9 +336,8 @@ private fun ChannelHeaderRow(channel: com.puretv.twitch.core.model.ChannelInfo, 
                 overflow = TextOverflow.Ellipsis,
             )
             streamInfo?.let { info ->
-                val game = info.gameName.takeIf { it.isNotBlank() } ?: "No category"
                 Text(
-                    "$game · ${formatViewerCount(info.viewerCount.toLong())} viewers",
+                    info.gameName.takeIf { it.isNotBlank() } ?: "No category",
                     style = PureTvType.data,
                     color = c.onSurfaceVariant,
                     maxLines = 1,
@@ -348,6 +372,8 @@ private fun PlayerArea(
     isInPip: Boolean,
     metadata: MediaMetadata,
     playTicket: TwitchPlayer.PlayTicket,
+    swipe: PlayerSwipeState,
+    swipeEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val c = PureTvTheme.colors
@@ -362,7 +388,7 @@ private fun PlayerArea(
     // below), which owns that state; this overlay only adds the chrome around it.
     var controlsVisible by remember { mutableStateOf(true) }
 
-    Box(modifier = modifier.background(Color.Black)) {
+    Box(modifier = modifier.background(Color.Black).playerSwipeGestures(swipe, enabled = swipeEnabled && !isInPip)) {
         // In PiP the controller is hidden too: the small window is video only.
         PlayerSurface(
             playableUrl = state.playableUrl,
@@ -433,6 +459,7 @@ private fun PlayerArea(
                             modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
                         )
 
+                        // The only viewer count on the watch screen (see ChannelHeaderRow).
                         state.streamInfo?.let { info ->
                             LivePill(
                                 trailing = formatViewerCount(info.viewerCount.toLong()),
@@ -444,6 +471,10 @@ private fun PlayerArea(
                     }
                 }
             }
+            PlayerSwipeIndicator(
+                state = swipe,
+                modifier = Modifier.align(Alignment.TopCenter).then(topInset).padding(top = 52.dp),
+            )
         }
     }
 }

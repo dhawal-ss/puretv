@@ -142,6 +142,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             onAudioOnlyInBackgroundChange = viewModel::setAudioOnlyInBackground,
             onAudioNormalizerChange = viewModel::setAudioNormalizer,
             onAudioLevellingChange = viewModel::setAudioLevelling,
+            onSwipeGesturesChange = { on -> scope.launch { settingsStore.update { it.copy(playerSwipeGestures = on) } } },
         )
         Spacer(Modifier.height(16.dp))
 
@@ -330,6 +331,7 @@ private fun PlaybackPanel(
     onAudioOnlyInBackgroundChange: (Boolean) -> Unit,
     onAudioNormalizerChange: (Boolean) -> Unit,
     onAudioLevellingChange: (AudioLevelling) -> Unit,
+    onSwipeGesturesChange: (Boolean) -> Unit,
 ) {
     val c = PureTvTheme.colors
     ExpressivePanel {
@@ -371,6 +373,25 @@ private fun PlaybackPanel(
                     )
                 }
                 ExpressiveSwitch(checked = settings.lowLatencyMode, onCheckedChange = onLowLatencyChange)
+            }
+
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Swipe for brightness and volume", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(
+                        "Slide up or down on the left side of the video to change brightness, on the right " +
+                            "side to change volume. The brightness only applies while you watch.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.onSurfaceVariant,
+                    )
+                }
+                ExpressiveSwitch(checked = settings.playerSwipeGestures, onCheckedChange = onSwipeGesturesChange)
             }
 
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))

@@ -6,11 +6,14 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.BrightnessHigh
+import androidx.compose.material.icons.filled.BrightnessLow
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -18,6 +21,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Forward10
@@ -114,6 +119,11 @@ object ExpressiveIcons {
     val Send: ImageVector = Icons.AutoMirrored.Filled.Send
     val Back10: ImageVector = Icons.Filled.Replay10
     val Forward10: ImageVector = Icons.Filled.Forward10
+    val SeekBack: ImageVector = Icons.Filled.FastRewind
+    val SeekForward: ImageVector = Icons.Filled.FastForward
+    val VolumeDown: ImageVector = Icons.AutoMirrored.Filled.VolumeDown
+    val BrightnessLow: ImageVector = Icons.Filled.BrightnessLow
+    val BrightnessHigh: ImageVector = Icons.Filled.BrightnessHigh
 
     // Status / layout
     val Shield: ImageVector = Icons.Filled.Shield
