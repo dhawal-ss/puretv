@@ -124,7 +124,14 @@ jobs:
           set -euo pipefail
           hdiutil attach "${{ steps.dmg.outputs.file }}" -mountpoint /tmp/puretv-dmg -nobrowse
           cp -R "/tmp/puretv-dmg/PureTV for Twitch.app" /Applications/
-          hdiutil detach /tmp/puretv-dmg
+          # Something on the runner (Spotlight, usually) can still hold the image open
+          # for a moment after the copy, and detach then fails with "Resource busy".
+          # Give it a few tries, then force it: the app is already copied out.
+          for attempt in 1 2 3 4 5; do
+            hdiutil detach /tmp/puretv-dmg && break
+            sleep 3
+            if [ "$attempt" = 5 ]; then hdiutil detach -force /tmp/puretv-dmg; fi
+          done
           lipo -archs "/Applications/PureTV for Twitch.app/Contents/MacOS/PureTV for Twitch"
           ls "/Applications/PureTV for Twitch.app/Contents/app/resources/vlc/lib" | head
           # The launch below must prove the VLC inside the app works on a Mac without VLC
