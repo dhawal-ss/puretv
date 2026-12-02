@@ -107,7 +107,9 @@ import com.puretv.twitch.core.chat.RankChip
 import com.puretv.twitch.core.chat.missingRankChips
 import com.puretv.twitch.core.chat.ChatRoomModes
 import com.puretv.twitch.core.chat.ComposerSuggestion
+import com.puretv.twitch.core.chat.ChatUserCard
 import com.puretv.twitch.core.chat.canReplyTo
+import com.puretv.twitch.core.chat.mentionNameFor
 import com.puretv.twitch.core.chat.completeWord
 import com.puretv.twitch.core.chat.labels
 import com.puretv.twitch.core.chat.composerSuggestions
@@ -302,8 +304,7 @@ fun ChatPanel(
     fun mention(login: String, displayName: String) {
         if (!canSend) return
         // Same name rule as @-completion: a re-cased login keeps its styling, anything else is the login.
-        val name = if (displayName.equals(login, ignoreCase = true)) displayName else login
-        val (text, cursor) = insertAtCursor(draft.text, draft.selection.end, "@$name")
+        val (text, cursor) = insertAtCursor(draft.text, draft.selection.end, "@" + mentionNameFor(login, displayName))
         draft = TextFieldValue(text, TextRange(cursor))
         focusComposer()
     }
@@ -574,7 +575,7 @@ fun ChatPanel(
                 messages = messages,
                 emotes = emotes,
                 canSend = canSend,
-                canReplyToOrigin = card.origin?.canReplyTo() == true,
+                canReplyToOrigin = card.canReply,
                 onMention = {
                     onDismissUserCard()
                     mention(card.login, card.displayName)

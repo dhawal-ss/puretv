@@ -17,6 +17,10 @@ import com.puretv.twitch.core.chat.ChatCommandHandler
 import com.puretv.twitch.core.chat.ChatCommandRoom
 import com.puretv.twitch.core.chat.ChatRoomModes
 import com.puretv.twitch.core.chat.ChatSendOutcome
+import com.puretv.twitch.core.chat.ChatUserCard
+import com.puretv.twitch.core.chat.ChatUserCardLoader
+import com.puretv.twitch.core.chat.canReplyTo
+import com.puretv.twitch.core.chat.updatedFor
 import com.puretv.twitch.core.chat.localNoticeRow
 import com.puretv.twitch.core.emotes.UserEmoteRepository
 import com.puretv.twitch.core.emotes.ownTwitchEmotes
@@ -80,12 +84,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -525,6 +526,8 @@ data class StreamUiState(
     val fatalError: String? = null,
     /** 7TV name paints by chatter Twitch id, an immutable snapshot (see [SevenTvPaintStore]). */
     val namePaints: Map<String, SevenTvPaint> = emptyMap(),
+    /** The open chat user card (a click on a name, or `/user name`), if any. */
+    val userCard: ChatUserCard? = null,
 )
 
 /** How often learned 7TV name paints reach the chat: at most twice a second. */
@@ -557,16 +560,14 @@ class StreamViewModel(
     private val claims: ChannelClaims = ChannelClaims(),
     private val userEmotes: UserEmoteRepository = UserEmoteRepository(apiClient),
     private val chatCommands: ChatCommandHandler = ChatCommandHandler(apiClient),
+    // Fills in the chat user card: profile and follow date.
+    private val userCardLoader: ChatUserCardLoader,
 ) : DesktopViewModel() {
     private val _state = MutableStateFlow(StreamUiState())
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
 
-    /**
-     * Logins the viewer asked to see with `/user name` (or `/usercard`). Nothing
-     * collects this yet; while nothing does, the command says so in chat instead.
-     */
-    private val _userCardRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val userCardRequests: SharedFlow<String> = _userCardRequests.asSharedFlow()
+    // The open user card's lookups; replaced when another name is clicked.
+    @Volatile private var userCardJob: Job? = null
 
     // Taken the moment this view model is built, which is before the previous screen's
     // view model is cleaned up: its stop must not reach the stream started here.
@@ -923,8 +924,12 @@ class StreamViewModel(
 
     fun toggleMute() = vlcPlayer.toggleMute()
 
+    /**
+     * Starts a reply to [m]. Only a real Twitch message can be replied to: Twitch
+     * rejects any other parent id (our own echoed lines, system rows, deleted ones).
+     */
     fun startReply(m: ChatMessage) {
-        _state.update { it.copy(replyingTo = m) }
+        if (m.canReplyTo()) _state.update { it.copy(replyingTo = m) }
     }
 
     fun cancelReply() {
@@ -945,10 +950,8 @@ class StreamViewModel(
         when (val outcome = chatCommands.handle(text, room)) {
             is ChatSendOutcome.SendMessage -> sendAndEcho(outcome.wireText, outcome.echoText)
             is ChatSendOutcome.Notice -> showNotice(outcome.text)
-            is ChatSendOutcome.ShowUser ->
-                if (_userCardRequests.subscriptionCount.value == 0 || !_userCardRequests.tryEmit(outcome.login)) {
-                    showNotice("User cards aren't available here yet.")
-                }
+            // `/user name`: their card, dressed from their latest line here if they have one.
+            is ChatSendOutcome.ShowUser -> openUserCard(ChatUserCard.forLogin(outcome.login, _state.value.chatMessages))
             ChatSendOutcome.Done -> {}
         }
     }
@@ -956,6 +959,31 @@ class StreamViewModel(
     private fun showNotice(text: String) {
         val row = localNoticeRow("cmd-" + (noticeCounter++).toString(), channelLogin, text, System.currentTimeMillis())
         _state.update { it.withChat(listOf(ChatChange.Add(row))) }
+    }
+
+    /**
+     * Opens the card for [message]'s author: name and colour at once, then the
+     * profile (avatar, account age) and when they followed this channel.
+     */
+    fun openUserCard(message: ChatMessage) {
+        ChatUserCard.of(message)?.let(::openUserCard)
+    }
+
+    private fun openUserCard(card: ChatUserCard) {
+        userCardJob?.cancel()
+        _state.update { it.copy(userCard = card) }
+        // Only this card: a lookup finishing after another name was clicked is dropped.
+        userCardJob = scope.launch {
+            userCardLoader.fill(card, channelLogin) { change ->
+                _state.update { s -> s.copy(userCard = s.userCard.updatedFor(card.login, change)) }
+            }
+        }
+    }
+
+    fun dismissUserCard() {
+        userCardJob?.cancel()
+        userCardJob = null
+        _state.update { it.copy(userCard = null) }
     }
 
     /**

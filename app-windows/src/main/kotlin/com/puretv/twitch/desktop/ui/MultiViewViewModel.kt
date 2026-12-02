@@ -4,6 +4,7 @@ import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.adblock.AdBlockStatus
 import com.puretv.twitch.core.api.TwitchApiClient
 import com.puretv.twitch.core.chat.BadgeRepository
+import com.puretv.twitch.core.chat.ChatUserCardLoader
 import com.puretv.twitch.core.chat.TwitchChatClient
 import com.puretv.twitch.core.emotes.EmoteRepository
 import com.puretv.twitch.core.model.ChatMessage
@@ -110,6 +111,8 @@ class MultiViewViewModel(
     private val claims: ChannelClaims = ChannelClaims(),
     // Asked before a tile is added: false when the app is already playing as much video as it allows.
     private val admit: () -> Boolean = { true },
+    // Fills in the chat user card (profile and follow date). Null leaves the card at what chat knows.
+    userCardLoader: ChatUserCardLoader? = null,
 ) : DesktopViewModel(), MultiTileHost {
 
     // New tiles start at the volume the viewer last had on the normal stream screen, when
@@ -139,11 +142,14 @@ class MultiViewViewModel(
     // One chat connection for the whole screen, following the active tile.
     private val chat = MultiChatSession(
         chatClient, emoteRepository, badgeRepository, channelRepository, apiClient, settingsStore, scope,
+        userCardLoader = userCardLoader,
     )
     val chatState: StateFlow<MultiChatState> = chat.state
     fun startReply(message: ChatMessage) = chat.startReply(message)
     fun cancelReply() = chat.cancelReply()
     fun sendChat(text: String) = chat.send(text)
+    fun openUserCard(message: ChatMessage) = chat.openUserCard(message)
+    fun dismissUserCard() = chat.dismissUserCard()
 
     /** What runs behind one tile. Touched on several coroutines, so only under [lock]. */
     private class Runtime(

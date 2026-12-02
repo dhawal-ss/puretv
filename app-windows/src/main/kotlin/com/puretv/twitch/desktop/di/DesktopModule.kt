@@ -227,13 +227,13 @@ val desktopModule = module {
         StreamViewModel(
             params.get<String>(), get(), get(), get(), get(), get(), get(), playback.player, get(), get(), get(), get(), get(), get(),
             playback.playTicket, playback.isolated, playback.claims,
-            userEmotes = get(), chatCommands = get(),
+            userEmotes = get(), chatCommands = get(), userCardLoader = get(),
         )
     }
     factory { (initial: TileSource) ->
         MultiViewViewModel(
             initial, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
-            claims = get(), admit = get<WindowRegistry>()::admitPlayer,
+            claims = get(), admit = get<WindowRegistry>()::admitPlayer, userCardLoader = get(),
         )
     }
     // The multi-stream session outlives the screen: tiles popped out into their own windows keep playing.

@@ -2,6 +2,11 @@ package com.puretv.twitch.desktop.ui
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.Period
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
@@ -49,4 +54,28 @@ fun uptimeLabel(startedAtIso: String?, now: Instant = Instant.now()): String? {
     val h = secs / 3600
     val m = (secs % 3600) / 60
     return if (h > 0) "" + h + "h " + m + "m" else "" + m + "m"
+}
+
+/**
+ * A date with how long ago it was, for the chat user card: "12 Mar 2019 · 7 years".
+ * The date is the viewer's local one, in their locale's medium style. Null if [iso]
+ * does not parse.
+ */
+fun dateWithAgeLabel(
+    iso: String,
+    zone: ZoneId = ZoneId.systemDefault(),
+    today: LocalDate = LocalDate.now(zone),
+    locale: Locale = Locale.getDefault(),
+): String? {
+    val date = parseInstant(iso)?.atZone(zone)?.toLocalDate() ?: return null
+    val formatted = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+    val age = Period.between(date, today)
+    val ageText = when {
+        age.isNegative -> "today"
+        age.years >= 1 -> if (age.years == 1) "1 year" else "${age.years} years"
+        age.months >= 1 -> if (age.months == 1) "1 month" else "${age.months} months"
+        age.days >= 1 -> if (age.days == 1) "1 day" else "${age.days} days"
+        else -> "today"
+    }
+    return "$formatted · $ageText"
 }
