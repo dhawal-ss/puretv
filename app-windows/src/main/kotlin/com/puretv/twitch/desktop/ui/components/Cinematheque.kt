@@ -510,6 +510,8 @@ fun ChatMessageRow(
                         // box is already correct. Skip the height-only path (and its
                         // load-time reflow) for the majority of emotes in most chats.
                         naturalAspect = false,
+                        // `default` is a GIF for animated emotes, and IRC does not say which.
+                        mayBeAnimated = true,
                     )
                     is MessagePart.ThirdPartyEmote -> StackedEmote(part.url, part.name, part.animated, part.overlays)
                 }
@@ -546,7 +548,12 @@ private fun ChatBadge(text: String, bg: Color, fg: Color) {
 }
 
 @Composable
-internal fun EmoteImage(url: String, name: String, modifier: Modifier = Modifier.size(20.dp)) {
+internal fun EmoteImage(
+    url: String,
+    name: String,
+    modifier: Modifier = Modifier.size(20.dp),
+    onLoaded: (() -> Unit)? = null,
+) {
     // Chat emotes appear by the hundred; a fade per image is wasted work and reads as lag,
     // so they opt out of the loader's crossfade.
     val context = LocalPlatformContext.current
@@ -555,6 +562,7 @@ internal fun EmoteImage(url: String, name: String, modifier: Modifier = Modifier
         model = request,
         contentDescription = name,
         modifier = modifier,
+        onSuccess = onLoaded?.let { loaded -> { loaded() } },
     )
 }
 
@@ -564,12 +572,23 @@ internal fun EmoteImage(url: String, name: String, modifier: Modifier = Modifier
  * so wide/tall 7TV and BTTV emotes render at their real proportions instead of
  * being squashed into a square box. Zero-width overlay stacks pass `false`
  * because the overlay must share the base emote's exact square canvas to align.
+ *
+ * [mayBeAnimated] is for images that might move without being marked [animated]:
+ * Twitch emotes, which IRC sends as bare ids and whose CDN serves a GIF for the
+ * animated ones. Those are checked after loading and play if they turn out to move.
  */
 @Composable
-private fun EmoteGlyph(url: String, name: String, animated: Boolean, size: Dp, naturalAspect: Boolean = true) {
+internal fun EmoteGlyph(
+    url: String,
+    name: String,
+    animated: Boolean,
+    size: Dp,
+    naturalAspect: Boolean = true,
+    mayBeAnimated: Boolean = false,
+) {
     val sizing = if (naturalAspect) Modifier.height(size) else Modifier.size(size)
-    if (animated && LocalEmoteAnimation.current) {
-        AnimatedEmote(url, name, sizing) { u, n, m -> EmoteImage(u, n, m) }
+    if ((animated || mayBeAnimated) && LocalEmoteAnimation.current) {
+        AnimatedEmote(url, name, sizing, probe = !animated) { u, n, m, onLoaded -> EmoteImage(u, n, m, onLoaded) }
     } else {
         EmoteImage(url, name, sizing)
     }
@@ -583,13 +602,14 @@ private fun StackedEmote(
     overlays: List<EmoteLayer>,
     size: Dp = 28.dp,
     naturalAspect: Boolean = true,
+    mayBeAnimated: Boolean = false,
 ) {
     if (overlays.isEmpty()) {
-        EmoteGlyph(baseUrl, name, animated, size, naturalAspect)
+        EmoteGlyph(baseUrl, name, animated, size, naturalAspect, mayBeAnimated)
         return
     }
     Box(contentAlignment = Alignment.Center) {
-        EmoteGlyph(baseUrl, name, animated, size, naturalAspect = false)
+        EmoteGlyph(baseUrl, name, animated, size, naturalAspect = false, mayBeAnimated = mayBeAnimated)
         overlays.forEach { layer -> EmoteGlyph(layer.url, layer.name, layer.animated, size, naturalAspect = false) }
     }
 }

@@ -33,7 +33,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.core.emotes.EmoteSource
 import com.puretv.twitch.core.emotes.PickableEmote
-import com.puretv.twitch.desktop.ui.components.EmoteImage
+import com.puretv.twitch.desktop.ui.components.EmoteGlyph
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.desktop.ui.components.ExpressiveDivider
 import com.puretv.twitch.desktop.ui.components.ExpressiveIconButton
@@ -187,6 +187,6 @@ private fun EmoteTile(emote: PickableEmote, onPick: (PickableEmote) -> Unit) {
             ),
         contentAlignment = Alignment.Center,
     ) {
-        EmoteImage(emote.imageUrl, emote.code, modifier = Modifier.size(28.dp))
+        EmoteGlyph(emote.imageUrl, emote.code, emote.animated, 28.dp, naturalAspect = false)
     }
 }

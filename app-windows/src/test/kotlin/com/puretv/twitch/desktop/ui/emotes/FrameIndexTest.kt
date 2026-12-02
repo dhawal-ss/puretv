@@ -33,4 +33,12 @@ class FrameIndexTest {
         assertEquals(0, frameIndexAt(0, d))
         assertEquals(1, frameIndexAt(100, d))
     }
+
+    @Test fun tenMillisecondsOrLessPlaysAtOneHundredLikeBrowsers() {
+        assertEquals(100, normalizeFrameDuration(0))
+        assertEquals(100, normalizeFrameDuration(-5))
+        assertEquals(100, normalizeFrameDuration(10))
+        assertEquals(20, normalizeFrameDuration(20))
+        assertEquals(1, frameIndexAt(100, listOf(10, 10)))
+    }
 }

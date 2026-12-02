@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,30 +84,46 @@ fun rememberEmoteClock(): EmoteClock {
  * Plays an animated emote from [url]. While frames load (or if decode fails / no cache) it
  * renders the static frame via [staticFallback] so the emote is never blank. The frame is
  * chosen from the window's [EmoteClock] while drawing.
+ *
+ * Frames are only fetched once [staticFallback] reports (through its last argument) that
+ * Coil has loaded the image: the file is then in Coil's disk cache and is read from there,
+ * where loading both at once downloaded every new animated emote twice.
+ *
+ * With [probe] set, [url] may well be a still image (a Twitch emote: IRC does not say which
+ * ones move). It is then never downloaded for frames, only read back from the disk cache
+ * and checked, and once known to be static it costs one lookup.
  */
 @Composable
 fun AnimatedEmote(
     url: String,
     name: String,
     modifier: Modifier,
-    staticFallback: @Composable (String, String, Modifier) -> Unit,
+    probe: Boolean = false,
+    staticFallback: @Composable (url: String, name: String, modifier: Modifier, onLoaded: () -> Unit) -> Unit,
 ) {
     val cache = LocalEmoteFrameCache.current
-    if (cache == null) { staticFallback(url, name, modifier); return }
+    // Remembered, so a row does not switch branches (and reload its image) when the verdict lands.
+    val knownStatic = remember(cache, url) { cache?.isStatic(url) ?: true }
+    if (cache == null || knownStatic) { staticFallback(url, name, modifier) {}; return }
 
     // Hold a reference for this url while composed so the cache never frees its native frames
     // mid-render (an LRU eviction can target an on-screen entry); release on dispose/url change.
-    DisposableEffect(url) {
-        cache.retain(url)
-        onDispose { cache.release(url) }
-    }
+    // Taken while composing, before the peek below, so an eviction cannot land in between.
+    remember(cache, url) { EmoteRetainer(cache, url) }
 
-    var frames by remember(url) { mutableStateOf<AnimatedEmoteFrames?>(null) }
-    LaunchedEffect(url) { frames = cache.frames(url) }
+    // Frames decoded earlier (the emote scrolled back in, or another row has it) show at once.
+    var frames by remember(url) { mutableStateOf(cache.peek(url)) }
+    var loaded by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(url, loaded) {
+        if (loaded && frames == null) frames = cache.frames(url, download = !probe)
+    }
 
     val current = frames
     val clock = LocalEmoteClock.current
-    if (current == null || current.frames.isEmpty()) { staticFallback(url, name, modifier); return }
+    if (current == null || current.frames.isEmpty()) {
+        staticFallback(url, name, modifier) { loaded = true }
+        return
+    }
     if (clock == null) {
         Image(bitmap = current.frames[0], contentDescription = name, modifier = modifier)
         return
@@ -119,10 +136,21 @@ fun AnimatedEmote(
     Image(painter = painter, contentDescription = name, modifier = modifier)
 }
 
+/** Holds [cache]'s reference on [url] from composition until it leaves, or is abandoned. */
+private class EmoteRetainer(private val cache: EmoteFrameCache, private val url: String) : RememberObserver {
+    init { cache.retain(url) }
+
+    override fun onRemembered() {}
+
+    override fun onForgotten() { cache.release(url) }
+
+    override fun onAbandoned() { cache.release(url) }
+}
+
 /**
  * Draws the frame [frames] shows at the clock's time. The clock is read in [onDraw], so a
- * tick only redraws the emote. Mipmapped sampling: the frames are decoded at the CDN's
- * largest size and drawn about a quarter of that, which plain bilinear made jagged.
+ * tick only redraws the emote. Mipmapped sampling: frames can still be drawn well under
+ * their decoded size (on a 100% display), which plain bilinear made jagged.
  */
 private class EmoteFramePainter(
     private val frames: AnimatedEmoteFrames,
@@ -130,8 +158,8 @@ private class EmoteFramePainter(
 ) : Painter() {
     private val timeline = FrameTimeline(frames.durationsMs)
 
-    override val intrinsicSize: Size =
-        frames.frames[0].let { Size(it.width.toFloat(), it.height.toFloat()) }
+    // The emote's own size, not the scaled-down frames': layout matches the static image.
+    override val intrinsicSize: Size = Size(frames.width.toFloat(), frames.height.toFloat())
 
     override fun DrawScope.onDraw() {
         val index = timeline.indexAt(clockMs.value).coerceIn(0, frames.frames.lastIndex)
