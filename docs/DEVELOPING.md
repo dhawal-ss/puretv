@@ -25,7 +25,14 @@ Kotlin Multiplatform:
 Point `local.properties` at your SDK with `sdk.dir=...`.
 
 Sign-in needs a Twitch client secret. Copy `secrets.properties.example` to
-`secrets.properties` (gitignored) and fill in your own.
+`secrets.properties` (gitignored) and fill in your own. A debug build without it
+still compiles, but release builds of the phone and TV apps refuse to package
+without it: an APK carrying the placeholder signs every user out each time their
+~4 hour access token expires, which is what shipped in Android and TV 1.5.0
+(#47). Desktop CI reads the same secret from the `TWITCH_CLIENT_SECRET` repo
+secret. If you ever press **New Secret** in the Twitch console, the old one stops
+working at once for every shipped build: update `secrets.properties` and the repo
+secret together, then release desktop, phone and TV.
 
 A signed release TV APK needs a keystore. Create one and put `storeFile`,
 `storePassword`, `keyAlias` and `keyPassword` in a gitignored
@@ -119,8 +126,8 @@ There is no CI workflow watching `android-v*` or `tv-v*`. Cut these by hand.
    If the check fails, restore the backed-up keystore; do not edit the pinned
    value.
 
-   **Back up the keystore and `keystore.properties` somewhere other than this
-   machine, today.** These keys have already been lost once. Without them no
+   **Back up the keystore, `keystore.properties` and `secrets.properties`
+   somewhere other than this machine, today.** These keys have already been lost once. Without them no
    future update can install over anyone's existing copy, and the only way out
    is another forced reinstall for every user.
 
