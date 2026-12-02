@@ -118,6 +118,8 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
             onSelectQuality = viewModel::setPreferredQuality,
             animateEmotes = state.settings.animateEmotes,
             onAnimateEmotesChange = viewModel::setAnimateEmotes,
+            chatHistory = state.settings.chatHistory,
+            onChatHistoryChange = viewModel::setChatHistory,
             lowLatency = state.settings.lowLatencyMode,
             onLowLatencyChange = viewModel::setLowLatency,
             audioNormalizer = state.settings.audioNormalizer,
@@ -336,6 +338,8 @@ private fun PlaybackPanel(
     onSelectQuality: (StreamQuality) -> Unit,
     animateEmotes: Boolean,
     onAnimateEmotesChange: (Boolean) -> Unit,
+    chatHistory: Boolean,
+    onChatHistoryChange: (Boolean) -> Unit,
     lowLatency: Boolean,
     onLowLatencyChange: (Boolean) -> Unit,
     audioNormalizer: Boolean,
@@ -402,9 +406,17 @@ private fun PlaybackPanel(
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(
                 label = "Animate emotes",
-                description = "Play animated 7TV and BTTV emotes. Off shows a still frame, which is lighter on the CPU.",
+                description = "Play animated emotes in chat. Off shows a still frame, which is lighter on the CPU.",
             ) {
                 ExpressiveSwitch(checked = animateEmotes, onCheckedChange = onAnimateEmotesChange)
+            }
+            Spacer(Modifier.height(16.dp))
+            SettingsRow(
+                label = "Load recent chat history",
+                description = "Show the last messages from before you joined, from the recent-messages.robotty.de service. " +
+                    "Off means only messages sent while you watch.",
+            ) {
+                ExpressiveSwitch(checked = chatHistory, onCheckedChange = onChatHistoryChange)
             }
             // Playback backend + GPU upscaling live in the in-player gear menu
             // (per-stream, applied live) rather than here. See PlayerSettingsMenu.

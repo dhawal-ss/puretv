@@ -1387,6 +1387,14 @@ class SettingsViewModel(private val settingsStore: AppSettingsStore) : ViewModel
         settingsStore.update { it.copy(showBadges = enabled) }
     }
 
+    fun setAnimateEmotes(enabled: Boolean) = viewModelScope.launch {
+        settingsStore.update { it.copy(animateEmotes = enabled) }
+    }
+
+    fun setChatHistory(enabled: Boolean) = viewModelScope.launch {
+        settingsStore.update { it.copy(chatHistory = enabled) }
+    }
+
     fun setTvChatMode(mode: String) = viewModelScope.launch {
         settingsStore.update { it.copy(tvChatMode = mode) }
     }

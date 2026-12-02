@@ -1169,6 +1169,9 @@ class SettingsViewModel(
     fun setAnimateEmotes(enabled: Boolean) =
         settingsStore.updateSettings { it.copy(animateEmotes = enabled) }
 
+    fun setChatHistory(enabled: Boolean) =
+        settingsStore.updateSettings { it.copy(chatHistory = enabled) }
+
     fun setLowLatency(enabled: Boolean) =
         settingsStore.updateSettings { it.copy(lowLatencyMode = enabled) }
 

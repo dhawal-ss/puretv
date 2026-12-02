@@ -25,6 +25,7 @@ import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.update.AndroidUpdateManager
 import com.puretv.twitch.android.ui.RootScreen
 import com.puretv.twitch.android.ui.Routes
+import com.puretv.twitch.android.ui.components.LocalAnimateEmotes
 import com.puretv.twitch.android.ui.components.ProvideMinuteClock
 import com.puretv.twitch.android.data.AppSettingsStore
 import com.puretv.twitch.android.data.TokenRefresher
@@ -72,6 +73,7 @@ class MainActivity : ComponentActivity() {
     /** Drives the theme. Read in composition; only ever written from IO. */
     private val themeVariant = mutableStateOf(ThemeVariant.VIOLET_DUSK)
     private val shapeIntensity = mutableStateOf(ShapeIntensity.EXPRESSIVE)
+    private val animateEmotes = mutableStateOf(true)
 
     // A settings read is never worth losing the Activity for, so failures land
     // in the log and the default theme stays.
@@ -155,7 +157,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            CompositionLocalProvider(LocalIsInPip provides isInPipState.value) {
+            CompositionLocalProvider(
+                LocalIsInPip provides isInPipState.value,
+                LocalAnimateEmotes provides animateEmotes.value,
+            ) {
                 PureTvTheme(
                     variant = themeVariant.value,
                     shapeIntensity = shapeIntensity.value,
@@ -191,6 +196,7 @@ class MainActivity : ComponentActivity() {
                 .collect { settings ->
                     themeVariant.value = ThemeVariant.fromKey(settings.theme)
                     shapeIntensity.value = ShapeIntensity.fromKey(settings.shapeIntensity)
+                    animateEmotes.value = settings.animateEmotes
                 }
         }
     }

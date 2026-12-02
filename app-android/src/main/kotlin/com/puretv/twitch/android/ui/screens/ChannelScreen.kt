@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -117,7 +118,7 @@ fun ChannelScreen(channelLogin: String, onWatch: () -> Unit, onOpenVod: (VodLaun
 /** Back affordance for the loading/error states, which have no banner to sit the button on. */
 @Composable
 private fun BackHeader(onBack: () -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+    Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp)) {
         ExpressiveIconButton(
             icon = ExpressiveIcons.Back,
             contentDescription = "Back",
@@ -174,7 +175,8 @@ private fun ChannelBody(
                 contentDescription = "Back",
                 onClick = onBack,
                 style = ExpressiveButtonStyle.Tonal,
-                modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
+                // The banner runs edge to edge under the status bar; the button must not.
+                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(16.dp),
             )
         }
 

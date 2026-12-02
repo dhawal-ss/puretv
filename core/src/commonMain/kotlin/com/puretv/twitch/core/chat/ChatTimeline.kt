@@ -203,9 +203,14 @@ fun ChatTimelineState.applying(changes: List<ChatChange>, max: Int = MAX_CHAT_RO
     for (change in changes) {
         when (change) {
             is ChatChange.Add -> {
-                rows.add(change.message)
-                rowsChanged = true
-                if (change.message.mentionsSelf) pings().add(change.message)
+                // History can land before a live line it already contains. Every list
+                // keys rows by id, so a second copy would crash it. History rows sit at
+                // the top, so only that leading run is searched, and only while it exists.
+                if (!rows.historyHas(change.message.id)) {
+                    rows.add(change.message)
+                    rowsChanged = true
+                    if (change.message.mentionsSelf) pings().add(change.message)
+                }
             }
             is ChatChange.DeleteUser -> {
                 if (ChatModeration.markUserDeletedInPlace(rows, change.login)) rowsChanged = true
@@ -239,4 +244,12 @@ fun ChatTimelineState.applying(changes: List<ChatChange>, max: Int = MAX_CHAT_RO
 private fun ArrayList<ChatMessage>.capped(max: Int): ArrayList<ChatMessage> {
     if (size > max) subList(0, size - max).clear()
     return this
+}
+
+private fun List<ChatMessage>.historyHas(id: String): Boolean {
+    for (row in this) {
+        if (!row.isHistory) return false
+        if (row.id == id) return true
+    }
+    return false
 }

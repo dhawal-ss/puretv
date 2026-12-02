@@ -19,14 +19,15 @@ import androidx.navigation.compose.rememberNavController
 import com.puretv.twitch.core.stream.PlayableStreamCache
 import com.puretv.twitch.tv.data.AppSettingsStore
 import com.puretv.twitch.tv.notify.TvGoLiveMonitor
+import com.puretv.twitch.tv.ui.PureTvTvNavHost
 import com.puretv.twitch.tv.ui.Routes
+import com.puretv.twitch.tv.ui.components.LocalAnimateEmotes
 import com.puretv.twitch.tv.ui.components.LocalStreamPrewarm
 import com.puretv.twitch.tv.ui.components.ProvideTvMinuteClock
 import com.puretv.twitch.tv.ui.components.TvGoLiveBanner
-import com.puretv.twitch.tv.update.TvUpdateManager
-import com.puretv.twitch.tv.ui.PureTvTvNavHost
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import com.puretv.twitch.tv.ui.theme.ThemeVariant
+import com.puretv.twitch.tv.update.TvUpdateManager
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,7 @@ class TvMainActivity : ComponentActivity() {
 
     /** Drives the palette. Read in composition; only ever written from IO. */
     private val themeVariant = mutableStateOf(ThemeVariant.VIOLET_DUSK)
+    private val animateEmotes = mutableStateOf(true)
 
     // A settings read is never worth losing the Activity for, so failures land
     // in the log and the default palette stays.
@@ -97,7 +99,10 @@ class TvMainActivity : ComponentActivity() {
                 }
             }
             PureTvTvTheme(variant = themeVariant.value) {
-                CompositionLocalProvider(LocalStreamPrewarm provides streamPrewarm) {
+                CompositionLocalProvider(
+                    LocalStreamPrewarm provides streamPrewarm,
+                    LocalAnimateEmotes provides animateEmotes.value,
+                ) {
                     Box(Modifier.fillMaxSize()) {
                         // One minute tick shared by every live card's uptime badge.
                         ProvideTvMinuteClock { PureTvTvNavHost(navController = navController) }
@@ -158,6 +163,14 @@ class TvMainActivity : ComponentActivity() {
                 .distinctUntilChanged()
                 .catch { e -> Log.w(TAG, "Theme setting unreadable, keeping the default", e) }
                 .collect { themeVariant.value = it }
+        }
+        uiScope.launch {
+            val store = withContext(Dispatchers.IO) { getKoin().get<AppSettingsStore>() }
+            store.flow
+                .map { it.animateEmotes }
+                .distinctUntilChanged()
+                .catch { e -> Log.w(TAG, "Emote setting unreadable, keeping the default", e) }
+                .collect { animateEmotes.value = it }
         }
     }
 

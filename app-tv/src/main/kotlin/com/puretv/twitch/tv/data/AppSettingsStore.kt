@@ -59,6 +59,8 @@ class AppSettingsStore(
         val CHAT_ENABLED = booleanPreferencesKey("chat_enabled")
         val CHAT_FONT_SIZE = floatPreferencesKey("chat_font_size")
         val SHOW_BADGES = booleanPreferencesKey("show_badges")
+        val ANIMATE_EMOTES = booleanPreferencesKey("animate_emotes")
+        val CHAT_HISTORY = booleanPreferencesKey("chat_history")
         val SHOW_BTTV = booleanPreferencesKey("show_bttv_emotes")
         val SHOW_7TV = booleanPreferencesKey("show_7tv_emotes")
         val SHOW_FFZ = booleanPreferencesKey("show_ffz_emotes")
@@ -112,6 +114,8 @@ class AppSettingsStore(
             chatEnabled = prefs[Keys.CHAT_ENABLED] ?: true,
             chatFontSize = prefs[Keys.CHAT_FONT_SIZE] ?: 14f,
             showBadges = prefs[Keys.SHOW_BADGES] ?: true,
+            animateEmotes = prefs[Keys.ANIMATE_EMOTES] ?: AppSettings().animateEmotes,
+            chatHistory = prefs[Keys.CHAT_HISTORY] ?: AppSettings().chatHistory,
             showBttvEmotes = prefs[Keys.SHOW_BTTV] ?: true,
             show7tvEmotes = prefs[Keys.SHOW_7TV] ?: true,
             showFfzEmotes = prefs[Keys.SHOW_FFZ] ?: true,
@@ -172,6 +176,8 @@ class AppSettingsStore(
             prefs[Keys.CHAT_ENABLED] = next.chatEnabled
             prefs[Keys.CHAT_FONT_SIZE] = next.chatFontSize
             prefs[Keys.SHOW_BADGES] = next.showBadges
+            prefs[Keys.ANIMATE_EMOTES] = next.animateEmotes
+            prefs[Keys.CHAT_HISTORY] = next.chatHistory
             prefs[Keys.SHOW_BTTV] = next.showBttvEmotes
             prefs[Keys.SHOW_7TV] = next.show7tvEmotes
             prefs[Keys.SHOW_FFZ] = next.showFfzEmotes

@@ -499,7 +499,7 @@ private fun PlaybackPanel(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Animate emotes", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                     Text(
-                        "Play animated 7TV and BTTV emotes. Off shows a still frame, which is lighter on the battery.",
+                        "Play animated emotes in chat. Off shows a still frame, which is lighter on the battery.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )

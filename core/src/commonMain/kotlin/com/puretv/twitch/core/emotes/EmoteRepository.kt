@@ -214,7 +214,10 @@ internal fun JsonObject.toSevenTvEmote(): ChannelEmote {
     return ChannelEmote(
         id = id,
         name = name,
-        url = "https://cdn.7tv.app/emote/$id/4x.${if (animated) "webp" else "png"}",
+        // 3x (96 px tall) is already more than any chat draws: about 80 px on a phone,
+        // 72 px at most on desktop. Animated 4x files run to several hundred KB and
+        // could time out on slow connections before the row that asked scrolled away.
+        url = "https://cdn.7tv.app/emote/$id/3x.${if (animated) "webp" else "png"}",
         provider = EmoteProvider.SEVENTV,
         animated = animated,
         zeroWidth = zeroWidth,

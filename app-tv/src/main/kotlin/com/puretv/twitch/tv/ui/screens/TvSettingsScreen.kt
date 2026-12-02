@@ -142,6 +142,10 @@ fun TvSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinView
             ChatBadgesSection(
                 enabled = state.settings.showBadges,
                 onEnabledChange = viewModel::setShowBadges,
+                animateEmotes = state.settings.animateEmotes,
+                onAnimateEmotesChange = viewModel::setAnimateEmotes,
+                chatHistory = state.settings.chatHistory,
+                onChatHistoryChange = viewModel::setChatHistory,
             )
         }
         TvDivider()
@@ -400,26 +404,54 @@ private fun RemoteControlSection(
 // ── Chat ──────────────────────────────────────────────────────────────────
 
 @Composable
-private fun ChatBadgesSection(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) {
+private fun ChatBadgesSection(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    animateEmotes: Boolean,
+    onAnimateEmotesChange: (Boolean) -> Unit,
+    chatHistory: Boolean,
+    onChatHistoryChange: (Boolean) -> Unit,
+) {
     val c = PureTvTvTheme.colors
     Column {
-        Text("Chat badges", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Text("Chat", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
         Spacer(Modifier.height(20.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Show badges", style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
-                Text(
-                    "Show subscriber, moderator and other badges next to names. Off keeps chat to names and messages.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.onSurfaceVariant,
-                )
-            }
-            Switch(checked = enabled, onCheckedChange = onEnabledChange)
+        ChatSwitchRow(
+            title = "Show badges",
+            body = "Show subscriber, moderator and other badges next to names. Off keeps chat to names and messages.",
+            checked = enabled,
+            onCheckedChange = onEnabledChange,
+        )
+        Spacer(Modifier.height(20.dp))
+        ChatSwitchRow(
+            title = "Animate emotes",
+            body = "Play animated emotes. Off shows a still frame, which is easier on slower TVs and sticks.",
+            checked = animateEmotes,
+            onCheckedChange = onAnimateEmotesChange,
+        )
+        Spacer(Modifier.height(20.dp))
+        ChatSwitchRow(
+            title = "Load recent chat history",
+            body = "Show the last messages from before you opened chat, from the public recent-messages.robotty.de service.",
+            checked = chatHistory,
+            onCheckedChange = onChatHistoryChange,
+        )
+    }
+}
+
+@Composable
+private fun ChatSwitchRow(title: String, body: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val c = PureTvTvTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

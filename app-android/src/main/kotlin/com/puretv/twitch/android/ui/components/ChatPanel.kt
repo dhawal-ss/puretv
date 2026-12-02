@@ -183,6 +183,7 @@ fun ChatPanel(
 ) {
     val c = PureTvTheme.colors
     val listState = rememberLazyListState()
+    PrefetchChatEmotes(messages, emotes)
     // A TextFieldValue (not a bare String) so completion and picker inserts know
     // where the cursor is. The selection survives losing focus to the picker.
     var draft by remember { mutableStateOf(TextFieldValue("")) }
@@ -954,7 +955,7 @@ private fun EmotePicker(emotes: List<PickableEmote>, onPick: (String) -> Unit, m
                     // buildPickableEmotes de-dupes codes, so source + code is unique.
                     items(group, key = { it.source.name + ":" + it.code }) { emote ->
                         AsyncImage(
-                            model = emote.imageUrl,
+                            model = emoteModel(emote.imageUrl),
                             contentDescription = emote.code,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
@@ -998,7 +999,7 @@ private fun SuggestionStrip(
             ) {
                 if (s is ComposerSuggestion.Emote) {
                     AsyncImage(
-                        model = s.emote.imageUrl,
+                        model = emoteModel(s.emote.imageUrl),
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.size(22.dp),
@@ -1053,7 +1054,7 @@ private fun AnnotatedString.Builder.appendChatEmote(
             Placeholder(width = 1.8.em, height = 1.8.em, placeholderVerticalAlign = PlaceholderVerticalAlign.Center),
         ) {
             AsyncImage(
-                model = url,
+                model = emoteModel(url),
                 contentDescription = name,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,

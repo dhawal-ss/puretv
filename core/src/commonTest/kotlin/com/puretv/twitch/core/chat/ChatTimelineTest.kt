@@ -35,6 +35,16 @@ class ChatTimelineTest {
         applying(timeline.changesFor(events.toList()), max)
 
     @Test
+    fun aLiveLineHistoryAlreadyHadIsNotAddedTwice() {
+        val withHistory = ChatTimelineState().applying(
+            listOf(ChatChange.History(listOf(msg("h1").copy(isHistory = true), msg("m1").copy(isHistory = true)))),
+            200,
+        )
+        val after = withHistory.reduce(ChatEvent.Message(msg("m1")), ChatEvent.Message(msg("m2")))
+        assertEquals(listOf("h1", "m1", "m2"), after.messages.map { it.id })
+    }
+
+    @Test
     fun messageAppendsAndCapsOncePerBatch() {
         val full = ChatTimelineState(messages = (1..200).map { msg("m$it") })
         val after = full.reduce(ChatEvent.Message(msg("new1")), ChatEvent.Message(msg("new2")))

@@ -91,6 +91,7 @@ fun TvChatOverlay(
     val c = PureTvTvTheme.colors
     val shapes = PureTvTvTheme.shapes
     val listState = rememberLazyListState()
+    PrefetchTvChatEmotes(messages, emotes)
 
     // Key on the newest message id, not messages.size: the list is capped at 200,
     // so its size stops changing and a size-keyed effect stopped scrolling as soon
