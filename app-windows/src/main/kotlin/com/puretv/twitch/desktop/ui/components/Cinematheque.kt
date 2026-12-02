@@ -71,6 +71,7 @@ import com.puretv.twitch.desktop.ui.chat.LocalChatAppearance
 import com.puretv.twitch.desktop.ui.emotes.AnimatedEmote
 import com.puretv.twitch.core.chat.BadgeIndex
 import com.puretv.twitch.core.chat.canReplyTo
+import com.puretv.twitch.core.chat.mentionNameFor
 import com.puretv.twitch.desktop.ui.emotes.LocalEmoteAnimation
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.puretv.twitch.desktop.ui.theme.LocalQuietMotion
@@ -402,7 +403,7 @@ class ChatRowActions(
     /** The right-click menu for [message]; [anchor] is read only if the card is picked. */
     fun menuFor(message: ChatMessage, anchor: () -> ChatRowAnchor?): List<MenuAction> = buildList {
         if (onReply != null && message.canReplyTo()) add(MenuAction("Reply") { onReply.invoke(message) })
-        if (onMention != null) add(MenuAction("Mention @" + message.displayName) { onMention.invoke(message) })
+        if (onMention != null) add(MenuAction("Mention @" + mentionNameFor(message.username, message.displayName)) { onMention.invoke(message) })
         if (onOpenUserCard != null) {
             add(MenuAction("Show user card") { anchor()?.let(onOpenUserCard) })
         }

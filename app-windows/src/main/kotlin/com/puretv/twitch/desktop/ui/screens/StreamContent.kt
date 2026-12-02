@@ -860,6 +860,9 @@ private fun StreamScreen(
                                         }
                                 }
                                 state.userCard?.let { card ->
+                                    // Gone with the chat panel (chat closed, mini player, another tile): close it
+                                    // rather than leave it in state, where it would take the next Esc and come back later.
+                                    DisposableEffect(viewModel) { onDispose { viewModel.dismissUserCard() } }
                                     ChatUserCardPopup(
                                         card = card,
                                         anchor = cardAnchor,
