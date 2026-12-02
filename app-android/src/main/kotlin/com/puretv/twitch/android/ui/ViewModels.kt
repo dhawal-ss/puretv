@@ -4,7 +4,9 @@ import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
+import android.net.Uri
 import com.puretv.twitch.android.data.AppSettingsStore
+import com.puretv.twitch.android.data.ImageUploader
 import com.puretv.twitch.android.data.SessionManager
 import com.puretv.twitch.android.data.db.CachedStreamDao
 import com.puretv.twitch.android.data.db.SearchHistoryDao
@@ -87,7 +89,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -576,7 +581,17 @@ data class StreamUiState(
     val replyingTo: ChatMessage? = null,
     /** The chatter whose name was tapped, while their card is open. */
     val userCard: ChatUserCard? = null,
+    /** 0..1 while a picked image uploads; null otherwise. */
+    val imageUploadProgress: Float? = null,
+    /** The one-time "uploads are public" notice was accepted. */
+    val imageUploadNoticeSeen: Boolean = false,
 )
+
+/** How a chat image upload ended, delivered once to the chat panel. */
+sealed interface ImageUploadResult {
+    data class Uploaded(val link: String) : ImageUploadResult
+    data class Failed(val message: String) : ImageUploadResult
+}
 
 @OptIn(UnstableApi::class)
 class StreamViewModel(
@@ -595,9 +610,15 @@ class StreamViewModel(
     private val badgeRepository: BadgeRepository,
     private val sevenTvEventClient: SevenTvEventClient,
     private val followAgeClient: FollowAgeClient,
+    private val imageUploader: ImageUploader,
 ) : ViewModel() {
     private val _state = MutableStateFlow(StreamUiState())
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
+
+    // Buffered, so a result that lands while the panel is being recreated (rotation)
+    // waits for it instead of being lost.
+    private val _imageUploads = Channel<ImageUploadResult>(Channel.BUFFERED)
+    val imageUploads: Flow<ImageUploadResult> = _imageUploads.receiveAsFlow()
 
     // The open user card's lookups; replaced when another name is tapped.
     private var userCardJob: Job? = null
@@ -730,6 +751,11 @@ class StreamViewModel(
             }
         }
         viewModelScope.launch {
+            settingsStore.flow.map { it.imageUploadNoticeSeen }.distinctUntilChanged().collect { seen ->
+                _state.update { it.copy(imageUploadNoticeSeen = seen) }
+            }
+        }
+        viewModelScope.launch {
             // Anonymous (read-only) IRC login when the user hasn't authenticated yet,
             // `TwitchChatClient` falls back to a `justinfanNNNN` identity for `null`.
             // Sending requires a real OAuth token (see Section 5.1).
@@ -853,6 +879,35 @@ class StreamViewModel(
     fun dismissUserCard() {
         userCardJob?.cancel()
         _state.update { it.copy(userCard = null) }
+    }
+
+    /** The viewer accepted the one-time notice that uploaded images are public. */
+    fun acceptImageUploadNotice() {
+        _state.update { it.copy(imageUploadNoticeSeen = true) }
+        viewModelScope.launch { settingsStore.update { it.copy(imageUploadNoticeSeen = true) } }
+    }
+
+    /** Uploads a picked image; the link (or why not) arrives on [imageUploads]. One at a time. */
+    fun uploadImage(uri: Uri) {
+        if (_state.value.imageUploadProgress != null) return
+        _state.update { it.copy(imageUploadProgress = 0f) }
+        viewModelScope.launch {
+            var shown = 0f
+            val result = imageUploader.upload(uri) { progress ->
+                // Ktor reports every chunk; a few dozen screen updates are plenty.
+                if (progress - shown >= 0.02f || progress >= 1f) {
+                    shown = progress
+                    _state.update { s -> if (s.imageUploadProgress != null) s.copy(imageUploadProgress = progress) else s }
+                }
+            }
+            _state.update { it.copy(imageUploadProgress = null) }
+            _imageUploads.send(
+                result.fold(
+                    onSuccess = { ImageUploadResult.Uploaded(it) },
+                    onFailure = { ImageUploadResult.Failed(it.message ?: "Couldn't upload the image.") },
+                ),
+            )
+        }
     }
 
     fun sendChatMessage(text: String) = viewModelScope.launch {

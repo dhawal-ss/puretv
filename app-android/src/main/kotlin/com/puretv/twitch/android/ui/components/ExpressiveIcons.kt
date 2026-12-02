@@ -10,6 +10,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -112,6 +113,7 @@ object ExpressiveIcons {
     val Chat: ImageVector = Icons.AutoMirrored.Filled.Chat
     val Emote: ImageVector = Icons.Filled.Mood
     val Send: ImageVector = Icons.AutoMirrored.Filled.Send
+    val AddImage: ImageVector = Icons.Filled.AddPhotoAlternate
     val Back10: ImageVector = Icons.Filled.Replay10
     val Forward10: ImageVector = Icons.Filled.Forward10
 

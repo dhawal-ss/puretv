@@ -218,6 +218,11 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                         userCard = state.userCard,
                         onOpenUserCard = viewModel::openUserCard,
                         onDismissUserCard = viewModel::dismissUserCard,
+                        onUploadImage = viewModel::uploadImage,
+                        imageUploadProgress = state.imageUploadProgress,
+                        imageUploadNoticeSeen = state.imageUploadNoticeSeen,
+                        onAcceptImageUploadNotice = viewModel::acceptImageUploadNotice,
+                        imageUploads = viewModel.imageUploads,
                         modifier = Modifier.weight(chatFraction).fillMaxHeight(),
                     )
                 }
@@ -264,6 +269,11 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                     userCard = state.userCard,
                     onOpenUserCard = viewModel::openUserCard,
                     onDismissUserCard = viewModel::dismissUserCard,
+                    onUploadImage = viewModel::uploadImage,
+                    imageUploadProgress = state.imageUploadProgress,
+                    imageUploadNoticeSeen = state.imageUploadNoticeSeen,
+                    onAcceptImageUploadNotice = viewModel::acceptImageUploadNotice,
+                    imageUploads = viewModel.imageUploads,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             }

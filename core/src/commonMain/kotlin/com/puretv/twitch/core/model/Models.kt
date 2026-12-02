@@ -311,6 +311,8 @@ data class AppSettings(
     val chatFraction: Float = 0.5f,
     // Show the room's last messages from before you joined (recent-messages service).
     val chatHistory: Boolean = true,
+    // The one-time "uploaded images are public" notice was accepted. Android phone only.
+    val imageUploadNoticeSeen: Boolean = false,
 
     // UI
     val theme: String = "dark", // palette key: dark (Violet Dusk), ember, teal, amoled, forest

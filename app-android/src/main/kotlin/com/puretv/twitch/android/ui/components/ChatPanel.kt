@@ -1,6 +1,10 @@
 package com.puretv.twitch.android.ui.components
 
+import android.net.Uri
 import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -38,6 +42,8 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -74,6 +80,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -89,6 +97,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import coil3.compose.AsyncImage
+import com.puretv.twitch.android.data.ImageUploader
+import com.puretv.twitch.android.ui.ImageUploadResult
 import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
@@ -112,6 +122,8 @@ import com.puretv.twitch.core.model.MessagePart
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -158,6 +170,15 @@ fun ChatPanel(
     userCard: ChatUserCard? = null,
     onOpenUserCard: (ChatMessage) -> Unit = {},
     onDismissUserCard: () -> Unit = {},
+    /** Uploads a picked image (see [ImageUploader]). Null hides the image button. */
+    onUploadImage: ((Uri) -> Unit)? = null,
+    /** 0..1 while an upload runs; null when idle. */
+    imageUploadProgress: Float? = null,
+    /** False until the viewer has accepted the "uploads are public" notice once. */
+    imageUploadNoticeSeen: Boolean = true,
+    onAcceptImageUploadNotice: () -> Unit = {},
+    /** Upload outcomes, each handled once: the link goes into the composer and the clipboard. */
+    imageUploads: Flow<ImageUploadResult> = emptyFlow(),
     modifier: Modifier = Modifier,
 ) {
     val c = PureTvTheme.colors
@@ -318,6 +339,38 @@ fun ChatPanel(
         },
     ) }
 
+    // ---- Image sharing ----
+    // The system photo picker: no storage permission, and only the picked image is shared with us.
+    val latestOnUploadImage by rememberUpdatedState(onUploadImage)
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) latestOnUploadImage?.invoke(uri)
+    }
+    var uploadNoticeOpen by remember { mutableStateOf(false) }
+    fun pickImage() = photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    LaunchedEffect(imageUploads) {
+        imageUploads.collect { result ->
+            when (result) {
+                is ImageUploadResult.Uploaded -> {
+                    clipboard.setText(AnnotatedString(result.link))
+                    val (text, cursor) = insertAtCursor(draft.text, draft.selection.end, result.link)
+                    draft = TextFieldValue(text, TextRange(cursor))
+                    notify("Link copied — ready to send")
+                }
+                is ImageUploadResult.Failed -> notify(result.message)
+            }
+        }
+    }
+    if (uploadNoticeOpen) {
+        ImageUploadNotice(
+            onConfirm = {
+                uploadNoticeOpen = false
+                onAcceptImageUploadNotice()
+                pickImage()
+            },
+            onDismiss = { uploadNoticeOpen = false },
+        )
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // The picker takes about half the chat pane, capped so a tall portrait pane
         // still shows plenty of chat. Derived from this pane's own height, so the
@@ -454,6 +507,29 @@ fun ChatPanel(
                             },
                         )
                     }
+                    if (onUploadImage != null) {
+                        val progress = imageUploadProgress
+                        if (progress != null) {
+                            // Uploading: the button becomes its progress ring until the link is back.
+                            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    progress = { progress.coerceIn(0f, 1f) },
+                                    modifier = Modifier.size(22.dp).semantics { contentDescription = "Uploading image" },
+                                    color = c.primary,
+                                    trackColor = c.surfaceHighest,
+                                    strokeWidth = 2.5.dp,
+                                )
+                            }
+                        } else {
+                            ExpressiveIconButton(
+                                icon = ExpressiveIcons.AddImage,
+                                contentDescription = "Share an image",
+                                onClick = { if (imageUploadNoticeSeen) pickImage() else uploadNoticeOpen = true },
+                                boxSize = 44.dp,
+                                iconSize = 22.dp,
+                            )
+                        }
+                    }
                     ExpressiveIconButton(
                         icon = ExpressiveIcons.Emote,
                         contentDescription = "Emotes",
@@ -529,6 +605,35 @@ private class ChatRowActions(
     /** Long-press a message: copy its text. */
     val onLongPress: (ChatMessage) -> Unit,
 )
+
+/**
+ * Shown before the first image upload: where it goes and that it is public. Once
+ * accepted it is not asked again (Settings keeps the answer).
+ */
+@Composable
+private fun ImageUploadNotice(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val c = PureTvTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surfaceContainer,
+        titleContentColor = c.onSurface,
+        textContentColor = c.onSurfaceVariant,
+        title = { Text("Share an image in chat?") },
+        text = {
+            Text(
+                "The image you pick is uploaded to ${ImageUploader.HOST}, a public image host, and its link goes " +
+                    "into your message. Anyone with the link can see it, and PureTV has no way to delete it later. " +
+                    "Photos are saved again first, so their location and other details are not uploaded.",
+            )
+        },
+        confirmButton = {
+            ExpressiveButton(text = "Choose image", onClick = onConfirm, size = ExpressiveButtonSize.Small)
+        },
+        dismissButton = {
+            ExpressiveButton(text = "Cancel", onClick = onDismiss, style = ExpressiveButtonStyle.Text, size = ExpressiveButtonSize.Small)
+        },
+    )
+}
 
 /** "Replying to @name: what they said", with a way out, above the composer while a reply is set. */
 @Composable
