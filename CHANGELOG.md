@@ -11,6 +11,37 @@ release notes automatically.
 
 ---
 
+## Android 1.6.1 - 2026-12-02
+
+Grand Theft Auto VI loads again.
+
+### Fixed
+- **Busy categories load again.** Grand Theft Auto VI, and any category with
+  a lot of streams, could get stuck on "Couldn't load this category". One
+  stream with no tags was enough to break the whole list.
+- **Errors make sense.** When a category, search or channel can't load, you
+  get a plain explanation and what to do, not a wall of technical text.
+
+## Android TV 1.6.1 - 2026-12-02
+
+Grand Theft Auto VI loads again.
+
+### Fixed
+- **Busy categories load again.** Grand Theft Auto VI, and any category with
+  a lot of streams, could get stuck on "Couldn't load this category". One
+  stream with no tags was enough to break the whole list.
+- **Errors make sense.** When Browse or a category can't load, you get
+  a plain explanation and what to do, not a wall of technical text.
+
+## 1.18.1 - 2026-12-02
+
+Grand Theft Auto VI loads again.
+
+### Fixed
+- **Busy categories load again.** Grand Theft Auto VI, and any category with
+  a lot of streams, could get stuck on "Couldn't load this category". One
+  stream with no tags was enough to break the whole list.
+
 ## Android 1.6.0 - 2026-12-02
 
 The big one: follow channels right from PureTV, a much better chat, and swipe controls on the player.
