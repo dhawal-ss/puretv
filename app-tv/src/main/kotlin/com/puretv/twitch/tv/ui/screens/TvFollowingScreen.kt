@@ -71,7 +71,8 @@ import org.koin.androidx.compose.koinViewModel
  * The Following destination: live follows first in a focusable card grid, then
  * everyone else below as focusable rows in a [PureTvTvTheme.colors.surfaceLow]
  * container. Built entirely on [TvFollowingViewModel] so it always agrees with
- * Home's "Following - Live now" shelf.
+ * Home's "Following - Live now" shelf. Twitch follows and PureTV follows are one
+ * list; the PureTV-only ones carry a quiet "PureTV follow" note.
  *
  * Reachable only from [TvNavDrawer], so it carries its OWN copy of the rail
  * (mirroring [TvHomeScreen]'s layout, not the plain-back-button shell every
@@ -194,7 +195,7 @@ fun TvFollowingScreen(
                         Text("No follows yet", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Channels you follow on Twitch will show up here, live ones first.",
+                            "Channels you follow, on Twitch or in PureTV, show up here, live ones first.",
                             style = MaterialTheme.typography.bodyLarge,
                             color = c.onSurfaceVariant,
                         )
@@ -389,8 +390,8 @@ private fun TvFollowLiveCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (alerts) {
-                Text("Go-live banner on", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
+            followNotes(row.pureTvOnly, alerts)?.let { notes ->
+                Text(notes, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
             }
         }
     }
@@ -478,7 +479,7 @@ private fun TvFollowOfflineRow(
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = if (alerts) "Go-live banner on · Offline" else "Offline",
+            text = listOfNotNull(followNotes(row.pureTvOnly, alerts), "Offline").joinToString(" · "),
             style = PureTvTvType.data,
             color = if (focused) c.onPrimary else c.onSurfaceVariant,
         )
@@ -509,6 +510,15 @@ private fun TvFollowAvatar(displayName: String, imageUrl: String?, modifier: Mod
         }
     }
 }
+
+/**
+ * The quiet note on a follow: "PureTV follow" for one followed in PureTV but not on
+ * Twitch, and whether its go-live banner is on. Null when neither.
+ */
+private fun followNotes(pureTvOnly: Boolean, alerts: Boolean): String? =
+    listOfNotNull("PureTV follow".takeIf { pureTvOnly }, "Go-live banner on".takeIf { alerts })
+        .joinToString(" · ")
+        .ifBlank { null }
 
 /** Twitch hands back thumbnail URLs with `{width}`/`{height}` placeholders. Blank for an offline channel. */
 private fun String.streamThumb(width: Int, height: Int): String? =
