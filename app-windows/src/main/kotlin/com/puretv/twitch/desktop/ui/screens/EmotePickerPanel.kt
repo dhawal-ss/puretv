@@ -46,6 +46,7 @@ import com.puretv.twitch.desktop.ui.theme.PureTvType
 /** The section label shown above each provider's tiles, in encounter order. */
 private fun EmoteSource.categoryLabel(): String = when (this) {
     EmoteSource.TWITCH_CHANNEL -> "Channel"
+    EmoteSource.TWITCH_USER -> "Your emotes"
     EmoteSource.TWITCH_GLOBAL -> "Global"
     EmoteSource.BTTV -> "BetterTTV"
     EmoteSource.FFZ -> "FrankerFaceZ"

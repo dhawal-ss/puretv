@@ -13,7 +13,13 @@ import com.puretv.twitch.core.api.TwitchConfig
 import com.puretv.twitch.core.chat.BadgeIndex
 import com.puretv.twitch.core.chat.BadgeRepository
 import com.puretv.twitch.core.chat.ChatChange
+import com.puretv.twitch.core.chat.ChatCommandHandler
+import com.puretv.twitch.core.chat.ChatCommandRoom
 import com.puretv.twitch.core.chat.ChatRoomModes
+import com.puretv.twitch.core.chat.ChatSendOutcome
+import com.puretv.twitch.core.chat.localNoticeRow
+import com.puretv.twitch.core.emotes.UserEmoteRepository
+import com.puretv.twitch.core.emotes.ownTwitchEmotes
 import com.puretv.twitch.core.chat.ChatTimeline
 import com.puretv.twitch.core.chat.ChatTimelineState
 import com.puretv.twitch.core.chat.TwitchChatClient
@@ -74,9 +80,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -546,9 +555,18 @@ class StreamViewModel(
     // A window other than the main one: it forgets its channel's ad-block state when it leaves it.
     private val isolated: Boolean = false,
     private val claims: ChannelClaims = ChannelClaims(),
+    private val userEmotes: UserEmoteRepository = UserEmoteRepository(apiClient),
+    private val chatCommands: ChatCommandHandler = ChatCommandHandler(apiClient),
 ) : DesktopViewModel() {
     private val _state = MutableStateFlow(StreamUiState())
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
+
+    /**
+     * Logins the viewer asked to see with `/user name` (or `/usercard`). Nothing
+     * collects this yet; while nothing does, the command says so in chat instead.
+     */
+    private val _userCardRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val userCardRequests: SharedFlow<String> = _userCardRequests.asSharedFlow()
 
     // Taken the moment this view model is built, which is before the previous screen's
     // view model is cleaned up: its stop must not reach the stream started here.
@@ -594,6 +612,13 @@ class StreamViewModel(
     private var tpChannelEmotes: List<ChannelEmote> = emptyList()
     private var twitchGlobalEmotes: List<ChannelEmote> = emptyList()
     private var twitchChannelEmotes: List<ChannelEmote> = emptyList()
+    /** The viewer's own Twitch emotes from any channel (subs, bits, this channel's follower ones). */
+    @Volatile private var userTwitchEmotes: List<ChannelEmote> = emptyList()
+    /** Chat's `emote-sets` for the viewer: the fallback source for [userTwitchEmotes]. */
+    @Volatile private var selfEmoteSets: List<String> = emptyList()
+    /** Set once the channel is known, so a load started by chat's emote sets includes its follower emotes. */
+    @Volatile private var userEmotesRequested = false
+    private var noticeCounter = 0
 
     val isFollowed: StateFlow<Boolean> = followStore.followed
         .map { list -> list.any { it.login.equals(channelLogin, ignoreCase = true) } }
@@ -668,6 +693,8 @@ class StreamViewModel(
             }
             twitchChannelEmotes = twitchChannelLookup.await()
             rebuildEmoteIndicesAndPublish()
+            userEmotesRequested = true
+            loadUserEmotes()
             // Subscribe to live 7TV emote add/remove for this channel (EventAPI),
             // plus name paints (receive only, no 7TV presence is ever sent).
             channel?.let { sevenTvEventClient.connect(it.id, cosmetics = true) }
@@ -799,6 +826,12 @@ class StreamViewModel(
                         selfColor = self.color
                         selfBadges = self.badges
                         self.userId.ifBlank { null }?.let { selfUserId = it }
+                        // Older sign-ins cannot list their emotes; chat's emote sets can.
+                        if (self.emoteSets.isNotEmpty() && self.emoteSets != selfEmoteSets) {
+                            selfEmoteSets = self.emoteSets
+                            // Before the channel's emotes are in, that load picks the sets up.
+                            if (userEmotesRequested) scope.launch { loadUserEmotes() }
+                        }
                     },
                     decorate = { it.copy(parsedParts = applyThirdPartyEmotes(it.parsedParts, emoteIndex)) },
                 )
@@ -897,15 +930,57 @@ class StreamViewModel(
         _state.update { it.copy(replyingTo = null) }
     }
 
+    /**
+     * What the composer sends. Slash commands (`/block`, `/ban`, `/w`, ...) are Helix
+     * calls since Twitch retired IRC commands; core runs them and the result shows as
+     * a line only the viewer sees. Anything else is chat, sent and echoed below.
+     */
     fun sendChatMessage(text: String) = scope.launch {
+        val room = ChatCommandRoom(
+            channelLogin = channelLogin,
+            broadcasterId = _state.value.channel?.id,
+            selfUserId = selfUserId.ifBlank { null } ?: runCatching { settingsStore.loadTokens()?.userId }.getOrNull(),
+        )
+        when (val outcome = chatCommands.handle(text, room)) {
+            is ChatSendOutcome.SendMessage -> sendAndEcho(outcome.wireText, outcome.echoText)
+            is ChatSendOutcome.Notice -> showNotice(outcome.text)
+            is ChatSendOutcome.ShowUser ->
+                if (_userCardRequests.subscriptionCount.value == 0 || !_userCardRequests.tryEmit(outcome.login)) {
+                    showNotice("User cards aren't available here yet.")
+                }
+            ChatSendOutcome.Done -> {}
+        }
+    }
+
+    private fun showNotice(text: String) {
+        val row = localNoticeRow("cmd-" + (noticeCounter++).toString(), channelLogin, text, System.currentTimeMillis())
+        _state.update { it.withChat(listOf(ChatChange.Add(row))) }
+    }
+
+    /**
+     * The viewer's own Twitch emotes, for the picker, autocomplete and their own
+     * echoed lines. Best-effort and cached in core per channel; reruns when chat
+     * sends the emote sets (the fallback for sign-ins without `user:read:emotes`).
+     */
+    private suspend fun loadUserEmotes() {
+        val userId = selfUserId.ifBlank { null }
+            ?: runCatching { settingsStore.loadTokens()?.userId }.getOrNull()?.ifBlank { null }
+            ?: return
+        val emotes = userEmotes.load(userId, _state.value.channel?.id, selfEmoteSets)
+        if (emotes == userTwitchEmotes) return
+        userTwitchEmotes = emotes
+        rebuildEmoteIndicesAndPublish()
+    }
+
+    /** Sends [wireText] and echoes [echoText] (the same, except for `/me`, which echoes just its words). */
+    private suspend fun sendAndEcho(wireText: String, echoText: String) {
         val replyParent = _state.value.replyingTo
-        chatClient.sendMessage(channelLogin, text, replyParent?.id)
+        chatClient.sendMessage(channelLogin, wireText, replyParent?.id)
         // Optimistic local echo: Twitch never sends our own message back to us,
         // so render it ourselves or the sender never sees what they typed.
         // Echo ONLY what actually went on the wire: outgoingChatBody is the same
         // CRLF-to-space + 500-char clamp buildPrivmsgLine applies, so the sender
         // never sees more than was sent (M8).
-        val wireText = outgoingChatBody(text)
         val echo = buildSelfEcho(
             id = "self-" + (echoCounter++).toString(),
             login = selfLogin ?: "you",
@@ -913,7 +988,7 @@ class StreamViewModel(
             color = selfColor,
             badges = selfBadges,
             channel = channelLogin,
-            text = wireText,
+            text = outgoingChatBody(echoText),
             timestamp = System.currentTimeMillis(),
             replyParent = replyParent,
             emoteIndex = selfEchoIndex,
@@ -937,8 +1012,8 @@ class StreamViewModel(
         // them, or typed sub-emote names mis-render). Self-echo: add first-party Twitch
         // (your own message carries no `emotes=` tag).
         emoteIndex = buildEmoteIndex(tpChan, tpGlob)
-        selfEchoIndex = buildEmoteIndex(tpChan, tpGlob, twitchChannelEmotes, twitchGlobalEmotes)
-        val picks = buildPickableEmotes(twitchChannelEmotes, tpChan, twitchGlobalEmotes, tpGlob)
+        selfEchoIndex = buildEmoteIndex(tpChan, tpGlob, ownTwitchEmotes(twitchChannelEmotes, userTwitchEmotes), twitchGlobalEmotes)
+        val picks = buildPickableEmotes(twitchChannelEmotes, tpChan, twitchGlobalEmotes, tpGlob, twitchUser = userTwitchEmotes)
         _state.update { st ->
             st.copy(
                 emotes = picks,
