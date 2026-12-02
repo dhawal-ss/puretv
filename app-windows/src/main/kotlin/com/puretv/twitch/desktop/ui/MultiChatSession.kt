@@ -3,15 +3,21 @@ package com.puretv.twitch.desktop.ui
 import com.puretv.twitch.core.api.TwitchApiClient
 import com.puretv.twitch.core.chat.BadgeIndex
 import com.puretv.twitch.core.chat.BadgeRepository
+import com.puretv.twitch.core.chat.ChatCommandHandler
+import com.puretv.twitch.core.chat.ChatCommandRoom
 import com.puretv.twitch.core.chat.ChatRoomModes
+import com.puretv.twitch.core.chat.ChatSendOutcome
 import com.puretv.twitch.core.chat.ChatTimeline
 import com.puretv.twitch.core.chat.ChatTimelineState
 import com.puretv.twitch.core.chat.TwitchChatClient
 import com.puretv.twitch.core.chat.applying
 import com.puretv.twitch.core.chat.batchedEvery
 import com.puretv.twitch.core.chat.buildSelfEcho
+import com.puretv.twitch.core.chat.localNoticeRow
 import com.puretv.twitch.core.chat.outgoingChatBody
 import com.puretv.twitch.core.emotes.EmoteRepository
+import com.puretv.twitch.core.emotes.UserEmoteRepository
+import com.puretv.twitch.core.emotes.ownTwitchEmotes
 import com.puretv.twitch.core.emotes.PickableEmote
 import com.puretv.twitch.core.emotes.ResolvedEmote
 import com.puretv.twitch.core.emotes.applyThirdPartyEmotes
@@ -65,6 +71,8 @@ class MultiChatSession(
     private val apiClient: TwitchApiClient,
     private val settingsStore: DesktopSettingsStore,
     private val scope: CoroutineScope,
+    private val userEmotes: UserEmoteRepository = UserEmoteRepository(apiClient),
+    private val chatCommands: ChatCommandHandler = ChatCommandHandler(apiClient),
 ) {
     private val _state = MutableStateFlow(MultiChatState())
     val state: StateFlow<MultiChatState> = _state.asStateFlow()
@@ -128,6 +136,12 @@ class MultiChatSession(
         private var tpChannel: List<ChannelEmote> = emptyList()
         private var twitchGlobal: List<ChannelEmote> = emptyList()
         private var twitchChannel: List<ChannelEmote> = emptyList()
+        // The viewer's own Twitch emotes from any channel, and chat's emote sets (their fallback source).
+        @Volatile private var twitchUser: List<ChannelEmote> = emptyList()
+        @Volatile private var selfEmoteSets: List<String> = emptyList()
+        @Volatile private var channelId: String? = null
+        @Volatile private var userEmotesRequested = false
+        private var noticeCounter = 0
 
         /** Applies [change] only while this room is still the one on screen. */
         private fun update(change: (MultiChatState) -> MultiChatState) {
@@ -160,6 +174,10 @@ class MultiChatSession(
                             self.displayName.ifBlank { null }?.let { selfDisplayName = it }
                             selfColor = self.color
                             selfBadges = self.badges
+                            if (self.emoteSets.isNotEmpty() && self.emoteSets != selfEmoteSets) {
+                                selfEmoteSets = self.emoteSets
+                                if (userEmotesRequested) launch { loadUserEmotes() }
+                            }
                         },
                         decorate = { it.copy(parsedParts = applyThirdPartyEmotes(it.parsedParts, emoteIndex)) },
                     )
@@ -177,6 +195,7 @@ class MultiChatSession(
             val channelLookup = async { runCatching { channelRepository.getChannel(login) }.getOrNull() }
             val globalLookup = async { runCatching { apiClient.getGlobalEmotes() }.getOrDefault(emptyList()) }
             val channel = channelLookup.await()
+            channelId = channel?.id
             channel?.let { ch ->
                 launch {
                     val badges = runCatching { badgeRepository.loadForChannel(ch.id) }.getOrDefault(BadgeIndex.EMPTY)
@@ -195,6 +214,17 @@ class MultiChatSession(
             }
             twitchChannel = channelEmotes.await()
             rebuild()
+            userEmotesRequested = true
+            loadUserEmotes()
+        }
+
+        /** The viewer's own Twitch emotes (see [UserEmoteRepository]), for the picker and their own lines. */
+        private suspend fun loadUserEmotes() {
+            val userId = runCatching { settingsStore.loadTokens()?.userId }.getOrNull()?.ifBlank { null } ?: return
+            val emotes = userEmotes.load(userId, channelId, selfEmoteSets)
+            if (emotes == twitchUser) return
+            twitchUser = emotes
+            rebuild()
         }
 
         /** Rebuilds both emote indices and the picker, and re-maps the rows already shown. */
@@ -208,8 +238,8 @@ class MultiChatSession(
             val chan = prioritizeThirdParty(tpChannel, enabled)
             val glob = prioritizeThirdParty(tpGlobal, enabled)
             emoteIndex = buildEmoteIndex(chan, glob)
-            selfEchoIndex = buildEmoteIndex(chan, glob, twitchChannel, twitchGlobal)
-            val picks = buildPickableEmotes(twitchChannel, chan, twitchGlobal, glob)
+            selfEchoIndex = buildEmoteIndex(chan, glob, ownTwitchEmotes(twitchChannel, twitchUser), twitchGlobal)
+            val picks = buildPickableEmotes(twitchChannel, chan, twitchGlobal, glob, twitchUser = twitchUser)
             update { st ->
                 st.copy(
                     emotes = picks,
@@ -218,9 +248,34 @@ class MultiChatSession(
             }
         }
 
+        /** Slash commands run through core (see [ChatCommandHandler]); anything else is chat. */
         suspend fun send(text: String) {
+            val room = ChatCommandRoom(
+                channelLogin = login,
+                broadcasterId = channelId,
+                selfUserId = runCatching { settingsStore.loadTokens()?.userId }.getOrNull()?.ifBlank { null },
+            )
+            when (val outcome = chatCommands.handle(text, room)) {
+                is ChatSendOutcome.SendMessage -> sendAndEcho(outcome.wireText, outcome.echoText)
+                is ChatSendOutcome.Notice -> showNotice(outcome.text)
+                // The multi-stream chat has no user card.
+                is ChatSendOutcome.ShowUser -> showNotice("User cards aren't available here yet.")
+                ChatSendOutcome.Done -> {}
+            }
+        }
+
+        private fun showNotice(text: String) {
+            val row = localNoticeRow("cmd-" + (noticeCounter++).toString(), login, text, System.currentTimeMillis())
+            update {
+                val after = ChatTimelineState(it.messages, emptyList(), it.modes)
+                    .applying(listOf(com.puretv.twitch.core.chat.ChatChange.Add(row)))
+                it.copy(messages = after.messages)
+            }
+        }
+
+        private suspend fun sendAndEcho(wireText: String, echoText: String) {
             val replyParent = _state.value.replyingTo
-            chatClient.sendMessage(login, text, replyParent?.id)
+            chatClient.sendMessage(login, wireText, replyParent?.id)
             // Twitch never echoes your own line back, so draw it here, exactly as sent.
             val echo = buildSelfEcho(
                 id = "self-" + (echoCounter++).toString(),
@@ -229,7 +284,7 @@ class MultiChatSession(
                 color = selfColor,
                 badges = selfBadges,
                 channel = login,
-                text = outgoingChatBody(text),
+                text = outgoingChatBody(echoText),
                 timestamp = System.currentTimeMillis(),
                 replyParent = replyParent,
                 emoteIndex = selfEchoIndex,

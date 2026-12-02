@@ -84,6 +84,15 @@ class LiveFollowsMonitor(
         }
 
     /**
+     * The viewer followed or unfollowed a channel (on twitch.tv), so the shared feed
+     * answer is out of date: the next [followedLive] asks Twitch again. Alert state is
+     * left alone, because alerts follow [AppSettings.notifyChannels], not the follow list.
+     */
+    suspend fun forgetFeed() {
+        mutex.withLock { lastAnswer = null }
+    }
+
+    /**
      * Alerts stopped: switched off, or no channel is opted in. Whatever goes live from
      * now until they resume is old news by then, so the first poll after that records
      * the live set without announcing it (see [GoLiveDetector], rule 5), and a channel

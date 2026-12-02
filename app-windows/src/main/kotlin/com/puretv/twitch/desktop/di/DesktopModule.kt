@@ -227,6 +227,7 @@ val desktopModule = module {
         StreamViewModel(
             params.get<String>(), get(), get(), get(), get(), get(), get(), playback.player, get(), get(), get(), get(), get(), get(),
             playback.playTicket, playback.isolated, playback.claims,
+            userEmotes = get(), chatCommands = get(),
         )
     }
     factory { (initial: TileSource) ->

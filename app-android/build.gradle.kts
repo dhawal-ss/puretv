@@ -34,8 +34,8 @@ android {
         // versionCode is the monotonic value the in-app updater compares against
         // the published android-version.json (see docs/android-version.json).
         // Bump it on every Android release so the updater offers the new APK.
-        versionCode = 13
-        versionName = "1.5.0"
+        versionCode = 14
+        versionName = "1.5.1"
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") } // skip x86 to cut APK size
     }
 
@@ -221,4 +221,7 @@ val verifyReleaseSigningKey by tasks.registering {
         }
     }
 }
-tasks.matching { it.name == "packageRelease" }.configureEach { dependsOn(verifyReleaseSigningKey) }
+tasks.matching { it.name == "packageRelease" }.configureEach {
+    dependsOn(verifyReleaseSigningKey)
+    dependsOn(":core:verifyReleaseClientSecret")
+}

@@ -205,6 +205,8 @@ sealed class ChatEvent {
         val color: String,
         val badges: List<Badge>,
         val userId: String = "",
+        /** The `emote-sets` tag: ids of every emote set the viewer may use. Empty when absent. */
+        val emoteSets: List<String> = emptyList(),
     ) : ChatEvent()
     data class ConnectionState(val connected: Boolean, val reason: String? = null) : ChatEvent()
     /**

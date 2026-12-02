@@ -25,7 +25,24 @@ object TwitchConfig {
     const val PLACEHOLDER_CLIENT_SECRET = "PASTE_YOUR_CLIENT_SECRET_HERE"
     const val REDIRECT_URI_DESKTOP = "http://localhost:3000"
     const val REDIRECT_URI_MOBILE = "puretv-twitch://auth"
-    const val SCOPES = "user:read:follows chat:read chat:edit"
+    /**
+     * What a sign-in asks Twitch for. The first three are all PureTV asked for up
+     * to 1.17 (desktop) and 1.5 (phone and TV); the rest back the chat commands and
+     * the viewer's own emotes.
+     *
+     * Adding a scope here never signs anyone out. A token keeps the scopes it was
+     * granted with: refreshing it sends no `scope` (see [DeviceAuth.refreshForm]),
+     * so Twitch renews it as it was, nothing compares the stored token's scopes with
+     * this list, and a session is only dropped when Twitch says the refresh token
+     * itself is dead ([DeviceAuth.isRevokedRefreshMessage]). Older tokens simply
+     * lack the new scopes: each feature that needs one checks
+     * [TwitchApiClient.tokenInfo] or handles Helix's 401 "Missing scope" itself and
+     * asks the viewer to sign out and back in.
+     */
+    const val SCOPES = "user:read:follows chat:read chat:edit " +
+        "user:manage:whispers user:manage:blocked_users user:read:emotes " +
+        "moderator:manage:banned_users moderator:manage:chat_messages moderator:manage:chat_settings " +
+        "user:manage:chat_color moderator:manage:announcements"
 
     /**
      * Where a viewer types the device-flow code. Deliberately bare.

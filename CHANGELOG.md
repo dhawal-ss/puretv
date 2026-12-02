@@ -11,6 +11,51 @@ release notes automatically.
 
 ---
 
+## Android 1.5.1 - 2026-12-02
+
+You stay signed in again.
+
+### Fixed
+- **No more signing in several times a day.** 1.5.0 was built without a
+  password PureTV has to show Twitch when it renews your sign-in, so every few
+  hours Twitch refused to renew it and you were signed out. 1.5.1 has it back. If you were
+  signed out, sign in once more and it will stick. Thanks to pinwenduan for
+  reporting it ([#47](https://github.com/dhawal-ss/puretv/issues/47)), and sorry
+  about this one: it's the same mistake as #25 on Windows, and a release build now
+  refuses to package without that password, so it can't happen a third time.
+- **Plugging in a keyboard keeps your stream going.** Connecting or
+  disconnecting a physical keyboard used to close the stream and drop you back
+  on Home. Thanks to algernon-shrike for spotting it
+  ([#46](https://github.com/dhawal-ss/puretv/issues/46)).
+
+Updating from 1.5.0 works from the prompt in the app. If you're still on 1.4 or
+older, follow the 1.5.0 notes below: uninstall first, then install this one.
+
+## Android TV 1.5.1 - 2026-12-02
+
+You stay signed in again.
+
+### Fixed
+- **No more signing in several times a day.** 1.5.0 was built without a
+  password PureTV has to show Twitch when it renews your sign-in, so every few
+  hours Twitch refused to renew it and you were signed out. 1.5.1 has it back. If you were
+  signed out, sign in once more and it will stick. Thanks to pinwenduan for
+  reporting it on a Chromecast 4K
+  ([#47](https://github.com/dhawal-ss/puretv/issues/47)).
+
+Updating from 1.5.0 works from the prompt in the app. If you're still on 1.4 or
+older, follow the 1.5.0 notes below: uninstall first, then sideload this one.
+
+## 1.17.3 - 2026-12-02
+
+A small fix so you stay signed in.
+
+### Fixed
+- **You stay signed in.** The password PureTV shows Twitch when it renews your
+  sign-in was changed, and 1.17.2 still had the old one, so Twitch could refuse
+  to renew your sign-in and sign you out every few hours. 1.17.3 has the new one. If
+  you were signed out, sign in once more and it will stick.
+
 ## 1.17.2 - 2026-11-24
 
 A speed-up release: streams start sooner, PureTV opens faster, and chat stays smooth while you type in a busy channel.

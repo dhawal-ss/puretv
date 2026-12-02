@@ -1,6 +1,6 @@
 {
-  "versionCode": 12,
-  "versionName": "1.5.0",
+  "versionCode": 13,
+  "versionName": "1.5.1",
   "apkUrl": "https://github.com/dhawal-ss/puretv/releases/download/tv-latest/PureTV-FireTV-AndroidTV.apk",
-  "notes": "Install 1.5.0 from GitHub, not with this button: PureTV has a new signing certificate, so this update cannot install over the copy you have now. Before you uninstall, write down anything you have customised, such as a custom proxy URL or your notification channels, because uninstalling clears PureTV's settings and watch history and they cannot be restored. Then uninstall PureTV, sideload the new APK from the GitHub releases page, and sign in to Twitch again. Updates work normally again after that.\n\nNew in 1.5.0: pressing Home stops the stream instead of leaving it playing, channel up/down responds sooner, and Home and Following open faster."
+  "notes": "You stay signed in again. 1.5.0 signed you out of Twitch every few hours; 1.5.1 fixes that. If you were signed out, sign in once more and it will stick.\n\nStill on 1.4 or older? This button can't update you. Uninstall PureTV and sideload 1.5.1 from the GitHub releases page instead (see the 1.5.0 notes there)."
 }

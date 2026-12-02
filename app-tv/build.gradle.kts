@@ -41,8 +41,8 @@ android {
         // versionCode is the monotonic value the in-app updater compares against
         // the published tv-version.json (see docs/tv-version.json). Bump it on
         // every TV release so the updater offers the new APK.
-        versionCode = 12
-        versionName = "1.5.0"
+        versionCode = 13
+        versionName = "1.5.1"
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
 
@@ -229,4 +229,7 @@ val verifyTvReleaseSigningKey by tasks.registering {
         }
     }
 }
-tasks.matching { it.name == "packageRelease" }.configureEach { dependsOn(verifyTvReleaseSigningKey) }
+tasks.matching { it.name == "packageRelease" }.configureEach {
+    dependsOn(verifyTvReleaseSigningKey)
+    dependsOn(":core:verifyReleaseClientSecret")
+}

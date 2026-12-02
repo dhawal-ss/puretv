@@ -30,7 +30,10 @@ import com.puretv.twitch.core.api.TwitchConfig
 import com.puretv.twitch.core.chat.BadgeIndex
 import com.puretv.twitch.core.chat.BadgeRepository
 import com.puretv.twitch.core.chat.ChatChange
+import com.puretv.twitch.core.chat.ChatCommandHandler
+import com.puretv.twitch.core.chat.ChatCommandRoom
 import com.puretv.twitch.core.chat.ChatRoomModes
+import com.puretv.twitch.core.chat.ChatSendOutcome
 import com.puretv.twitch.core.chat.ChatTimeline
 import com.puretv.twitch.core.chat.ChatTimelineState
 import com.puretv.twitch.core.chat.TwitchChatClient
@@ -40,8 +43,11 @@ import com.puretv.twitch.core.chat.buildSelfEcho
 import com.puretv.twitch.core.chat.canReplyTo
 import com.puretv.twitch.core.chat.FollowAgeClient
 import com.puretv.twitch.android.ui.components.ChatUserCard
+import com.puretv.twitch.core.chat.localNoticeRow
 import com.puretv.twitch.core.chat.outgoingChatBody
 import com.puretv.twitch.core.emotes.EmoteRepository
+import com.puretv.twitch.core.emotes.UserEmoteRepository
+import com.puretv.twitch.core.emotes.ownTwitchEmotes
 import com.puretv.twitch.core.emotes.PickableEmote
 import com.puretv.twitch.core.emotes.ResolvedEmote
 import com.puretv.twitch.core.emotes.SevenTvEmoteDelta
@@ -53,6 +59,7 @@ import com.puretv.twitch.core.emotes.buildPickableEmotes
 import com.puretv.twitch.core.emotes.prioritizeThirdParty
 import com.puretv.twitch.core.follows.FollowRow
 import com.puretv.twitch.core.follows.FollowedChannelsSource
+import com.puretv.twitch.core.follows.FollowStatus
 import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.core.model.Badge
 import com.puretv.twitch.core.model.CategorySort
@@ -94,6 +101,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -126,6 +134,7 @@ class HomeViewModel(
     private val cachedStreamDao: CachedStreamDao,
     private val vodProgressDao: VodProgressDao,
     private val liveFollows: LiveFollowsMonitor,
+    private val followStatus: FollowStatus,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
@@ -193,6 +202,11 @@ class HomeViewModel(
                     }
                 }
             }
+        }
+        // A follow or unfollow made on twitch.tv: the shared feed was dropped, so
+        // this asks Twitch again and "Live now" gains or loses the channel.
+        viewModelScope.launch {
+            followStatus.changes.drop(1).collect { refreshFollowedLive() }
         }
     }
 
@@ -611,6 +625,8 @@ class StreamViewModel(
     private val sevenTvEventClient: SevenTvEventClient,
     private val followAgeClient: FollowAgeClient,
     private val imageUploader: ImageUploader,
+    private val chatCommands: ChatCommandHandler,
+    private val userEmoteRepository: UserEmoteRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(StreamUiState())
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
@@ -649,6 +665,13 @@ class StreamViewModel(
     private var tpGlobalEmotes: List<ChannelEmote> = emptyList()
     private var twitchChannelEmotes: List<ChannelEmote> = emptyList()
     private var twitchGlobalEmotes: List<ChannelEmote> = emptyList()
+    /** The viewer's own Twitch emotes from any channel (subs, bits, this channel's follower ones). */
+    private var userTwitchEmotes: List<ChannelEmote> = emptyList()
+    /** Chat's `emote-sets` for the viewer: the fallback source for [userTwitchEmotes]. */
+    private var selfEmoteSets: List<String> = emptyList()
+    /** Set once the channel is known, so a load started by chat's emote sets includes its follower emotes. */
+    private var userEmotesRequested = false
+    private var noticeCounter = 0
 
     private val openTiming = StreamOpenTiming(channelLogin)
 
@@ -732,6 +755,8 @@ class StreamViewModel(
             twitchGlobalEmotes = twitchGlobalLookup.await()
             twitchChannelEmotes = twitchChannelLookup.await()
             rebuildEmotes()
+            userEmotesRequested = true
+            loadUserEmotes()
         }
         viewModelScope.launch {
             sevenTvEventClient.updates.collect { delta ->
@@ -791,6 +816,12 @@ class StreamViewModel(
                         self.displayName.ifBlank { null }?.let { selfDisplayName = it }
                         selfColor = self.color
                         selfBadges = self.badges
+                        // Older sign-ins cannot list their emotes; chat's emote sets can.
+                        if (self.emoteSets.isNotEmpty() && self.emoteSets != selfEmoteSets) {
+                            selfEmoteSets = self.emoteSets
+                            // Before the channel's emotes are in, that load picks the sets up.
+                            if (userEmotesRequested) viewModelScope.launch { loadUserEmotes() }
+                        }
                     },
                 )
                 if (changes.isNotEmpty()) _state.update { it.withChat(changes) }
@@ -854,10 +885,13 @@ class StreamViewModel(
      */
     fun openUserCard(message: ChatMessage) {
         if (message.isSystem || message.username.isBlank()) return
-        val login = message.username.lowercase()
+        openUserCard(message.username.lowercase(), message.displayName, message.color, origin = message)
+    }
+
+    private fun openUserCard(login: String, displayName: String, color: String, origin: ChatMessage?) {
         userCardJob?.cancel()
         _state.update {
-            it.copy(userCard = ChatUserCard(login = login, displayName = message.displayName, color = message.color, origin = message))
+            it.copy(userCard = ChatUserCard(login = login, displayName = displayName, color = color, origin = origin))
         }
         // Only this card: a lookup finishing after another name was tapped is dropped.
         fun updateCard(change: (ChatUserCard) -> ChatUserCard) = _state.update { s ->
@@ -910,10 +944,54 @@ class StreamViewModel(
         }
     }
 
+    /**
+     * What the composer sends. Slash commands (`/block`, `/ban`, `/w`, ...) are Helix
+     * calls since Twitch retired IRC commands; core runs them and the result shows as
+     * a line only the viewer sees. Anything else is chat, sent and echoed below.
+     */
     fun sendChatMessage(text: String) = viewModelScope.launch {
+        val room = ChatCommandRoom(
+            channelLogin = channelLogin,
+            broadcasterId = _state.value.channel?.id,
+            selfUserId = settingsStore.flow.first().userId.ifBlank { null },
+        )
+        when (val outcome = chatCommands.handle(text, room)) {
+            is ChatSendOutcome.SendMessage -> sendAndEcho(outcome.wireText, outcome.echoText)
+            is ChatSendOutcome.Notice -> showNotice(outcome.text)
+            is ChatSendOutcome.ShowUser -> {
+                // `/user name`: their card, dressed from their latest line here if they have one.
+                val login = outcome.login.lowercase()
+                val last = _state.value.chatMessages.lastOrNull { !it.isSystem && it.username.equals(login, ignoreCase = true) }
+                openUserCard(login, last?.displayName ?: outcome.login, last?.color.orEmpty(), origin = null)
+            }
+            ChatSendOutcome.Done -> {}
+        }
+    }
+
+    private fun showNotice(text: String) {
+        val row = localNoticeRow("cmd-" + (noticeCounter++).toString(), channelLogin, text, System.currentTimeMillis())
+        _state.update { it.withChat(listOf(ChatChange.Add(row))) }
+    }
+
+    /**
+     * The viewer's own Twitch emotes, for the picker, autocomplete and their own
+     * echoed lines. Best-effort and cached in core per channel; reruns when chat
+     * sends the emote sets (the fallback for sign-ins without `user:read:emotes`).
+     */
+    private suspend fun loadUserEmotes() {
+        val userId = settingsStore.flow.first().userId.ifBlank { null } ?: return
+        val emotes = userEmoteRepository.load(userId, _state.value.channel?.id, selfEmoteSets)
+        if (emotes == userTwitchEmotes) return
+        userTwitchEmotes = emotes
+        rebuildEmotes()
+    }
+
+    /** Sends [wireText] and echoes [echoText] (the same, except for `/me`, which echoes just its words). */
+    private suspend fun sendAndEcho(wireText: String, echoText: String) {
         // Twitch threads it under the parent from the tag; our echo shows the same line above it.
+        // Commands never get here, so a reply only ever goes with a chat line.
         val replyParent = _state.value.replyingTo
-        chatClient.sendMessage(channelLogin, text, replyParent?.id)
+        chatClient.sendMessage(channelLogin, wireText, replyParent?.id)
         // Optimistic local echo: Twitch never sends our own message back, so render
         // it ourselves or the sender never sees what they typed. outgoingChatBody
         // mirrors the wire clamp, so the echo never shows more than was sent. The
@@ -925,7 +1003,7 @@ class StreamViewModel(
             color = selfColor,
             badges = selfBadges,
             channel = channelLogin,
-            text = outgoingChatBody(text),
+            text = outgoingChatBody(echoText),
             timestamp = System.currentTimeMillis(),
             replyParent = replyParent,
             emoteIndex = selfEchoIndex,
@@ -944,9 +1022,9 @@ class StreamViewModel(
     private fun rebuildEmotes() {
         val tpChannel = prioritizeThirdParty(tpChannelEmotes, ALL_THIRD_PARTY)
         val tpGlobal = prioritizeThirdParty(tpGlobalEmotes, ALL_THIRD_PARTY)
-        selfEchoIndex = buildEmoteIndex(tpChannel, tpGlobal, twitchChannelEmotes, twitchGlobalEmotes)
+        selfEchoIndex = buildEmoteIndex(tpChannel, tpGlobal, ownTwitchEmotes(twitchChannelEmotes, userTwitchEmotes), twitchGlobalEmotes)
         val rowEmotes = buildEmoteIndex(tpChannel, tpGlobal).mapValues { it.value.url }
-        val picks = buildPickableEmotes(twitchChannelEmotes, tpChannel, twitchGlobalEmotes, tpGlobal)
+        val picks = buildPickableEmotes(twitchChannelEmotes, tpChannel, twitchGlobalEmotes, tpGlobal, twitchUser = userTwitchEmotes)
         _state.update { it.copy(emotes = rowEmotes, pickableEmotes = picks) }
     }
 
@@ -1322,6 +1400,7 @@ class FollowingViewModel(
     private val source: FollowedChannelsSource,
     private val sessionManager: SessionManager,
     private val settingsStore: AppSettingsStore,
+    private val followStatus: FollowStatus,
 ) : ViewModel() {
     private val _state = MutableStateFlow(FollowingUiState(isLoggedIn = sessionManager.state.value is SessionState.LoggedIn))
     val state: StateFlow<FollowingUiState> = _state.asStateFlow()
@@ -1358,6 +1437,11 @@ class FollowingViewModel(
                     }
                 }
             }
+        }
+        // A follow or unfollow made on twitch.tv (noticed by a follow button on
+        // return): the cached list was dropped, so reload it.
+        viewModelScope.launch {
+            followStatus.changes.drop(1).collect { refresh() }
         }
     }
 

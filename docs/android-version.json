@@ -1,6 +1,6 @@
 {
-  "versionCode": 13,
-  "versionName": "1.5.0",
+  "versionCode": 14,
+  "versionName": "1.5.1",
   "apkUrl": "https://github.com/dhawal-ss/puretv/releases/download/android-latest/PureTV-for-Twitch-Android.apk",
-  "notes": "Install 1.5.0 from GitHub, not with this button: PureTV has a new signing certificate, so this update cannot install over the copy you have now. Before you uninstall, write down anything you have customised, such as a custom proxy URL or your notification channels, because uninstalling clears PureTV's settings and watch history and they cannot be restored. Then uninstall PureTV, install the new APK from the GitHub releases page, and sign in to Twitch again. Updates work normally again after that.\n\nNew in 1.5.0: the screen stays on while you watch, chat no longer pulls you back down while you scroll up to read, Home loads faster, and big channels open without a stutter."
+  "notes": "You stay signed in again. 1.5.0 signed you out of Twitch every few hours; 1.5.1 fixes that. If you were signed out, sign in once more and it will stick. Plugging in or unplugging a keyboard also no longer closes the stream.\n\nStill on 1.4 or older? This button can't update you. Uninstall PureTV and install 1.5.1 from the GitHub releases page instead (see the 1.5.0 notes there)."
 }

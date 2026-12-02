@@ -15,6 +15,8 @@ import com.puretv.twitch.core.stream.TwitchGqlClient
 import com.puretv.twitch.core.stream.TwitchGqlDirectoryClient
 import com.puretv.twitch.core.api.RateLimitedException
 import com.puretv.twitch.core.api.HelixApiException
+import com.puretv.twitch.core.api.helixErrorMessage
+import io.ktor.client.statement.bodyAsText
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.HttpTimeout
@@ -65,12 +67,16 @@ val coreModule = module {
     single { com.puretv.twitch.core.chat.BadgeRepository(get()) }
     // Follow dates for the chat user card (public api.ivr.fi; Helix needs moderator scopes).
     single { com.puretv.twitch.core.chat.FollowAgeClient(get()) }
+    // Slash commands typed in the composer (Helix calls since Twitch retired IRC commands).
+    single { com.puretv.twitch.core.chat.ChatCommandHandler(get()) }
 
     // Emotes
     // Each app binds a PersistentEmoteCache over its own cache folder; this
     // in-memory default only keeps the graph resolvable (and serves tests).
     single<com.puretv.twitch.core.emotes.EmoteCache> { InMemoryEmoteCache() }
     single { EmoteRepository(get(), get()) }
+    // The signed-in viewer's own Twitch emotes (subs and bits from any channel).
+    single { com.puretv.twitch.core.emotes.UserEmoteRepository(get()) }
     // 7TV live emote updates (EventAPI websocket) — one per stream session, like the chat client.
     factory { com.puretv.twitch.core.emotes.SevenTvEventClient(get()) }
 
@@ -147,7 +153,11 @@ fun buildKtorClient(engine: io.ktor.client.engine.HttpClientEngine): HttpClient 
             val url = response.call.request.url
             val isHelix = url.host == "api.twitch.tv" && url.encodedPath.startsWith("/helix")
             if (isHelix && !response.status.isSuccess()) {
-                throw HelixApiException(response.status.value, response.status.description)
+                // Helix's own words ("Missing scope: ...", "already banned") so a chat
+                // command can tell the viewer why it failed. Ktor 3 keeps the body in
+                // memory, so reading it here takes nothing from anyone else.
+                val message = runCatching { helixErrorMessage(response.bodyAsText()) }.getOrNull()
+                throw HelixApiException(response.status.value, response.status.description, message)
             }
         }
     }
