@@ -57,6 +57,8 @@ import com.puretv.twitch.tv.ui.components.ExpressiveIcons
 import com.puretv.twitch.tv.ui.components.TvButtonSize
 import com.puretv.twitch.tv.ui.components.TvButtonStyle
 import com.puretv.twitch.tv.ui.components.TvExpressiveButton
+import com.puretv.twitch.tv.ui.components.TvFollowButton
+import com.puretv.twitch.tv.ui.components.rememberTvFollow
 import com.puretv.twitch.tv.ui.components.rememberTvAlertBell
 import com.puretv.twitch.tv.ui.components.TvExpressiveIconButton
 import com.puretv.twitch.tv.ui.components.TvLivePill
@@ -74,10 +76,9 @@ import org.koin.core.parameter.parametersOf
  * the D-pad confirm key immediately starts playback (Section 7.3's "primary
  * action gets initial focus" convention for detail screens).
  *
- * [ChannelViewModel] exposes no follow state on TV, unlike its desktop
- * counterpart, so no follow control is wired here: adding one would mean a
- * control with nothing behind it, which the shared brief rules out. See the
- * redesign report for that gap.
+ * Below it, side by side: the follow button (see [rememberTvFollow]; a PureTV
+ * follow is saved on this TV, a Twitch follow is only shown, and there is no
+ * button signed out or on the viewer's own channel) and the go-live bell.
  */
 @Composable
 fun TvChannelScreen(
@@ -98,6 +99,12 @@ fun TvChannelScreen(
     val channel = state.channel
     val displayName = channel?.displayName ?: channelLogin
     val bell = rememberTvAlertBell(channelLogin, displayName)
+    val follow = rememberTvFollow(
+        broadcasterId = channel?.id.orEmpty(),
+        login = channel?.login ?: channelLogin,
+        displayName = displayName,
+        avatarUrl = channel?.profileImageUrl.orEmpty(),
+    )
     val bannerUrl = channel?.offlineImageUrl?.takeIf { it.isNotBlank() }
         ?: channel?.profileImageUrl?.takeIf { it.isNotBlank() }
 
@@ -145,14 +152,20 @@ fun TvChannelScreen(
                 modifier = Modifier.focusRequester(watchFocusRequester),
             )
 
-            TvExpressiveButton(
-                text = if (bell.on) "Alerts on" else "Notify me when live",
-                onClick = bell.toggle,
-                style = if (bell.on) TvButtonStyle.Tonal else TvButtonStyle.Outlined,
-                size = TvButtonSize.Large,
-                icon = if (bell.on) ExpressiveIcons.NotifyOn else ExpressiveIcons.Notify,
-            )
-            bell.message?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = c.primary) }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    follow?.let { TvFollowButton(it) }
+                    TvExpressiveButton(
+                        text = if (bell.on) "Alerts on" else "Notify me when live",
+                        onClick = bell.toggle,
+                        style = if (bell.on) TvButtonStyle.Tonal else TvButtonStyle.Outlined,
+                        size = TvButtonSize.Large,
+                        icon = if (bell.on) ExpressiveIcons.NotifyOn else ExpressiveIcons.Notify,
+                    )
+                }
+                follow?.message?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = c.primary) }
+                bell.message?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = c.primary) }
+            }
 
             if (state.videos.isNotEmpty()) {
                 PastBroadcastsRow(
