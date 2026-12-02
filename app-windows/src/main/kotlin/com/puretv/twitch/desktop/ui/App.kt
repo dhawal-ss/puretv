@@ -64,6 +64,7 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
+import com.puretv.twitch.core.follows.FollowStatus
 import com.puretv.twitch.core.stream.PlayableStreamCache
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.data.WatchProgressStore
@@ -932,6 +933,11 @@ private fun NavigationRail(
         koin.get<DesktopSettingsStore>().loggedInState.drop(1).collect {
             railVm.refresh()
         }
+    }
+    // A follow or unfollow (in PureTV, or noticed on return from twitch.tv) reloads
+    // the rail at once instead of at the next poll.
+    LaunchedEffect(Unit) {
+        koin.get<FollowStatus>().changes.drop(1).collect { railVm.refresh() }
     }
 
     Column(

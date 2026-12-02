@@ -64,6 +64,7 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveDivider
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.ExpressivePanel
 import com.puretv.twitch.desktop.ui.components.ExpressiveSwitch
+import com.puretv.twitch.desktop.ui.components.FollowsBackupPanel
 import com.puretv.twitch.desktop.ui.components.PageTitle
 import com.puretv.twitch.desktop.ui.components.SegmentedToggle
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
@@ -178,6 +179,9 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
         Spacer(Modifier.height(16.dp))
 
         AdBlockPanel()
+        Spacer(Modifier.height(16.dp))
+
+        FollowsBackupPanel(koin)
         Spacer(Modifier.height(16.dp))
 
         AccountPanel(

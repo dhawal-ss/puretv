@@ -1,5 +1,7 @@
 package com.puretv.twitch.desktop.data
 
+import com.puretv.twitch.core.follows.LocalFollow
+import com.puretv.twitch.core.follows.LocalFollowStore
 import com.puretv.twitch.desktop.platform.AppDirs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +17,10 @@ import java.io.File
  * already on screen) so an *offline* channel can still be rendered — name +
  * avatar — without an extra API round-trip. Twitch's `getStreams` only returns
  * channels that are currently live.
+ *
+ * The on-disk shape is the same bare array older versions wrote. [followedAt] was
+ * added later with a default, so their files load unchanged (0 = not recorded), and
+ * an older build reading a newer file skips the unknown key.
  */
 @Serializable
 data class FollowedChannel(
@@ -22,7 +28,12 @@ data class FollowedChannel(
     val login: String,
     val displayName: String,
     val profileImageUrl: String = "",
+    val followedAt: Long = 0,
 )
+
+private fun FollowedChannel.toLocal() = LocalFollow(id, login, displayName, profileImageUrl, followedAt)
+
+private fun LocalFollow.toChannel() = FollowedChannel(id, login, displayName, avatarUrl, followedAt)
 
 /**
  * SECTION 08.5 — local "Following" list (the in-app library).
@@ -32,12 +43,17 @@ data class FollowedChannel(
  * on this device, independent of their real Twitch follow graph. Persisted as
  * plaintext JSON next to [DesktopSettingsStore]'s files (nothing sensitive).
  *
+ * These are desktop's PureTV follows: as [LocalFollowStore] the same list is merged
+ * with the viewer's Twitch follows in the rail, Home and the follow buttons. The file
+ * was kept in place, so channels saved by earlier versions carry straight over.
+ *
  * The data directory is injectable so tests can point at a temp dir; production
  * uses `%APPDATA%/PureTwitch/following.json`.
  */
 class FollowStore(
     appDataDir: File = defaultDir(),
-) {
+    private val clock: () -> Long = System::currentTimeMillis,
+) : LocalFollowStore {
     private val file = File(appDataDir, "following.json")
     // Compact JSON: these files are machine-only, and prettyPrint roughly doubles
     // bytes + serialize CPU on every write (loaders are whitespace-insensitive).
@@ -52,6 +68,9 @@ class FollowStore(
     private val _followed = MutableStateFlow(loadFromDisk())
     val followed: StateFlow<List<FollowedChannel>> = _followed.asStateFlow()
 
+    private val _follows = MutableStateFlow(_followed.value.map { it.toLocal() })
+    override val follows: StateFlow<List<LocalFollow>> = _follows.asStateFlow()
+
     init {
         runCatching { file.parentFile?.mkdirs() }
     }
@@ -61,7 +80,7 @@ class FollowStore(
 
     fun follow(channel: FollowedChannel) = synchronized(lock) {
         if (_followed.value.any { it.login.equals(channel.login, ignoreCase = true) }) return
-        persistLocked(_followed.value + channel)
+        persistLocked(_followed.value + channel.stamped())
     }
 
     fun unfollow(login: String) = synchronized(lock) {
@@ -72,14 +91,41 @@ class FollowStore(
         if (_followed.value.any { it.login.equals(channel.login, ignoreCase = true) }) {
             persistLocked(_followed.value.filterNot { it.login.equals(channel.login, ignoreCase = true) })
         } else {
-            persistLocked(_followed.value + channel)
+            persistLocked(_followed.value + channel.stamped())
         }
     }
+
+    override suspend fun all(): List<LocalFollow> = _follows.value
+
+    override suspend fun add(follow: LocalFollow) {
+        addAll(listOf(follow))
+    }
+
+    override suspend fun remove(broadcasterId: String, login: String) = synchronized(lock) {
+        val kept = _followed.value.filterNot { it.toLocal().matches(broadcasterId, login) }
+        if (kept.size != _followed.value.size) persistLocked(kept)
+    }
+
+    override suspend fun addAll(follows: List<LocalFollow>): Int = synchronized(lock) {
+        var list = _followed.value
+        var added = 0
+        for (f in follows) {
+            if (f.login.isBlank()) continue
+            if (list.any { it.toLocal().matches(f.id, f.login) || it.login.equals(f.login, ignoreCase = true) }) continue
+            list = list + f.toChannel().stamped()
+            added++
+        }
+        if (added > 0) persistLocked(list)
+        added
+    }
+
+    private fun FollowedChannel.stamped() = if (followedAt > 0) this else copy(followedAt = clock())
 
     private fun persistLocked(list: List<FollowedChannel>) {
         // Update the in-memory list synchronously (cheap, UI-thread safe); serialize +
         // fsync happen off-thread so a follow/unfollow click never blocks the EDT.
         _followed.value = list
+        _follows.value = list.map { it.toLocal() }
         writer.enqueue { json.encodeToString(list) }
     }
 
