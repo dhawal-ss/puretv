@@ -51,6 +51,12 @@ import org.koin.android.ext.android.inject
 internal val LocalIsInPip = staticCompositionLocalOf { false }
 
 /**
+ * Call just before opening a system screen for the viewer (the photo picker), so
+ * leaving for it doesn't float the stream into PiP and close the chat behind it.
+ */
+internal val LocalSkipPipForNextLeave = staticCompositionLocalOf<() -> Unit> { {} }
+
+/**
  * SECTION 06.1 / 06.5 [CRITICAL]: single-Activity host for the Navigation
  * Compose graph. Its one responsibility beyond hosting Compose is to trigger
  * Picture-in-Picture from [onUserLeaveHint] whenever the user backgrounds the
@@ -69,6 +75,9 @@ class MainActivity : ComponentActivity() {
     private var openStreamLogin: String? = null
     private var isStarted = false
     private val isInPipState = mutableStateOf(false)
+
+    /** Set by [LocalSkipPipForNextLeave]; Android reports our own startActivity as the user leaving. */
+    private var openingOwnScreen = false
 
     /** Drives the theme. Read in composition; only ever written from IO. */
     private val themeVariant = mutableStateOf(ThemeVariant.VIOLET_DUSK)
@@ -159,6 +168,7 @@ class MainActivity : ComponentActivity() {
 
             CompositionLocalProvider(
                 LocalIsInPip provides isInPipState.value,
+                LocalSkipPipForNextLeave provides { openingOwnScreen = true },
                 LocalAnimateEmotes provides animateEmotes.value,
             ) {
                 PureTvTheme(
@@ -259,6 +269,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onResume() {
         super.onResume()
+        openingOwnScreen = false
         runCatching { getKoin().get<AndroidUpdateManager>().refreshInstallConsent() }
             .onFailure { Log.w(TAG, "Could not re-check install consent", it) }
         // Coming back after hours away: renew the sign-in now if it is about to
@@ -276,6 +287,11 @@ class MainActivity : ComponentActivity() {
      */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        // The app opened a picker of its own: the viewer is still here, just choosing a photo.
+        if (openingOwnScreen) {
+            openingOwnScreen = false
+            return
+        }
         // Only float a PiP window when a stream is actually playing. Entering PiP
         // from a spinner or an error overlay just pops a black, chrome-less window
         // the user cannot retry from.

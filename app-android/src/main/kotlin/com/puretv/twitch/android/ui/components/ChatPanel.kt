@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import coil3.compose.AsyncImage
+import com.puretv.twitch.android.LocalSkipPipForNextLeave
 import com.puretv.twitch.android.data.ImageUploader
 import com.puretv.twitch.android.ui.ImageUploadResult
 import com.puretv.twitch.android.ui.theme.PureTvMotion
@@ -348,7 +349,11 @@ fun ChatPanel(
         if (uri != null) latestOnUploadImage?.invoke(uri)
     }
     var uploadNoticeOpen by remember { mutableStateOf(false) }
-    fun pickImage() = photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    val skipPipForNextLeave = LocalSkipPipForNextLeave.current
+    fun pickImage() {
+        skipPipForNextLeave()
+        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
     LaunchedEffect(imageUploads) {
         imageUploads.collect { result ->
             when (result) {
