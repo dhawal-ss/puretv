@@ -168,4 +168,10 @@ The ad-block engine is a Kotlin port of [pixeltris/TwitchAdSolutions](https://gi
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Issues and pull requests are very welcome.
+PureTV is free software under the **GNU General Public License v3.0**, see [LICENSE](LICENSE).
+
+You can use, study, share and change it. If you share a changed version, it has to stay open under the same license, with its source available. Versions up to Android 1.5.1, Android TV 1.5.1 and desktop 1.17.3 were released under MIT, and those copies stay MIT.
+
+The desktop player's optional upscaling shaders in `app-windows/shaders/` come from Anime4K (MIT and Unlicense) and AMD FidelityFX CAS (MIT), and keep their own license headers.
+
+Copyright (C) 2026 dhawal-ss. Issues and pull requests are very welcome.
