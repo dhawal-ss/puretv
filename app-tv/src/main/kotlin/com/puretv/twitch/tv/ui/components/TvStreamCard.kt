@@ -32,8 +32,9 @@ private fun templated(url: String, width: Int, height: Int): String =
 
 /**
  * SECTION 7.3 [CRITICAL] — canonical TV card pattern: 16:9 art over a
- * [PureTvTvTheme.colors.cardScrim], a [TvLivePill] top-left, the viewer count
- * (mono, via [formatTvViewerCount]) bottom-right, then the channel name and
+ * [PureTvTvTheme.colors.cardScrim], a [TvLivePill] top-left, the uptime
+ * ([TvLiveUptimeText]) bottom-left, the viewer count (mono, via
+ * [formatTvViewerCount]) bottom-right, then the channel name and
  * category below. The whole card is one [Modifier.tvFocusClickable] target,
  * so focus is the one thing that morphs, grows and rings it, there is no
  * hand-rolled border or scale here anymore.
@@ -85,6 +86,7 @@ fun TvStreamCard(stream: StreamInfo, onClick: () -> Unit, modifier: Modifier = M
             }
             Box(Modifier.fillMaxSize().background(c.cardScrim))
             TvLivePill(modifier = Modifier.align(Alignment.TopStart).padding(10.dp), height = 28.dp, pulse = false)
+            TvLiveUptimeText(startedAt = stream.startedAt, modifier = Modifier.align(Alignment.BottomStart).padding(10.dp))
             Text(
                 text = formatTvViewerCount(stream.viewerCount.toLong()),
                 style = PureTvTvType.dataSmall,

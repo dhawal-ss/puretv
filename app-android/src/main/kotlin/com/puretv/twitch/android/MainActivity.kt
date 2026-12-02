@@ -25,6 +25,7 @@ import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.update.AndroidUpdateManager
 import com.puretv.twitch.android.ui.RootScreen
 import com.puretv.twitch.android.ui.Routes
+import com.puretv.twitch.android.ui.components.ProvideMinuteClock
 import com.puretv.twitch.android.data.AppSettingsStore
 import com.puretv.twitch.android.data.TokenRefresher
 import com.puretv.twitch.android.ui.theme.ShapeIntensity
@@ -159,7 +160,10 @@ class MainActivity : ComponentActivity() {
                     variant = themeVariant.value,
                     shapeIntensity = shapeIntensity.value,
                 ) {
-                    RootScreen(navController = navController, pendingOpen = pendingOpen)
+                    // One minute tick shared by every live card's uptime badge.
+                    ProvideMinuteClock {
+                        RootScreen(navController = navController, pendingOpen = pendingOpen)
+                    }
                 }
             }
         }

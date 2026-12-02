@@ -51,6 +51,8 @@ import com.puretv.twitch.android.ui.components.ExpressiveCard
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
 import com.puretv.twitch.android.ui.components.ExpressivePanel
 import com.puretv.twitch.android.ui.components.LivePill
+import com.puretv.twitch.android.ui.components.LiveUptimeText
+import com.puretv.twitch.android.ui.components.rememberLiveUptime
 import com.puretv.twitch.android.ui.components.PageTitle
 import com.puretv.twitch.android.ui.components.SegmentedToggle
 import com.puretv.twitch.android.ui.components.StreamCardSkeleton
@@ -324,6 +326,7 @@ private fun LiveFollowCard(
                 )
                 Box(Modifier.fillMaxSize().background(c.cardScrim))
                 LivePill(modifier = Modifier.align(Alignment.TopStart).padding(8.dp), height = 20.dp, pulse = false)
+                LiveUptimeText(startedAt = row.startedAt, modifier = Modifier.align(Alignment.BottomStart).padding(8.dp))
                 Text(
                     formatViewerCount(row.viewerCount.toLong()),
                     style = PureTvType.dataSmall,
@@ -380,7 +383,15 @@ private fun LiveListRow(row: FollowRow, onClick: () -> Unit, alerts: Boolean, on
             if (row.gameName.isNotBlank()) {
                 Text(row.gameName, style = MaterialTheme.typography.bodySmall, color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text("${formatViewerCount(row.viewerCount.toLong())} watching", style = PureTvType.dataSmall, color = c.onSurfaceVariant)
+            // The 104dp thumbnail has no room for a second corner badge, so the
+            // uptime rides on the watching line instead.
+            val uptime = rememberLiveUptime(row.startedAt)
+            Text(
+                listOfNotNull("${formatViewerCount(row.viewerCount.toLong())} watching", uptime?.let { "live $it" }).joinToString(" · "),
+                style = PureTvType.dataSmall,
+                color = c.onSurfaceVariant,
+                maxLines = 1,
+            )
             if (alerts) AlertsLabel()
             AlertsMenu(open = menuOpen, alerts = alerts, onDismiss = { menuOpen = false }, onToggle = onToggleAlerts)
         }

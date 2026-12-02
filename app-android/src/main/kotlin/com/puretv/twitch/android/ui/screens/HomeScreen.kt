@@ -58,6 +58,7 @@ import com.puretv.twitch.android.ui.components.SectionHeading
 import com.puretv.twitch.android.ui.components.StreamCard
 import com.puretv.twitch.android.ui.components.StreamCardSkeleton
 import com.puretv.twitch.android.ui.components.formatViewerCount
+import com.puretv.twitch.android.ui.components.rememberLiveUptime
 import com.puretv.twitch.android.ui.components.streamThumbUrl
 import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
@@ -260,6 +261,7 @@ private data class Featured(
     val gameName: String,
     val viewerCount: Int,
     val imageUrl: String,
+    val startedAt: String,
 )
 
 /**
@@ -276,6 +278,7 @@ private fun featuredStream(followedLive: List<StreamInfo>, topStreams: List<Stre
         gameName = s.gameName,
         viewerCount = s.viewerCount,
         imageUrl = streamThumbUrl(s.thumbnailUrl, 1280, 720),
+        startedAt = s.startedAt,
     )
 }
 
@@ -324,7 +327,7 @@ private fun HomeHero(hero: Featured, onWatch: () -> Unit, modifier: Modifier = M
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                heroMetaLine(hero),
+                heroMetaLine(hero, rememberLiveUptime(hero.startedAt)),
                 style = PureTvType.data,
                 color = c.onSurface.copy(alpha = 0.82f),
                 maxLines = 1,
@@ -343,11 +346,12 @@ private fun HomeHero(hero: Featured, onWatch: () -> Unit, modifier: Modifier = M
     }
 }
 
-private fun heroMetaLine(hero: Featured): String =
+private fun heroMetaLine(hero: Featured, uptime: String?): String =
     listOfNotNull(
         hero.userName,
         hero.gameName.takeIf { it.isNotBlank() },
         "${formatViewerCount(hero.viewerCount.toLong())} watching",
+        uptime?.let { "live $it" },
     ).joinToString(" · ")
 
 @Composable
