@@ -27,6 +27,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -85,11 +86,13 @@ fun Modifier.contextMenu(
 ): Modifier = composed {
     val host = LocalContextMenuHost.current
     val density = LocalDensity.current
-    var origin by remember { mutableStateOf(Offset.Zero) }
+    // Where this sits, read only on a right-click. Not state: rows in a scrolling list
+    // (chat) are re-placed every frame, and nothing needs to recompose when they move.
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val latestActions by rememberUpdatedState(actions)
     val latestMiddle by rememberUpdatedState(onMiddleClick)
     this
-        .onGloballyPositioned { origin = it.positionInWindow() }
+        .onGloballyPositioned { placed[0] = it }
         .pointerInput(host) {
             awaitPointerEventScope {
                 while (true) {
@@ -100,6 +103,7 @@ fun Modifier.contextMenu(
                         event.buttons.isSecondaryPressed && host != null -> {
                             val shown = latestActions()
                             if (shown.isNotEmpty()) {
+                                val origin = placed[0]?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
                                 host.show(
                                     MenuRequest(origin + change.position, shown, keepLeftOf?.let { with(density) { it.dp.toPx() } }),
                                 )

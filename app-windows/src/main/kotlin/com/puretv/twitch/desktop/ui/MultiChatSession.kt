@@ -9,12 +9,16 @@ import com.puretv.twitch.core.chat.ChatRoomModes
 import com.puretv.twitch.core.chat.ChatSendOutcome
 import com.puretv.twitch.core.chat.ChatTimeline
 import com.puretv.twitch.core.chat.ChatTimelineState
+import com.puretv.twitch.core.chat.ChatUserCard
+import com.puretv.twitch.core.chat.ChatUserCardLoader
 import com.puretv.twitch.core.chat.TwitchChatClient
 import com.puretv.twitch.core.chat.applying
 import com.puretv.twitch.core.chat.batchedEvery
 import com.puretv.twitch.core.chat.buildSelfEcho
+import com.puretv.twitch.core.chat.canReplyTo
 import com.puretv.twitch.core.chat.localNoticeRow
 import com.puretv.twitch.core.chat.outgoingChatBody
+import com.puretv.twitch.core.chat.updatedFor
 import com.puretv.twitch.core.emotes.EmoteRepository
 import com.puretv.twitch.core.emotes.UserEmoteRepository
 import com.puretv.twitch.core.emotes.ownTwitchEmotes
@@ -51,6 +55,8 @@ data class MultiChatState(
     val canChat: Boolean = false,
     val selfLogin: String? = null,
     val replyingTo: ChatMessage? = null,
+    /** The open chat user card (a click on a name, or `/user name`), if any. */
+    val userCard: ChatUserCard? = null,
 )
 
 /**
@@ -73,6 +79,8 @@ class MultiChatSession(
     private val scope: CoroutineScope,
     private val userEmotes: UserEmoteRepository = UserEmoteRepository(apiClient),
     private val chatCommands: ChatCommandHandler = ChatCommandHandler(apiClient),
+    // Fills in the user card (profile, follow date); null leaves it at what chat knows.
+    private val userCardLoader: ChatUserCardLoader? = null,
 ) {
     private val _state = MutableStateFlow(MultiChatState())
     val state: StateFlow<MultiChatState> = _state.asStateFlow()
@@ -85,6 +93,7 @@ class MultiChatSession(
     fun switchTo(login: String?) {
         val clean = login?.lowercase()
         if (clean == room?.login) return
+        room?.cancelUserCard()
         job?.cancel()
         job = null
         room = null
@@ -98,8 +107,9 @@ class MultiChatSession(
         job = scope.launch { next.run() }
     }
 
+    /** Starts a reply to [message], when it is a real Twitch message (see [canReplyTo]). */
     fun startReply(message: ChatMessage) {
-        _state.update { it.copy(replyingTo = message) }
+        if (message.canReplyTo()) _state.update { it.copy(replyingTo = message) }
     }
 
     fun cancelReply() {
@@ -111,9 +121,21 @@ class MultiChatSession(
         scope.launch { current.send(text) }
     }
 
+    /** Opens the card for [message]'s author in the room on screen. */
+    fun openUserCard(message: ChatMessage) {
+        val card = ChatUserCard.of(message) ?: return
+        room?.openUserCard(card)
+    }
+
+    fun dismissUserCard() {
+        room?.cancelUserCard()
+        _state.update { it.copy(userCard = null) }
+    }
+
     /** Leaves the room and closes the socket. */
     @Synchronized
     fun close() {
+        room?.cancelUserCard()
         job?.cancel()
         job = null
         room = null
@@ -142,10 +164,29 @@ class MultiChatSession(
         @Volatile private var channelId: String? = null
         @Volatile private var userEmotesRequested = false
         private var noticeCounter = 0
+        // The open user card's lookups; a switch away from this room cancels them.
+        @Volatile private var userCardJob: Job? = null
 
         /** Applies [change] only while this room is still the one on screen. */
         private fun update(change: (MultiChatState) -> MultiChatState) {
             _state.update { if (it.channel == login && room === this) change(it) else it }
+        }
+
+        /** Shows [card] and fills in its profile and follow date in this room. */
+        fun openUserCard(card: ChatUserCard) {
+            userCardJob?.cancel()
+            update { it.copy(userCard = card) }
+            val loader = userCardLoader ?: return
+            // Only this card: a lookup finishing after another name was clicked (or after
+            // a switch to another room, see [update]) is dropped.
+            userCardJob = scope.launch {
+                loader.fill(card, login) { change -> update { it.copy(userCard = it.userCard.updatedFor(card.login, change)) } }
+            }
+        }
+
+        fun cancelUserCard() {
+            userCardJob?.cancel()
+            userCardJob = null
         }
 
         suspend fun run() {
@@ -258,8 +299,8 @@ class MultiChatSession(
             when (val outcome = chatCommands.handle(text, room)) {
                 is ChatSendOutcome.SendMessage -> sendAndEcho(outcome.wireText, outcome.echoText)
                 is ChatSendOutcome.Notice -> showNotice(outcome.text)
-                // The multi-stream chat has no user card.
-                is ChatSendOutcome.ShowUser -> showNotice("User cards aren't available here yet.")
+                // `/user name`: their card, dressed from their latest line here if they have one.
+                is ChatSendOutcome.ShowUser -> openUserCard(ChatUserCard.forLogin(outcome.login, _state.value.messages))
                 ChatSendOutcome.Done -> {}
             }
         }

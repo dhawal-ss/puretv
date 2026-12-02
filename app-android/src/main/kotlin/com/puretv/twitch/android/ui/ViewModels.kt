@@ -41,8 +41,9 @@ import com.puretv.twitch.core.chat.applying
 import com.puretv.twitch.core.chat.batchedEvery
 import com.puretv.twitch.core.chat.buildSelfEcho
 import com.puretv.twitch.core.chat.canReplyTo
-import com.puretv.twitch.core.chat.FollowAgeClient
-import com.puretv.twitch.android.ui.components.ChatUserCard
+import com.puretv.twitch.core.chat.ChatUserCard
+import com.puretv.twitch.core.chat.ChatUserCardLoader
+import com.puretv.twitch.core.chat.updatedFor
 import com.puretv.twitch.core.chat.localNoticeRow
 import com.puretv.twitch.core.chat.outgoingChatBody
 import com.puretv.twitch.core.emotes.EmoteRepository
@@ -620,7 +621,7 @@ class StreamViewModel(
     private val playableStreamCache: PlayableStreamCache,
     private val badgeRepository: BadgeRepository,
     private val sevenTvEventClient: SevenTvEventClient,
-    private val followAgeClient: FollowAgeClient,
+    private val userCardLoader: ChatUserCardLoader,
     private val imageUploader: ImageUploader,
     private val chatCommands: ChatCommandHandler,
     private val userEmoteRepository: UserEmoteRepository,
@@ -881,28 +882,16 @@ class StreamViewModel(
      * profile (avatar, account age) and when they followed this channel.
      */
     fun openUserCard(message: ChatMessage) {
-        if (message.isSystem || message.username.isBlank()) return
-        openUserCard(message.username.lowercase(), message.displayName, message.color, origin = message)
+        ChatUserCard.of(message)?.let(::openUserCard)
     }
 
-    private fun openUserCard(login: String, displayName: String, color: String, origin: ChatMessage?) {
+    private fun openUserCard(card: ChatUserCard) {
         userCardJob?.cancel()
-        _state.update {
-            it.copy(userCard = ChatUserCard(login = login, displayName = displayName, color = color, origin = origin))
-        }
+        _state.update { it.copy(userCard = card) }
         // Only this card: a lookup finishing after another name was tapped is dropped.
-        fun updateCard(change: (ChatUserCard) -> ChatUserCard) = _state.update { s ->
-            val card = s.userCard
-            if (card != null && card.login == login) s.copy(userCard = change(card)) else s
-        }
         userCardJob = viewModelScope.launch {
-            launch {
-                val profile = runCatching { channelRepository.getChannel(login) }.getOrNull()
-                updateCard { it.copy(profile = profile, profileLoading = false) }
-            }
-            launch {
-                val follow = followAgeClient.load(login, channelLogin)
-                updateCard { it.copy(followKnown = follow != null, followedAt = follow?.followedAt) }
+            userCardLoader.fill(card, channelLogin) { change ->
+                _state.update { s -> s.copy(userCard = s.userCard.updatedFor(card.login, change)) }
             }
         }
     }
@@ -955,12 +944,8 @@ class StreamViewModel(
         when (val outcome = chatCommands.handle(text, room)) {
             is ChatSendOutcome.SendMessage -> sendAndEcho(outcome.wireText, outcome.echoText)
             is ChatSendOutcome.Notice -> showNotice(outcome.text)
-            is ChatSendOutcome.ShowUser -> {
-                // `/user name`: their card, dressed from their latest line here if they have one.
-                val login = outcome.login.lowercase()
-                val last = _state.value.chatMessages.lastOrNull { !it.isSystem && it.username.equals(login, ignoreCase = true) }
-                openUserCard(login, last?.displayName ?: outcome.login, last?.color.orEmpty(), origin = null)
-            }
+            // `/user name`: their card, dressed from their latest line here if they have one.
+            is ChatSendOutcome.ShowUser -> openUserCard(ChatUserCard.forLogin(outcome.login, _state.value.chatMessages))
             ChatSendOutcome.Done -> {}
         }
     }

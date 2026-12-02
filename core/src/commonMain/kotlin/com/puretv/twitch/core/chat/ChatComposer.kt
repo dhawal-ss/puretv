@@ -67,8 +67,12 @@ data class Chatter(val login: String, val displayName: String, val color: String
      * matches mentions on, so "@表示名" would ping nobody.
      */
     val mentionName: String
-        get() = if (displayName.equals(login, ignoreCase = true)) displayName else login
+        get() = mentionNameFor(login, displayName)
 }
+
+/** The name an @-mention of [login] writes: see [Chatter.mentionName]. */
+fun mentionNameFor(login: String, displayName: String): String =
+    if (displayName.equals(login, ignoreCase = true)) displayName else login
 
 /**
  * Distinct chatters in [messages], most recently active first. System rows and
