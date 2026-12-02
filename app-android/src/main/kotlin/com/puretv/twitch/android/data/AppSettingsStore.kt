@@ -242,11 +242,29 @@ class AppSettingsStore(
     private val _signedOutByTwitch = MutableStateFlow(false)
     val signedOutByTwitch: StateFlow<Boolean> = _signedOutByTwitch.asStateFlow()
 
+    /**
+     * Whether the viewer has seen why the follow button opens twitch.tv. Kept out of
+     * [AppSettings] (and [update]) because only the follow button reads it.
+     */
+    val followHintSeen: Flow<Boolean> = context.dataStore.data
+        .map { it[FOLLOW_HINT_SEEN] ?: false }
+        .catch { emit(false) }
+
+    suspend fun markFollowHintSeen() {
+        // A failed write only means the hint shows once more.
+        try {
+            context.dataStore.edit { it[FOLLOW_HINT_SEEN] = true }
+        } catch (e: java.io.IOException) {
+            Log.w(TAG, "Couldn't save the follow hint flag", e)
+        }
+    }
+
     fun currentRefreshToken(): String? = secureTokenStore.refreshToken()
 
     fun tokenExpiresAtEpochSeconds(): Long = secureTokenStore.expiresAtEpochSeconds()
 
     private companion object {
         const val TAG = "AppSettingsStore"
+        val FOLLOW_HINT_SEEN = booleanPreferencesKey("follow_hint_seen")
     }
 }

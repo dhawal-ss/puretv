@@ -57,9 +57,12 @@ import com.puretv.twitch.android.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.android.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.android.ui.components.ExpressiveIconButton
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
+import com.puretv.twitch.android.ui.components.FollowIconButton
+import com.puretv.twitch.android.ui.components.FollowListCheck
 import com.puretv.twitch.android.ui.components.FullScreenLoading
 import com.puretv.twitch.android.ui.components.LivePill
 import com.puretv.twitch.android.ui.components.expressiveClickable
+import com.puretv.twitch.android.ui.components.rememberFollowControl
 import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.itemMotion
@@ -226,6 +229,8 @@ private fun SearchResults(
 ) {
     val c = PureTvTheme.colors
     val corner = PureTvTheme.shapes.card
+    // Which of these channels the viewer follows, from the cached follow list.
+    FollowListCheck(remember(results) { results.map { it.id } })
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         if (categories.isNotEmpty()) {
             item(key = "section:categories") {
@@ -347,6 +352,16 @@ private fun SearchResultRow(result: ChannelSearchResult, onClick: () -> Unit, mo
         // No viewer count on the search model, so live results get a bare LIVE
         // pill rather than LivePill's trailing-count form.
         if (result.is_live) LivePill(pulse = false)
+
+        // Follow or unfollow on twitch.tv (see rememberFollowControl); absent when
+        // signed out and until the follow list has answered.
+        rememberFollowControl(
+            broadcasterId = result.id,
+            login = result.broadcaster_login,
+            displayName = result.display_name,
+            checkOnShow = false,
+            hintAsToast = true,
+        )?.let { FollowIconButton(it, displayName = result.display_name) }
     }
 }
 

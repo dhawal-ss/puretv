@@ -55,10 +55,13 @@ import com.puretv.twitch.android.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.android.ui.components.ExpressiveIconButton
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
 import com.puretv.twitch.android.ui.components.ExpressivePanel
+import com.puretv.twitch.android.ui.components.FollowButton
+import com.puretv.twitch.android.ui.components.FollowControl
 import com.puretv.twitch.android.ui.components.FullScreenLoading
 import com.puretv.twitch.android.ui.components.LivePill
 import com.puretv.twitch.android.ui.components.formatViewerCount
 import com.puretv.twitch.android.ui.components.rememberAlertBell
+import com.puretv.twitch.android.ui.components.rememberFollowControl
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
 import org.koin.androidx.compose.koinViewModel
@@ -69,9 +72,10 @@ import org.koin.core.parameter.parametersOf
  * avatar straddling its lower edge, identity + live status, the watch CTA, and
  * an About panel, then the channel's past videos.
  *
- * Android's [ChannelViewModel] carries no follow state (unlike the desktop
- * [ChannelViewModel], which owns a local FollowStore), so no follow toggle
- * appears here: it would be a control the view layer cannot back.
+ * The follow button shows whether the viewer follows the channel on Twitch, but
+ * the follow itself happens on twitch.tv: Twitch only lets its own apps follow and
+ * unfollow (see [rememberFollowControl]). Signed out, or on the viewer's own
+ * channel, there is no follow button.
  */
 @Composable
 fun ChannelScreen(channelLogin: String, onWatch: () -> Unit, onOpenVod: (VodLaunch) -> Unit, onBack: () -> Unit) {
@@ -135,6 +139,12 @@ private fun ChannelBody(
     val channel = state.channel
     val displayName = channel?.displayName ?: channelLogin
     val bell = rememberAlertBell(channelLogin, displayName)
+    val follow = rememberFollowControl(
+        broadcasterId = channel?.id.orEmpty(),
+        login = channel?.login ?: channelLogin,
+        displayName = displayName,
+        checkOnShow = true,
+    )
     // Prefer the channel's offline banner; fall back to the profile portrait so
     // the header is never a flat placeholder square.
     val bannerUrl = channel?.offlineImageUrl?.takeIf { it.isNotBlank() }
@@ -169,7 +179,7 @@ private fun ChannelBody(
         }
 
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-            IdentityBlock(displayName = displayName, state = state, bell = bell, onWatch = onWatch)
+            IdentityBlock(displayName = displayName, state = state, follow = follow, bell = bell, onWatch = onWatch)
             Spacer(Modifier.height(24.dp))
             AboutPanel(channel?.description)
             Spacer(Modifier.height(24.dp))
@@ -184,7 +194,13 @@ private fun ChannelBody(
  * shifted up as one block so the avatar straddles the banner's bottom edge.
  */
 @Composable
-private fun IdentityBlock(displayName: String, state: ChannelUiState, bell: AlertBell, onWatch: () -> Unit) {
+private fun IdentityBlock(
+    displayName: String,
+    state: ChannelUiState,
+    follow: FollowControl?,
+    bell: AlertBell,
+    onWatch: () -> Unit,
+) {
     val c = PureTvTheme.colors
     val channel = state.channel
     val liveStream = state.liveStream
@@ -243,6 +259,12 @@ private fun IdentityBlock(displayName: String, state: ChannelUiState, bell: Aler
             enabled = state.isLive,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (follow != null) {
+            Spacer(Modifier.height(10.dp))
+            FollowButton(follow, modifier = Modifier.fillMaxWidth())
+        }
+        // Alerts are per channel and do not need a follow (see LiveFollowsMonitor),
+        // so the bell stays available whether or not the viewer follows.
         Spacer(Modifier.height(10.dp))
         ExpressiveButton(
             text = if (bell.on) "Alerts on" else "Notify me when live",

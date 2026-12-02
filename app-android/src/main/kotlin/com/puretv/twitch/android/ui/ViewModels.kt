@@ -48,6 +48,7 @@ import com.puretv.twitch.core.emotes.buildPickableEmotes
 import com.puretv.twitch.core.emotes.prioritizeThirdParty
 import com.puretv.twitch.core.follows.FollowRow
 import com.puretv.twitch.core.follows.FollowedChannelsSource
+import com.puretv.twitch.core.follows.FollowStatus
 import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.core.model.Badge
 import com.puretv.twitch.core.model.CategorySort
@@ -86,6 +87,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -118,6 +120,7 @@ class HomeViewModel(
     private val cachedStreamDao: CachedStreamDao,
     private val vodProgressDao: VodProgressDao,
     private val liveFollows: LiveFollowsMonitor,
+    private val followStatus: FollowStatus,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
@@ -185,6 +188,11 @@ class HomeViewModel(
                     }
                 }
             }
+        }
+        // A follow or unfollow made on twitch.tv: the shared feed was dropped, so
+        // this asks Twitch again and "Live now" gains or loses the channel.
+        viewModelScope.launch {
+            followStatus.changes.drop(1).collect { refreshFollowedLive() }
         }
     }
 
@@ -1207,6 +1215,7 @@ class FollowingViewModel(
     private val source: FollowedChannelsSource,
     private val sessionManager: SessionManager,
     private val settingsStore: AppSettingsStore,
+    private val followStatus: FollowStatus,
 ) : ViewModel() {
     private val _state = MutableStateFlow(FollowingUiState(isLoggedIn = sessionManager.state.value is SessionState.LoggedIn))
     val state: StateFlow<FollowingUiState> = _state.asStateFlow()
@@ -1243,6 +1252,11 @@ class FollowingViewModel(
                     }
                 }
             }
+        }
+        // A follow or unfollow made on twitch.tv (noticed by a follow button on
+        // return): the cached list was dropped, so reload it.
+        viewModelScope.launch {
+            followStatus.changes.drop(1).collect { refresh() }
         }
     }
 
