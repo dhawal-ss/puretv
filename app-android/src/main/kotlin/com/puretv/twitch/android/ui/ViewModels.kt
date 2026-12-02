@@ -740,7 +740,7 @@ class StreamViewModel(
             val username = settings.username.takeIf { it.isNotBlank() }
             selfLogin = username
             _state.update { it.copy(isLoggedIn = token != null, selfLogin = username) }
-            chatClient.connect(channelLogin, token, username)
+            chatClient.connect(channelLogin, token, username, loadHistory = settings.chatHistory)
             // A busy chat arrives in batches (about ten a second), each applied in
             // one state update instead of one per message. Core's ChatTimeline holds
             // the chat rules every app shares (moderation tombstones, sub and raid
@@ -1029,6 +1029,10 @@ class SettingsViewModel(private val settingsStore: AppSettingsStore) : ViewModel
 
     fun setShowBadges(enabled: Boolean) = viewModelScope.launch {
         settingsStore.update { it.copy(showBadges = enabled) }
+    }
+
+    fun setChatHistory(enabled: Boolean) = viewModelScope.launch {
+        settingsStore.update { it.copy(chatHistory = enabled) }
     }
 
     fun setPreferredQuality(quality: com.puretv.twitch.core.model.StreamQuality) = viewModelScope.launch {

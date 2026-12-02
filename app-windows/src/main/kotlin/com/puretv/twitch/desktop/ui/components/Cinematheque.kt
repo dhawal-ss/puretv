@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -397,6 +398,7 @@ fun ChatMessageRow(
             color = c.onSurfaceVariant,
             modifier = modifier
                 .fillMaxWidth()
+                .alpha(if (message.isHistory) CHAT_HISTORY_ALPHA else 1f)
                 .padding(vertical = 2.dp),
         )
         return
@@ -420,6 +422,8 @@ fun ChatMessageRow(
     }
     val rowModifier = modifier
         .fillMaxWidth()
+        // Lines from before the viewer joined (recent-messages history) sit back a little.
+        .alpha(if (message.isHistory) CHAT_HISTORY_ALPHA else 1f)
         .clip(PureTvTheme.shapes.mdShape)
         .background(rowFill)
         .hoverable(rowInteraction)
@@ -601,3 +605,6 @@ private fun formatClock(epochMillis: Long): String =
             .atZone(java.time.ZoneId.systemDefault())
             .format(clockFormatter)
     }.getOrDefault("")
+
+/** Rows from before the viewer joined (recent-messages history) are drawn this faint. */
+private const val CHAT_HISTORY_ALPHA = 0.6f

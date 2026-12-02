@@ -64,6 +64,8 @@ class TwitchChatClient(
         channel: String,
         token: String?,
         username: String? = null,
+        /** Also load the room's recent messages once (see [RecentMessages]) and emit them as [ChatEvent.History]. */
+        loadHistory: Boolean = false,
         credentials: (suspend () -> Pair<String?, String?>)? = null,
     ) {
         val newChannel = channel.lowercase()
@@ -74,6 +76,15 @@ class TwitchChatClient(
         // channel so a reconnect doesn't deliver them to the new one (audit F3).
         if (channelChanged) { while (outbox.tryReceive().isSuccess) { /* drain */ } }
         connectionJob = scope.launch {
+            // A child of the connection, so a channel switch or disconnect cancels it
+            // and one room's history can never land in the next. Once per join, not
+            // per redial: by then its rows are already on screen.
+            if (loadHistory) {
+                launch {
+                    val history = RecentMessages.load(httpClient, newChannel)
+                    if (history.isNotEmpty()) _events.emit(ChatEvent.History(newChannel, history))
+                }
+            }
             var backoffMs = INITIAL_BACKOFF_MS
             // The token Twitch last refused, so it is not offered again (see ChatLogin).
             var rejectedToken: String? = null
@@ -351,7 +362,11 @@ object TwitchIrcParser {
         val parts = commandLine.split(" :", limit = 2)
         val commandAndParams = parts[0].trim().split(" ")
         val command = commandAndParams.firstOrNull().orEmpty()
-        val trailing = parts.getOrNull(1)
+        // IRC lets a last parameter without spaces skip its ':'. Twitch always sends
+        // one, but lines re-serialized by the recent-messages service do not
+        // (`PRIVMSG #chan word`, `CLEARCHAT #chan login`). Only a parameter after the
+        // channel counts: `CLEARCHAT #chan` is a full clear, not a timeout of "#chan".
+        val trailing = parts.getOrNull(1) ?: commandAndParams.getOrNull(2)
 
         return when (command) {
             "PRIVMSG" -> buildMessageEvent(tags, prefix, trailing.orEmpty(), joinedChannel)?.let { ChatEvent.Message(it) }
@@ -420,6 +435,8 @@ object TwitchIrcParser {
             replyParentDisplayName = tags["reply-parent-display-name"]?.ifBlank { null },
             replyParentBody = tags["reply-parent-msg-body"]?.ifBlank { null },
             userId = tags["user-id"].orEmpty(),
+            // The recent-messages service marks lines a moderator removed before we joined.
+            deleted = tags["rm-deleted"] == "1",
         )
     }
 

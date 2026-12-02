@@ -1012,7 +1012,7 @@ class StreamViewModel(
                 val token = settings.accessToken.takeIf { it.isNotBlank() }
                 val username = settings.username.takeIf { it.isNotBlank() }
                 selfLogin = username
-                chatClient.connect(login, token, username)
+                chatClient.connect(login, token, username, loadHistory = settings.chatHistory)
                 // A busy chat arrives in batches (about ten a second), each applied in
                 // one state update instead of one per message. Core's ChatTimeline holds
                 // the chat rules every app shares (moderation tombstones, sub and raid

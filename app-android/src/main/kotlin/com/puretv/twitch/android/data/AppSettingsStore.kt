@@ -64,6 +64,7 @@ class AppSettingsStore(
         val ANIMATE_EMOTES = booleanPreferencesKey("animate_emotes")
         val CHAT_TIMESTAMPS = booleanPreferencesKey("chat_timestamps")
         val CHAT_FRACTION = floatPreferencesKey("chat_fraction")
+        val CHAT_HISTORY = booleanPreferencesKey("chat_history")
         val THEME = stringPreferencesKey("theme")
         val SHAPE_INTENSITY = stringPreferencesKey("shape_intensity")
         val COMPACT_MODE = booleanPreferencesKey("compact_mode")
@@ -132,6 +133,7 @@ class AppSettingsStore(
             animateEmotes = prefs[Keys.ANIMATE_EMOTES] ?: AppSettings().animateEmotes,
             chatTimestamps = prefs[Keys.CHAT_TIMESTAMPS] ?: false,
             chatFraction = prefs[Keys.CHAT_FRACTION] ?: 0.5f,
+            chatHistory = prefs[Keys.CHAT_HISTORY] ?: AppSettings().chatHistory,
             theme = prefs[Keys.THEME] ?: "dark",
             shapeIntensity = prefs[Keys.SHAPE_INTENSITY] ?: AppSettings().shapeIntensity,
             compactMode = prefs[Keys.COMPACT_MODE] ?: false,
@@ -189,6 +191,7 @@ class AppSettingsStore(
             prefs[Keys.ANIMATE_EMOTES] = next.animateEmotes
             prefs[Keys.CHAT_TIMESTAMPS] = next.chatTimestamps
             prefs[Keys.CHAT_FRACTION] = next.chatFraction
+            prefs[Keys.CHAT_HISTORY] = next.chatHistory
             prefs[Keys.THEME] = next.theme
             prefs[Keys.SHAPE_INTENSITY] = next.shapeIntensity
             prefs[Keys.COMPACT_MODE] = next.compactMode

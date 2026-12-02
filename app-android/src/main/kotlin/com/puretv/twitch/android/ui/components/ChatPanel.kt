@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -172,7 +173,10 @@ fun ChatPanel(
         val now = SystemClock.uptimeMillis()
         val busy = now - lastScrollAt[0] < GLIDE_MIN_GAP_MS
         lastScrollAt[0] = now
-        if (busy) {
+        // A whole page of history landing at once snaps too, rather than gliding past it.
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        val far = messages.lastIndex - lastVisible > FAR_JUMP_ROWS
+        if (busy || far) {
             listState.scrollToItem(messages.lastIndex)
         } else {
             autoScrolling = true
@@ -224,6 +228,10 @@ fun ChatPanel(
         }
     }
 
+    // Where history ends and live chat starts. One pass over at most 200 rows,
+    // and only when the rows change.
+    val lastHistoryId = remember(messages) { messages.lastOrNull { it.isHistory }?.id }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // The picker takes about half the chat pane, capped so a tall portrait pane
         // still shows plenty of chat. Derived from this pane's own height, so the
@@ -240,13 +248,25 @@ fun ChatPanel(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         items(messages, key = { it.id }) { message ->
-                            ChatMessageRow(
-                                message = message,
-                                emotes = emotes,
-                                badges = badges,
-                                showBadges = showBadges,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            val row = @Composable {
+                                ChatMessageRow(
+                                    message = message,
+                                    emotes = emotes,
+                                    badges = badges,
+                                    showBadges = showBadges,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            // The divider rides on the last history row instead of being a
+                            // list item of its own, so every index still maps to a message.
+                            if (message.id == lastHistoryId) {
+                                Column {
+                                    row()
+                                    HistoryDivider()
+                                }
+                            } else {
+                                row()
+                            }
                         }
                     }
                     if (!following) {
@@ -403,7 +423,9 @@ private fun ChatMessageRow(
             style = MaterialTheme.typography.labelMedium,
             color = c.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            modifier = modifier
+                .alpha(if (message.isHistory) HISTORY_ALPHA else 1f)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
         )
         return
     }
@@ -429,6 +451,8 @@ private fun ChatMessageRow(
 
     Column(
         modifier = modifier
+            // Lines from before the viewer joined (recent-messages history) sit back a little.
+            .alpha(if (message.isHistory) HISTORY_ALPHA else 1f)
             .clip(shapes.mdShape)
             .background(fill)
             // No destination exists for a tap yet (no reply feature on Android), so
@@ -486,6 +510,21 @@ private fun ChatMessageRow(
                 color = c.onSurface,
             )
         }
+    }
+}
+
+/** A hairline with a small label under the last history row: everything above it came before the viewer joined. */
+@Composable
+private fun HistoryDivider() {
+    val c = PureTvTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.weight(1f).height(1.dp).background(c.outlineVariant))
+        Text("Earlier messages above", style = PureTvType.dataSmall, color = c.onSurfaceVariant)
+        Box(Modifier.weight(1f).height(1.dp).background(c.outlineVariant))
     }
 }
 
@@ -733,3 +772,9 @@ private fun parseChatColor(hex: String, fallback: Color): Color =
 
 /** New lines closer together than this snap into view instead of gliding. */
 private const val GLIDE_MIN_GAP_MS = 500L
+
+/** A jump further than this many rows (chat history arriving) snaps instead of gliding. */
+private const val FAR_JUMP_ROWS = 20
+
+/** Rows from before the viewer joined are drawn this faint. */
+private const val HISTORY_ALPHA = 0.6f

@@ -150,6 +150,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             onSelect = viewModel::setChatTextSize,
             showBadges = state.settings.showBadges,
             onShowBadgesChange = viewModel::setShowBadges,
+            chatHistory = state.settings.chatHistory,
+            onChatHistoryChange = viewModel::setChatHistory,
         )
         Spacer(Modifier.height(16.dp))
 
@@ -641,6 +643,8 @@ private fun ChatPanel(
     onSelect: (ChatTextSize) -> Unit,
     showBadges: Boolean,
     onShowBadgesChange: (Boolean) -> Unit,
+    chatHistory: Boolean,
+    onChatHistoryChange: (Boolean) -> Unit,
 ) {
     val c = PureTvTheme.colors
     ExpressivePanel {
@@ -675,6 +679,23 @@ private fun ChatPanel(
                     )
                 }
                 ExpressiveSwitch(checked = showBadges, onCheckedChange = onShowBadgesChange)
+            }
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Load recent chat history", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(
+                        "Show the last messages from before you opened chat, slightly faded. They come from " +
+                            "recent-messages.robotty.de, a public service other chat apps use too.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.onSurfaceVariant,
+                    )
+                }
+                ExpressiveSwitch(checked = chatHistory, onCheckedChange = onChatHistoryChange)
             }
         }
     }

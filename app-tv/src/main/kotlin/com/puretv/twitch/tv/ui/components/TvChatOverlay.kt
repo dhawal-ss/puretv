@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -101,7 +102,10 @@ fun TvChatOverlay(
         val now = SystemClock.uptimeMillis()
         val busy = now - lastScrollAt[0] < GLIDE_MIN_GAP_MS
         lastScrollAt[0] = now
-        if (busy) listState.scrollToItem(messages.lastIndex) else listState.animateScrollToItem(messages.lastIndex)
+        // A whole page of history landing at once snaps too, rather than gliding past it.
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        val far = messages.lastIndex - lastVisible > FAR_JUMP_ROWS
+        if (busy || far) listState.scrollToItem(messages.lastIndex) else listState.animateScrollToItem(messages.lastIndex)
     }
 
     AnimatedVisibility(
@@ -202,7 +206,10 @@ private fun TvChatMessageRow(
             style = MaterialTheme.typography.bodyMedium,
             color = c.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (message.isHistory) HISTORY_ALPHA else 1f)
+                .padding(horizontal = 14.dp, vertical = 4.dp),
         )
         return
     }
@@ -222,6 +229,8 @@ private fun TvChatMessageRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            // Lines from before the viewer joined (recent-messages history) sit back a little.
+            .alpha(if (message.isHistory) HISTORY_ALPHA else 1f)
             .clip(shapes.mdShape)
             // A line that @-mentions the viewer stands out from across the room. The
             // card follows the panel's opacity so a see-through panel stays see-through.
@@ -298,3 +307,9 @@ private fun TvBadgeChip(text: String, bg: Color, fg: Color) {
 
 /** New lines closer together than this snap into view instead of gliding. */
 private const val GLIDE_MIN_GAP_MS = 500L
+
+/** A jump further than this many rows (chat history arriving) snaps instead of gliding. */
+private const val FAR_JUMP_ROWS = 20
+
+/** Rows from before the viewer joined are drawn this faint. */
+private const val HISTORY_ALPHA = 0.6f
