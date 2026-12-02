@@ -347,7 +347,7 @@ class BrowseViewModel(
                     _state.update { it.copy(isLoading = false) }
                     applySort()
                 }
-                .onFailure { e -> _state.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load categories.") } }
+                .onFailure { e -> _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence("Couldn't load categories")) } }
         }
     }
 
@@ -460,7 +460,7 @@ class CategoryViewModel(
                     it.copy(streams = streams, gameName = streams.firstOrNull()?.gameName ?: it.gameName, isLoading = false)
                 }
             }
-            .onFailure { e -> _state.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load this category.") } }
+            .onFailure { e -> _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence("Couldn't load this category")) } }
     }
 }
 
@@ -512,7 +512,7 @@ class SearchViewModel(
                 .onSuccess { hits ->
                     _state.update { it.copy(results = hits.channels, categories = hits.categories, isSearching = false) }
                 }
-                .onFailure { e -> _state.update { it.copy(isSearching = false, error = e.message ?: "Search failed.") } }
+                .onFailure { e -> _state.update { it.copy(isSearching = false, error = StreamFailures.classify(e).sentence("Search didn't work")) } }
         }
     }
 
@@ -1165,7 +1165,7 @@ class ChannelViewModel(
             }
             if (channel != null) loadVideos(reset = true)
         }.onFailure { e ->
-            _state.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load this channel.") }
+            _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence("Couldn't load this channel")) }
         }
     }
 }

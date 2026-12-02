@@ -3,6 +3,7 @@ package com.puretv.twitch.core.di
 import com.puretv.twitch.core.adblock.AdBlockConfig
 import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.api.TwitchApiClient
+import com.puretv.twitch.core.api.TwitchJson
 import com.puretv.twitch.core.chat.TwitchChatClient
 import com.puretv.twitch.core.emotes.EmoteRepository
 import com.puretv.twitch.core.emotes.InMemoryEmoteCache
@@ -111,7 +112,7 @@ class TokenHolder {
  */
 fun buildKtorClient(engine: io.ktor.client.engine.HttpClientEngine): HttpClient = HttpClient(engine) {
     install(ContentNegotiation) {
-        json(Json { ignoreUnknownKeys = true; isLenient = true })
+        json(TwitchJson)
     }
     install(WebSockets)
     install(HttpTimeout) {

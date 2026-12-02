@@ -555,7 +555,7 @@ class BrowseViewModel(
                     _state.update {
                         it.copy(
                             isLoading = false,
-                            error = if (it.games.isEmpty()) (e.message ?: "Couldn't load categories.") else null,
+                            error = if (it.games.isEmpty()) StreamFailures.classify(e).sentence("Couldn't load categories") else null,
                         )
                     }
                 }
@@ -680,7 +680,7 @@ class CategoryViewModel(
                     it.copy(streams = streams, gameName = streams.firstOrNull()?.gameName ?: it.gameName, isLoading = false)
                 }
             }
-            .onFailure { e -> _state.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load this category.") } }
+            .onFailure { e -> _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence("Couldn't load this category")) } }
     }
 }
 
