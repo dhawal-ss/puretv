@@ -59,6 +59,8 @@ import com.puretv.twitch.android.ui.components.ExpressiveIconButton
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
 import com.puretv.twitch.android.ui.components.FollowIconButton
 import com.puretv.twitch.android.ui.components.FollowListCheck
+import com.puretv.twitch.android.ui.components.FollowSnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import com.puretv.twitch.android.ui.components.FullScreenLoading
 import com.puretv.twitch.android.ui.components.LivePill
 import com.puretv.twitch.android.ui.components.expressiveClickable
@@ -80,58 +82,64 @@ fun SearchScreen(onOpenChannel: (String) -> Unit, onOpenCategory: (gameId: Strin
     val viewModel: SearchViewModel = koinViewModel()
     val state by viewModel.state.collectAsState()
     val focusManager = LocalFocusManager.current
+    // Follow confirmations. The screen sits above the tab bar, so this does too.
+    val snackbar = remember { SnackbarHostState() }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        SearchField(
-            query = state.query,
-            onQueryChange = viewModel::onQueryChange,
-            onSubmit = {
-                viewModel.commitSearch()
-                focusManager.clearFocus()
-            },
-        )
-        Spacer(Modifier.height(16.dp))
-
-        when {
-            state.error != null -> ErrorState(
-                message = state.error!!,
-                onRetry = { viewModel.onQueryChange(state.query) },
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            SearchField(
+                query = state.query,
+                onQueryChange = viewModel::onQueryChange,
+                onSubmit = {
+                    viewModel.commitSearch()
+                    focusManager.clearFocus()
+                },
             )
-            state.isSearching && state.results.isEmpty() && state.categories.isEmpty() -> FullScreenLoading()
-            state.query.length < 2 -> if (state.recentSearches.isEmpty()) {
-                EmptyState(
-                    title = "Search Twitch",
-                    subtitle = "Find channels and games to watch ad-free.",
+            Spacer(Modifier.height(16.dp))
+
+            when {
+                state.error != null -> ErrorState(
+                    message = state.error!!,
+                    onRetry = { viewModel.onQueryChange(state.query) },
                 )
-            } else {
-                RecentSearches(
-                    recent = state.recentSearches,
-                    onPick = viewModel::onQueryChange,
-                    onClear = viewModel::clearHistory,
+                state.isSearching && state.results.isEmpty() && state.categories.isEmpty() -> FullScreenLoading()
+                state.query.length < 2 -> if (state.recentSearches.isEmpty()) {
+                    EmptyState(
+                        title = "Search Twitch",
+                        subtitle = "Find channels and games to watch ad-free.",
+                    )
+                } else {
+                    RecentSearches(
+                        recent = state.recentSearches,
+                        onPick = viewModel::onQueryChange,
+                        onClear = viewModel::clearHistory,
+                    )
+                }
+                state.results.isEmpty() && state.categories.isEmpty() -> EmptyState(
+                    title = "No results",
+                    subtitle = "Nothing matches \"${state.query}\".",
+                )
+                else -> SearchResults(
+                    results = state.results,
+                    categories = state.categories,
+                    snackbar = snackbar,
+                    onOpenChannel = { login ->
+                        viewModel.commitSearch()
+                        onOpenChannel(login)
+                    },
+                    onOpenCategory = { game ->
+                        viewModel.commitSearch()
+                        onOpenCategory(game.id, game.name)
+                    },
                 )
             }
-            state.results.isEmpty() && state.categories.isEmpty() -> EmptyState(
-                title = "No results",
-                subtitle = "Nothing matches \"${state.query}\".",
-            )
-            else -> SearchResults(
-                results = state.results,
-                categories = state.categories,
-                onOpenChannel = { login ->
-                    viewModel.commitSearch()
-                    onOpenChannel(login)
-                },
-                onOpenCategory = { game ->
-                    viewModel.commitSearch()
-                    onOpenCategory(game.id, game.name)
-                },
-            )
         }
+        FollowSnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
 }
 
@@ -224,6 +232,7 @@ private fun SearchField(
 private fun SearchResults(
     results: List<ChannelSearchResult>,
     categories: List<GameInfo>,
+    snackbar: SnackbarHostState,
     onOpenChannel: (String) -> Unit,
     onOpenCategory: (GameInfo) -> Unit,
 ) {
@@ -254,6 +263,7 @@ private fun SearchResults(
             )
             SearchResultRow(
                 result,
+                snackbar = snackbar,
                 onClick = { onOpenChannel(result.broadcaster_login) },
                 modifier = Modifier.then(itemMotion()).clip(shape).background(c.surfaceLow),
             )
@@ -311,7 +321,12 @@ private fun SearchCategoryTile(game: GameInfo, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SearchResultRow(result: ChannelSearchResult, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun SearchResultRow(
+    result: ChannelSearchResult,
+    snackbar: SnackbarHostState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val c = PureTvTheme.colors
     val interaction = remember { MutableInteractionSource() }
 
@@ -353,15 +368,16 @@ private fun SearchResultRow(result: ChannelSearchResult, onClick: () -> Unit, mo
         // pill rather than LivePill's trailing-count form.
         if (result.is_live) LivePill(pulse = false)
 
-        // Follow or unfollow on twitch.tv (see rememberFollowControl); absent when
-        // signed out and until the follow list has answered.
+        // Follow in PureTV, or what can be done about an existing follow (see
+        // rememberFollowControl); absent until the follow state is known.
         rememberFollowControl(
             broadcasterId = result.id,
             login = result.broadcaster_login,
             displayName = result.display_name,
+            avatarUrl = result.thumbnail_url,
             checkOnShow = false,
-            hintAsToast = true,
-        )?.let { FollowIconButton(it, displayName = result.display_name) }
+            snackbar = snackbar,
+        )?.let { FollowIconButton(it) }
     }
 }
 

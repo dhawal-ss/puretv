@@ -47,6 +47,7 @@ import com.puretv.twitch.android.data.AppSettingsStore
 import com.puretv.twitch.android.notify.GoLiveNotifications
 import com.puretv.twitch.android.ui.SettingsViewModel
 import com.puretv.twitch.android.ui.components.ExpressiveButton
+import com.puretv.twitch.android.ui.components.FollowsBackupPanel
 import com.puretv.twitch.android.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.android.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.android.ui.components.ExpressiveDivider
@@ -172,6 +173,9 @@ fun SettingsScreen(onBack: () -> Unit) {
             adBlockEnabled = state.settings.adBlockEnabled,
             onAdBlockEnabledChange = viewModel::setAdBlockEnabled,
         )
+        Spacer(Modifier.height(16.dp))
+
+        FollowsBackupPanel()
         Spacer(Modifier.height(16.dp))
 
         AccountPanel(
