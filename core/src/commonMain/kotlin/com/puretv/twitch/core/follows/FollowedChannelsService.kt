@@ -124,6 +124,20 @@ class FollowedChannelsService(
         cachedFollows = null
     }
 
+    /**
+     * Ids of every channel [userId] follows, from the same cached list [load] uses, so
+     * marking a page of search results costs no request when the list is fresh.
+     */
+    suspend fun followedIds(userId: String): Set<String> = followsFor(userId).mapTo(HashSet()) { it.id }
+
+    /**
+     * Drop the cached follow list (profiles stay) so the next [load] or [followedIds]
+     * refetches it. Called once a follow or unfollow made on twitch.tv is noticed.
+     */
+    fun forgetFollows() {
+        cachedFollows = null
+    }
+
     /** The follow list, refetched only when older than [followsTtl] or for another account. */
     private suspend fun followsFor(userId: String): List<FollowedRef> {
         cachedFollows?.takeIf { it.userId == userId && it.fetchedAt.elapsedNow() < followsTtl }?.let { return it.refs }

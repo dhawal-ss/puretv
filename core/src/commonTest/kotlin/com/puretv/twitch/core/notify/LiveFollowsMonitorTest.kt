@@ -142,6 +142,26 @@ class LiveFollowsMonitorTest {
         assertTrue(h.announced.isEmpty())
     }
 
+    @Test fun forgetFeedRefetchesTheFeedButLeavesAlertsAlone() = runTest {
+        val h = Harness(this)
+        h.live = listOf(s("a", "1"))
+        h.monitor.pollNow() // seeds alert state with "a" live
+        h.monitor.followedLive("me")
+        val saved = h.store.load()
+        val saves = h.store.saves
+
+        h.monitor.forgetFeed()
+        h.monitor.followedLive("me")
+        assertEquals(2, h.feedFetches, "a follow change makes the next feed read ask Twitch")
+        assertEquals(saves, h.store.saves, "alert state is not touched")
+        assertEquals(saved, h.store.load())
+
+        // And alerts carry on exactly as before: "a" is not announced again.
+        advanceTimeBy(LiveFollowsMonitor.SHARE_WINDOW_MS + 1)
+        h.monitor.pollNow()
+        assertTrue(h.announced.isEmpty())
+    }
+
     @Test fun failedFeedFetchThrowsAndKeepsLiveNow() = runTest {
         var fail = false
         val monitor = LiveFollowsMonitor(

@@ -232,6 +232,22 @@ class TwitchApiClient(
         return all
     }
 
+    /**
+     * GET /channels/followed?broadcaster_id= — whether [userId] follows [broadcasterId].
+     * Twitch answers with that one channel when followed and an empty list when not.
+     * Same user:read:follows scope as the full list. Throws on failure, so a network
+     * error is never mistaken for "not following".
+     *
+     * There is no write counterpart: Helix removed Create/Delete User Follows on
+     * 2021-07-27, so following and unfollowing only happen on twitch.tv or Twitch's
+     * own apps.
+     */
+    suspend fun isFollowing(userId: String, broadcasterId: String): Boolean {
+        val resp: HelixPagedEnvelope<FollowedChannel> =
+            get("/channels/followed", mapOf("user_id" to userId, "broadcaster_id" to broadcasterId))
+        return resp.data.any { it.broadcaster_id == broadcasterId }
+    }
+
     /** GET /games/top — top live categories. */
     suspend fun getTopGames(first: Int = 20): List<GameInfo> {
         val resp: HelixEnvelope<GameInfo> = get("/games/top", mapOf("first" to first.toString()))

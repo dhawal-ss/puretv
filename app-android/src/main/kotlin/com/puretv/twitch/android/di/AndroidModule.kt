@@ -16,6 +16,7 @@ import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.update.AndroidUpdateManager
 import com.puretv.twitch.core.follows.FollowedChannelsService
 import com.puretv.twitch.core.follows.FollowedChannelsSource
+import com.puretv.twitch.core.follows.FollowStatus
 import com.puretv.twitch.android.ui.BrowseViewModel
 import com.puretv.twitch.android.ui.CategoryViewModel
 import com.puretv.twitch.android.ui.ChannelViewModel
@@ -119,9 +120,29 @@ val androidModule = module {
     // Followed-rail data: real Twitch follows (paginated), live status (from the
     // shared monitor) and avatars. No local-pin store on Android, so
     // FollowingViewModel always passes an empty pin list to `load`.
-    single<FollowedChannelsSource> {
+    single {
         val monitor = get<LiveFollowsMonitor>()
         FollowedChannelsService(get(), followedLive = { userId -> monitor.followedLive(userId) })
+    }
+    single<FollowedChannelsSource> { get<FollowedChannelsService>() }
+    // Follow buttons (channel page, search rows). Following itself happens on
+    // twitch.tv; this notices the change on return and drops the cached follow list
+    // and live feed, so Following, Home and the rail pick it up.
+    single {
+        val api = get<TwitchApiClient>()
+        val refresher = get<TokenRefresher>()
+        val follows = get<FollowedChannelsService>()
+        val monitor = get<LiveFollowsMonitor>()
+        FollowStatus(
+            checkOne = { userId, broadcasterId ->
+                retryOnceIfUnauthorized(renew = { refresher.refreshIfNeeded(force = true) }) { api.isFollowing(userId, broadcasterId) }
+            },
+            followedIds = { userId -> follows.followedIds(userId) },
+            onFollowsChanged = {
+                follows.forgetFollows()
+                monitor.forgetFeed()
+            },
+        )
     }
 
     // --- Playback ---------------------------------------------------------
@@ -137,8 +158,8 @@ val androidModule = module {
     // --- ViewModels --------------------------------------------------------
     // get() resolves each constructor argument by type, so argument order does
     // not matter as long as every type is bound above (the DAOs are).
-    viewModel { HomeViewModel(get(), get(), get(), get(), get(), get(), get()) }
-    viewModel { FollowingViewModel(get(), get(), get()) }
+    viewModel { HomeViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { FollowingViewModel(get(), get(), get(), get()) }
     viewModel { WelcomeViewModel(get(), get()) }
     viewModel { BrowseViewModel(get(), get()) }
     viewModel { SearchViewModel(get(), get()) }
