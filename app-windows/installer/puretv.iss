@@ -261,6 +261,26 @@ begin
     Log('vlc-cache-gen did not start: ' + SysErrorMessage(ResultCode));
 end;
 
+// Windows keeps a cached picture of every program's icon, and a taskbar pin keeps
+// showing that picture after the program underneath changes. Without this, people
+// who update in place keep the old icon on their pinned taskbar button (seen on
+// 1.17 -> 1.18.0, the release that changed the icon). Tell the shell that icons
+// changed, then have Windows rebuild its icon cache. Both are best effort.
+procedure SHChangeNotify(wEventId, uFlags: Integer; dwItem1, dwItem2: Cardinal);
+  external 'SHChangeNotify@shell32.dll stdcall';
+
+procedure RefreshShellIcons();
+var
+  ResultCode: Integer;
+begin
+  // SHCNE_ASSOCCHANGED, SHCNF_IDLIST
+  SHChangeNotify($08000000, 0, 0, 0);
+  if Exec(ExpandConstant('{sys}\ie4uinit.exe'), '-show', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Log('ie4uinit -show exit code ' + IntToStr(ResultCode))
+  else
+    Log('ie4uinit did not start: ' + SysErrorMessage(ResultCode));
+end;
+
 // A successful installer must never leave a launcher without its config. Raise
 // an installer failure before the updater can relaunch if that invariant is not
 // satisfied. The detached updater also checks this file as a second barrier.
@@ -275,5 +295,6 @@ begin
       RaiseException('Installation validation failed: launcher configuration is missing.');
     PruneStaleVlcPlugins();
     BuildVlcPluginCache();
+    RefreshShellIcons();
   end;
 end;

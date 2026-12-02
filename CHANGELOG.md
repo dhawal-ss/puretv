@@ -41,6 +41,10 @@ Grand Theft Auto VI loads again.
 - **Busy categories load again.** Grand Theft Auto VI, and any category with
   a lot of streams, could get stuck on "Couldn't load this category". One
   stream with no tags was enough to break the whole list.
+- **The new icon shows on your taskbar.** If you pinned PureTV, updating to
+  1.18.0 could leave the old square P on the taskbar, because Windows kept a
+  saved copy of it. Updating now refreshes it. Still seeing the old one?
+  Unpin PureTV and pin it again.
 
 ## Android 1.6.0 - 2026-12-02
 
