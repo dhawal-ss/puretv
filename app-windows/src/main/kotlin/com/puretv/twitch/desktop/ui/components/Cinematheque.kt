@@ -64,6 +64,7 @@ import com.puretv.twitch.core.model.MessagePart
 import com.puretv.twitch.desktop.ui.chat.LocalChatAppearance
 import com.puretv.twitch.desktop.ui.emotes.AnimatedEmote
 import com.puretv.twitch.core.chat.BadgeIndex
+import com.puretv.twitch.core.chat.canReplyTo
 import com.puretv.twitch.desktop.ui.emotes.LocalEmoteAnimation
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.puretv.twitch.desktop.ui.theme.LocalQuietMotion
@@ -521,7 +522,9 @@ fun ChatMessageRow(
                 }
             }
         }
-        if (onReply != null) {
+        // Only a real Twitch message takes a reply: not our own echoed lines (no Twitch
+        // id yet) nor a deleted one. Twitch refuses any other parent id.
+        if (onReply != null && message.canReplyTo()) {
             IconButton(
                 onClick = { onReply(message) },
                 modifier = Modifier.size(18.dp),

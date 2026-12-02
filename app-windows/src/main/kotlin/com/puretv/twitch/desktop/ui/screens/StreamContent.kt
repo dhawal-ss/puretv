@@ -801,7 +801,7 @@ private fun StreamScreen(
                                 when (chatTab) {
                                     ChatTab.Chat -> ChatMessageList(
                                         messages = state.chatMessages,
-                                        onReply = viewModel::startReply,
+                                        onReply = if (state.canChat) viewModel::startReply else null,
                                         modifier = Modifier.fillMaxSize(),
                                         namePaints = namePaints,
                                     )
@@ -811,7 +811,7 @@ private fun StreamScreen(
                                         } else {
                                             ChatMessageList(
                                                 messages = state.mentionMessages,
-                                                onReply = viewModel::startReply,
+                                                onReply = if (state.canChat) viewModel::startReply else null,
                                                 modifier = Modifier.fillMaxSize(),
                                                 namePaints = namePaints,
                                             )
@@ -1308,7 +1308,8 @@ private fun MentionsEmptyState(modifier: Modifier = Modifier) {
 @Composable
 internal fun ChatMessageList(
     messages: List<ChatMessage>,
-    onReply: (ChatMessage) -> Unit,
+    /** Null offers no Reply (signed out, or a replay of past chat). */
+    onReply: ((ChatMessage) -> Unit)?,
     modifier: Modifier = Modifier,
     /** 7TV name paints by Twitch user id; a lookup per row, nothing per frame. */
     namePaints: Map<String, SevenTvPaint> = emptyMap(),

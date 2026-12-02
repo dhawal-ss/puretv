@@ -13,6 +13,7 @@ import com.puretv.twitch.core.chat.TwitchChatClient
 import com.puretv.twitch.core.chat.applying
 import com.puretv.twitch.core.chat.batchedEvery
 import com.puretv.twitch.core.chat.buildSelfEcho
+import com.puretv.twitch.core.chat.canReplyTo
 import com.puretv.twitch.core.chat.localNoticeRow
 import com.puretv.twitch.core.chat.outgoingChatBody
 import com.puretv.twitch.core.emotes.EmoteRepository
@@ -98,8 +99,9 @@ class MultiChatSession(
         job = scope.launch { next.run() }
     }
 
+    /** Starts a reply to [message], when it is a real Twitch message (see [canReplyTo]). */
     fun startReply(message: ChatMessage) {
-        _state.update { it.copy(replyingTo = message) }
+        if (message.canReplyTo()) _state.update { it.copy(replyingTo = message) }
     }
 
     fun cancelReply() {

@@ -493,7 +493,7 @@ private fun MultiChatColumn(
                         key(replayOf.videoId) {
                             ChatMessageList(
                                 messages = if (replay.videoId == replayOf.videoId) replay.messages else emptyList(),
-                                onReply = {},
+                                onReply = null,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -501,7 +501,7 @@ private fun MultiChatColumn(
                         key(chat.channel) {
                             ChatMessageList(
                                 messages = chat.messages,
-                                onReply = viewModel::startReply,
+                                onReply = if (chat.canChat) viewModel::startReply else null,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }

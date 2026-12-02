@@ -17,6 +17,7 @@ import com.puretv.twitch.core.chat.ChatCommandHandler
 import com.puretv.twitch.core.chat.ChatCommandRoom
 import com.puretv.twitch.core.chat.ChatRoomModes
 import com.puretv.twitch.core.chat.ChatSendOutcome
+import com.puretv.twitch.core.chat.canReplyTo
 import com.puretv.twitch.core.chat.localNoticeRow
 import com.puretv.twitch.core.emotes.UserEmoteRepository
 import com.puretv.twitch.core.emotes.ownTwitchEmotes
@@ -923,8 +924,12 @@ class StreamViewModel(
 
     fun toggleMute() = vlcPlayer.toggleMute()
 
+    /**
+     * Starts a reply to [m]. Only a real Twitch message can be replied to: Twitch
+     * rejects any other parent id (our own echoed lines, system rows, deleted ones).
+     */
     fun startReply(m: ChatMessage) {
-        _state.update { it.copy(replyingTo = m) }
+        if (m.canReplyTo()) _state.update { it.copy(replyingTo = m) }
     }
 
     fun cancelReply() {
