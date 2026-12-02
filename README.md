@@ -15,6 +15,9 @@ No relay server, no account with us, no logging of what you watch.
 [![Android](https://img.shields.io/badge/Android-Download-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/dhawal-ss/puretv/releases/download/android-latest/PureTV-for-Twitch-Android.apk)
 [![Android TV](https://img.shields.io/badge/Android_TV_&_Fire_TV-Download-6441A5?style=for-the-badge&logo=androidtv&logoColor=white)](https://github.com/dhawal-ss/puretv/releases/download/tv-latest/PureTV-FireTV-AndroidTV.apk)
 
+<sub>Free, no ads, no tracking. If PureTV saves you from a few ad breaks, you can tip the developer.</sub><br>
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/H2N72BO3IY)
+
 <br>
 
 <img src="docs/images/champions-player.png" alt="PureTV playing the Pokemon World Championships with ads blocked and chat open" width="900">
@@ -163,6 +166,19 @@ Kotlin Multiplatform. A shared `core` module holds the API client, sign-in, ad-b
 Full setup, signing and release instructions live in **[docs/DEVELOPING.md](docs/DEVELOPING.md)**.
 
 The ad-block engine is a Kotlin port of [pixeltris/TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions) (`vaft`). The upstream version and hash it tracks are pinned in **[docs/ADBLOCK-REFERENCE.md](docs/ADBLOCK-REFERENCE.md)**; no third-party script is vendored, bundled or executed by any build.
+
+<br>
+
+## Support PureTV
+
+PureTV is built by one person, in spare time, and it will stay free: no ads, no
+accounts, no tracking. If it's earned a spot on your screen and you'd like to
+say thanks, a tip on Ko-fi goes straight into keeping it going.
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/H2N72BO3IY)
+
+Not in a position to tip? Starring the repo, reporting bugs and sharing ideas
+helps just as much.
 
 <br>
 
