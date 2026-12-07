@@ -1,6 +1,10 @@
 package com.puretv.twitch.desktop.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.runtime.key
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,73 +76,100 @@ fun FollowingContent(viewModel: FollowedRailViewModel, onOpenChannel: (String) -
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 40.dp),
     ) {
-        item { FollowingHeader() }
+        item(key = "header") { FollowingHeader() }
 
+        // Each state is its own keyed item, so the shimmer → follows (or → a message) swap
+        // is a cross-fade, and the Offline section eases down when the live block grows.
         when {
-            !state.isLoggedIn -> item {
-                Spacer(Modifier.height(32.dp))
-                SignedOutPanel(onSignIn)
+            !state.isLoggedIn -> item(key = "signed_out") {
+                Column(stateMotion()) {
+                    Spacer(Modifier.height(32.dp))
+                    SignedOutPanel(onSignIn)
+                }
             }
 
             // isLoading is only ever true while there's no data yet (see
             // FollowedRailViewModel.loadOnce), so this never flashes on the poll.
-            state.isLoading && noData -> item {
-                Spacer(Modifier.height(32.dp))
-                LoadingGrid()
+            state.isLoading && noData -> item(key = "loading") {
+                Column(Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = PureTvMotion.itemFadeOut())) {
+                    Spacer(Modifier.height(32.dp))
+                    LoadingGrid()
+                }
             }
 
-            state.errored && noData -> item {
-                Spacer(Modifier.height(32.dp))
-                MessagePanel(
-                    title = "Couldn't load your follows",
-                    message = state.errorReason ?: "The last request failed. Check your connection and try again.",
-                    actionLabel = "Try again",
-                    onAction = { viewModel.refresh() },
-                )
+            state.errored && noData -> item(key = "error") {
+                Column(stateMotion()) {
+                    Spacer(Modifier.height(32.dp))
+                    MessagePanel(
+                        title = "Couldn't load your follows",
+                        message = state.errorReason ?: "The last request failed. Check your connection and try again.",
+                        actionLabel = "Try again",
+                        onAction = { viewModel.refresh() },
+                    )
+                }
             }
 
-            noData -> item {
-                Spacer(Modifier.height(32.dp))
-                MessagePanel(
-                    title = "No follows yet",
-                    message = "Channels you follow on Twitch will show up here, live ones first.",
-                )
+            noData -> item(key = "empty") {
+                Column(stateMotion()) {
+                    Spacer(Modifier.height(32.dp))
+                    MessagePanel(
+                        title = "No follows yet",
+                        message = "Channels you follow on Twitch will show up here, live ones first.",
+                    )
+                }
             }
 
             else -> {
-                item {
-                    Spacer(Modifier.height(32.dp))
-                    LiveSectionHeader(count = state.live.size, layout = layout, onLayoutChange = { layout = it })
-                    Spacer(Modifier.height(18.dp))
-                    when {
-                        state.live.isEmpty() -> Text(
-                            "None of your follows are live right now.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.onSurfaceVariant,
-                        )
-                        layout == FollowingLayout.GRID -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            state.live.chunked(4).forEach { chunk ->
-                                LiveGridRow(chunk, onOpenChannel)
+                item(key = "live") {
+                    Column(stateMotion()) {
+                        Spacer(Modifier.height(32.dp))
+                        LiveSectionHeader(count = state.live.size, layout = layout, onLayoutChange = { layout = it })
+                        Spacer(Modifier.height(18.dp))
+                        // Grid ↔ List (and nobody live ↔ someone live) cross-fades while the
+                        // block eases to its new height, instead of a hard cut.
+                        val shown = if (state.live.isEmpty()) null else layout
+                        AnimatedContent(
+                            targetState = shown,
+                            transitionSpec = { PureTvMotion.contentSwap() },
+                            label = "liveLayout",
+                        ) { mode ->
+                            when (mode) {
+                                null -> Text(
+                                    "None of your follows are live right now.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = c.onSurfaceVariant,
+                                )
+                                FollowingLayout.GRID -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    state.live.chunked(4).forEach { chunk ->
+                                        LiveGridRow(chunk, onOpenChannel)
+                                    }
+                                }
+                                FollowingLayout.LIST -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    state.live.forEach { row -> LiveListRow(row, onClick = { onOpenChannel(row.login) }) }
+                                }
                             }
-                        }
-                        else -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            state.live.forEach { row -> LiveListRow(row, onClick = { onOpenChannel(row.login) }) }
                         }
                     }
                 }
 
                 if (state.offline.isNotEmpty()) {
-                    item {
-                        Spacer(Modifier.height(36.dp))
-                        Text("Offline · ${state.offline.size}", style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
-                        Spacer(Modifier.height(16.dp))
-                        OfflineList(state.offline, onOpenChannel)
+                    item(key = "offline") {
+                        Column(stateMotion()) {
+                            Spacer(Modifier.height(36.dp))
+                            Text("Offline · ${state.offline.size}", style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
+                            Spacer(Modifier.height(16.dp))
+                            OfflineList(state.offline, onOpenChannel)
+                        }
                     }
                 }
             }
         }
     }
 }
+
+/** A state block of the page: fades in when it replaces another, eases when the block above changes height. */
+private fun LazyItemScope.stateMotion(): Modifier =
+    Modifier.animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut())
 
 @Composable
 private fun FollowingHeader() {
@@ -330,9 +361,12 @@ private fun OfflineList(rows: List<FollowRow>, onOpenChannel: (String) -> Unit) 
         modifier = Modifier
             .fillMaxWidth()
             .clip(PureTvTheme.shapes.cardShape)
-            .background(c.surfaceLow),
+            .background(c.surfaceLow)
+            // A follow going live leaves this list on the next poll: the container closes
+            // the gap smoothly rather than everything below it jumping up a row.
+            .animateContentSize(PureTvMotion.resize()),
     ) {
-        rows.forEach { row -> OfflineRow(row, onClick = { onOpenChannel(row.login) }) }
+        rows.forEach { row -> key(row.login) { OfflineRow(row, onClick = { onOpenChannel(row.login) }) } }
     }
 }
 

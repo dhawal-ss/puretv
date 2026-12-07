@@ -1,7 +1,6 @@
 package com.puretv.twitch.desktop.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.core.model.VideoInfo
 import com.puretv.twitch.core.model.VideoType
+import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.core.repository.ChannelRepository
 import com.puretv.twitch.core.repository.VodRepository
 import com.puretv.twitch.desktop.player.formatTimecode
@@ -49,7 +49,11 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.desktop.ui.components.ExpressiveChipRow
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.puretv.twitch.desktop.ui.components.expressiveClickable
+import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
+import com.puretv.twitch.desktop.ui.theme.fadeInOnEnter
 import com.puretv.twitch.desktop.ui.theme.PureTvType
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
@@ -155,6 +159,9 @@ fun VodPickerPanel(
             }
             ExpressiveButton(text = "Find videos", onClick = ::submit, size = ExpressiveButtonSize.Medium, icon = ExpressiveIcons.Search)
         }
+        // This panel sits above the multi-stream video tiles, so nothing here animates its
+        // height (the tiles would resize every frame): each state just fades in, in the layer,
+        // when it replaces the one before.
         if (channelLogin.isNotEmpty()) {
             ExpressiveChipRow(
                 options = PICKER_FILTERS,
@@ -164,35 +171,46 @@ fun VodPickerPanel(
                     filter = it
                     scope.launch { load(channelLogin, it) }
                 },
+                modifier = Modifier.fadeInOnEnter(),
             )
         }
         when {
-            loading -> Text("Loading...", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            status != null -> Text(status!!, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            loading -> Text("Loading...", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fadeInOnEnter())
+            status != null -> Text(status!!, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fadeInOnEnter())
             videos.isNotEmpty() -> Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fadeInOnEnter().fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 videos.forEach { v ->
+                    // The same card feedback as everywhere else (lift, rounder corners, press-in,
+                    // hand cursor) in place of a bare ripple. All of it runs in the layer.
+                    val interaction = remember { MutableInteractionSource() }
                     Column(
                         modifier = Modifier
                             .width(168.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(c.surfaceHigh)
-                            .clickable {
-                                onPick(
-                                    TileSource.Vod(
-                                        videoId = v.id,
-                                        title = v.title,
-                                        channelLogin = v.userLogin.ifBlank { channelLogin },
-                                        kind = VodKind.from(v.type),
-                                        thumbnailUrl = v.thumbnailUrl,
-                                    ),
-                                )
-                            },
+                            .expressiveClickable(
+                                interaction = interaction,
+                                onClick = {
+                                    onPick(
+                                        TileSource.Vod(
+                                            videoId = v.id,
+                                            title = v.title,
+                                            channelLogin = v.userLogin.ifBlank { channelLogin },
+                                            kind = VodKind.from(v.type),
+                                            thumbnailUrl = v.thumbnailUrl,
+                                        ),
+                                    )
+                                },
+                                restRadius = 16.dp,
+                                hoverRadius = PureTvTheme.shapes.cardMorph,
+                                color = c.surfaceHigh,
+                                hoverColor = c.surfaceHighest,
+                                lift = 3.dp,
+                                pressScale = PureTvMotion.CardPressScale,
+                            ),
                     ) {
                         Box(Modifier.fillMaxWidth().height(94.dp)) {
-                            CoverImage(imageUrl = v.thumbnailUrl, seed = v.id, contentDescription = v.title, modifier = Modifier.size(168.dp, 94.dp))
+                            CoverImage(imageUrl = VodFormat.thumbnail(v.thumbnailUrl), seed = v.id, contentDescription = v.title, modifier = Modifier.size(168.dp, 94.dp))
                             Text(
                                 formatTimecode(v.durationSeconds * 1000),
                                 style = PureTvType.dataSmall,

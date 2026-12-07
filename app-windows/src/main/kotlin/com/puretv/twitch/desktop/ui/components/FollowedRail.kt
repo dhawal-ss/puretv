@@ -34,7 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 import com.puretv.twitch.core.follows.FollowRow
 import com.puretv.twitch.desktop.ui.FollowedRailState
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
@@ -93,13 +93,17 @@ fun FollowedRail(
         // Explicit loading bar while the first load (cold start OR just-signed-in) is in flight.
         // isLoading is only true when there's no data yet, so this never flashes on the 60s poll
         // refresh once the list is populated.
-        if (state.isLoading) {
-            LinearProgressIndicator(
-                color = c.primary,
-                trackColor = c.outlineVariant,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 26.dp).height(2.dp),
-            )
-            Spacer(Modifier.height(8.dp))
+        // It folds away when the list lands instead of yanking the list up 10dp in one frame.
+        // (The rail sits beside the video, never over it, so its own height may animate.)
+        AnimatedReveal(Unit.takeIf { state.isLoading }) {
+            Column {
+                LinearProgressIndicator(
+                    color = c.primary,
+                    trackColor = c.outlineVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 26.dp).height(2.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
         }
 
         // LazyColumn (not Column+verticalScroll): only on-screen rows compose, so a power
@@ -111,19 +115,36 @@ fun FollowedRail(
             when {
                 // Distinguish first-load-in-flight and load-failure from a genuinely
                 // empty follow list, so neither is mistaken for "nobody's live".
-                state.isLoading && noData -> item { LoadingSkeleton() }
-                state.errored && noData -> item {
-                    Text("Couldn't load follows", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                // Keyed, so the skeleton fades out as the rows (or a message) fade in.
+                state.isLoading && noData -> item(key = "loading") {
+                    LoadingSkeleton(Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = PureTvMotion.itemFadeOut()))
                 }
-                state.live.isEmpty() -> item {
-                    Text("No followed channels live", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                state.errored && noData -> item(key = "error") {
+                    Text(
+                        "Couldn't load follows",
+                        color = c.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut())
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
+                state.live.isEmpty() -> item(key = "none_live") {
+                    Text(
+                        "No followed channels live",
+                        color = c.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut())
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
                 }
                 // Keyed by login (live + offline are disjoint, so keys stay unique across both).
                 else -> items(state.live, key = { it.login }) { Box(Modifier.animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut())) { RailEntry(it) } }
             }
 
             if (state.offline.isNotEmpty()) {
-                item { OfflineToggleRow(expanded = state.offlineExpanded, count = state.offline.size, onClick = onToggleOffline) }
+                item(key = "offline_toggle") { OfflineToggleRow(expanded = state.offlineExpanded, count = state.offline.size, onClick = onToggleOffline) }
                 if (state.offlineExpanded) {
                     items(state.offline, key = { it.login }) { Box(Modifier.animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut())) { RailEntry(it) } }
                 }
@@ -194,9 +215,10 @@ private fun FollowRowItem(row: FollowRow, alerts: Boolean, onClick: () -> Unit) 
                 )
             }
         } else {
-            AsyncImage(
-                model = avatar,
+            SoftImage(
+                url = avatar,
                 contentDescription = row.displayName,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.size(28.dp).clip(CircleShape),
             )
         }
@@ -225,7 +247,8 @@ private fun FollowRowItem(row: FollowRow, alerts: Boolean, onClick: () -> Unit) 
         }
 
         if (row.isLive) {
-            Text(formatViewerCount(row.viewerCount), style = PureTvType.dataSmall, color = c.onSurfaceVariant)
+            // The 60s poll moves the count: it rolls to the new figure instead of snapping.
+            AnimatedCountText(formatViewerCount(row.viewerCount), style = PureTvType.dataSmall, color = c.onSurfaceVariant, rank = row.viewerCount.toLong())
         }
     }
 }
@@ -266,8 +289,8 @@ private fun OfflineToggleRow(expanded: Boolean, count: Int, onClick: () -> Unit)
  * as "working" rather than empty. Same shimmer as every other loading state.
  */
 @Composable
-private fun LoadingSkeleton(rows: Int = 5) {
-    Column {
+private fun LoadingSkeleton(modifier: Modifier = Modifier, rows: Int = 5) {
+    Column(modifier) {
         repeat(rows) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),

@@ -40,7 +40,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -54,7 +53,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import coil3.compose.AsyncImage
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.graphics.TransformOrigin
+import com.puretv.twitch.desktop.ui.theme.PureTvMotion
+import com.puretv.twitch.desktop.ui.theme.popIn
 import com.puretv.twitch.core.chat.ChatUserCard
 import com.puretv.twitch.core.chat.messagesFrom
 import com.puretv.twitch.core.model.ChatMessage
@@ -152,6 +154,9 @@ private fun UserCardBody(
 
     Column(
         modifier = modifier
+            // Opens with a short fade and settle instead of appearing in one frame. It is drawn
+            // over the chat column only (never the video), so a layer transform is safe here.
+            .popIn(TransformOrigin.Center)
             .clip(shapes.cardShape)
             .background(c.surfaceHighest)
             .border(1.dp, c.outlineVariant, shapes.cardShape)
@@ -160,10 +165,11 @@ private fun UserCardBody(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.size(56.dp).clip(CircleShape).background(c.surfaceHigh)) {
                 card.profile?.profileImageUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                    AsyncImage(
-                        model = url,
+                    // Fades in over the circle's own surfaceHigh fill once the profile lands.
+                    SoftImage(
+                        url = url,
                         contentDescription = null,
-                        contentScale = ContentScale.Crop,
+                        placeholder = Color.Transparent,
                         modifier = Modifier.size(56.dp),
                     )
                 }
@@ -270,7 +276,15 @@ private fun FactRow(label: String, value: String) {
     val c = PureTvTheme.colors
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
+        // "Loading…" gives way to the answer with a cross-fade rather than a swap.
+        AnimatedContent(
+            targetState = value,
+            transitionSpec = { PureTvMotion.contentSwap() },
+            contentAlignment = Alignment.TopEnd,
+            label = "factValue",
+        ) { shown ->
+            Text(shown, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
+        }
     }
 }
 

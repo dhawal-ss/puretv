@@ -9,7 +9,19 @@ import com.puretv.twitch.desktop.player.RtxHdrState
 import com.puretv.twitch.desktop.player.RtxVideoStatus
 import com.puretv.twitch.desktop.player.SuperResolutionState
 import com.puretv.twitch.desktop.ui.components.RtxVideoText
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
+import com.puretv.twitch.desktop.ui.components.AnimatedReveal
+import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -132,17 +144,21 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
 
         // Only on a PC with an NVIDIA RTX card. Read off the UI thread: the first read runs `reg query`.
         val rtxGpuName by produceState<String?>(null) { value = withContext(Dispatchers.IO) { RtxGpu.name } }
-        rtxGpuName?.let { gpu ->
-            val rtxStatus by remember { koin.get<DesktopPlayerProvider>().rtxStatusIfCreated() }.collectAsState()
-            RtxVideoPanel(
-                gpuName = gpu,
-                status = rtxStatus,
-                superResolution = state.settings.rtxSuperResolution,
-                onSuperResolutionChange = viewModel::setRtxSuperResolution,
-                hdr = state.settings.rtxHdr.takeIf { koin.get<DesktopPlayerProvider>().offersRtxHdr() },
-                onHdrChange = viewModel::setRtxHdr,
-            )
-            Spacer(Modifier.height(16.dp))
+        // The GPU check lands a moment after the page opens: the panel eases open instead of
+        // shoving every panel below it down in one frame.
+        AnimatedReveal(rtxGpuName) { gpu ->
+            Column {
+                val rtxStatus by remember { koin.get<DesktopPlayerProvider>().rtxStatusIfCreated() }.collectAsState()
+                RtxVideoPanel(
+                    gpuName = gpu,
+                    status = rtxStatus,
+                    superResolution = state.settings.rtxSuperResolution,
+                    onSuperResolutionChange = viewModel::setRtxSuperResolution,
+                    hdr = state.settings.rtxHdr.takeIf { koin.get<DesktopPlayerProvider>().offersRtxHdr() },
+                    onHdrChange = viewModel::setRtxHdr,
+                )
+                Spacer(Modifier.height(16.dp))
+            }
         }
 
         ChatPanel(
@@ -294,13 +310,19 @@ private fun ColourSwatch(variant: ThemeVariant, selected: Boolean, onClick: () -
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (selected) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // The check grows in beside the name as the ring arrives, rather than the
+                // name jumping sideways. Its gap lives inside it so the spacing goes with it.
+                AnimatedVisibility(
+                    visible = selected,
+                    enter = fadeIn(PureTvMotion.fade(PureTvMotion.Fast)) + expandHorizontally(PureTvMotion.resize(), expandFrom = Alignment.Start),
+                    exit = fadeOut(PureTvMotion.fade(PureTvMotion.Fast)) + shrinkHorizontally(PureTvMotion.resize(), shrinkTowards = Alignment.Start),
+                ) {
                     Icon(
                         ExpressiveIcons.CheckCircle,
                         contentDescription = null,
                         tint = vc.primary,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.padding(end = 8.dp).size(20.dp),
                     )
                 }
                 Text(variant.displayName, style = MaterialTheme.typography.titleMedium, color = vc.onSurface)
@@ -388,8 +410,10 @@ private fun PlaybackPanel(
             // the difference is clear before trying them. Offered while it is off too (a
             // strength picked then is kept for when it is turned on), dimmed to say so.
             Spacer(Modifier.height(16.dp))
+            // Dims and brightens with the switch instead of flicking.
+            val levellingAlpha by animateFloatAsState(if (audioNormalizer) 1f else 0.6f, PureTvMotion.effects(), label = "levellingAlpha")
             Column(
-                modifier = Modifier.alpha(if (audioNormalizer) 1f else 0.6f),
+                modifier = Modifier.graphicsLayer { alpha = levellingAlpha },
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 SegmentedToggle(
@@ -400,10 +424,15 @@ private fun PlaybackPanel(
                 )
                 Spacer(Modifier.height(8.dp))
                 AudioLevelling.entries.forEach { level ->
+                    val ink by animateColorAsState(
+                        if (audioNormalizer && level == audioLevelling) c.onSurface else c.onSurfaceVariant,
+                        PureTvMotion.effects(),
+                        label = "levelInk",
+                    )
                     Text(
                         "${level.label}: ${level.description}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (audioNormalizer && level == audioLevelling) c.onSurface else c.onSurfaceVariant,
+                        color = ink,
                     )
                 }
             }
@@ -556,19 +585,22 @@ private fun NotificationsPanel(
     val trayAvailable = remember { isTraySupported }
     val startupAvailable = remember { LoginStartup.isAvailable }
     ExpressivePanel {
-        Column {
+        // Removing a channel (or turning them all off) closes the gap smoothly.
+        Column(Modifier.animateContentSize(PureTvMotion.resize())) {
             Text("Notifications", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(20.dp))
-            if (showNote) {
-                SettingsRow(label = "Alerts are now per channel", description = "Open a channel and tap the bell.") {
-                    ExpressiveButton(
-                        text = "Got it",
-                        onClick = onDismissNote,
-                        style = ExpressiveButtonStyle.Outlined,
-                        size = ExpressiveButtonSize.Small,
-                    )
+            AnimatedReveal(Unit.takeIf { showNote }) {
+                Column {
+                    SettingsRow(label = "Alerts are now per channel", description = "Open a channel and tap the bell.") {
+                        ExpressiveButton(
+                            text = "Got it",
+                            onClick = onDismissNote,
+                            style = ExpressiveButtonStyle.Outlined,
+                            size = ExpressiveButtonSize.Small,
+                        )
+                    }
+                    ExpressiveDivider(Modifier.padding(vertical = 24.dp))
                 }
-                ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             }
             if (!trayAvailable) {
                 Text(
@@ -689,16 +721,23 @@ private fun AccountPanel(isLoggedIn: Boolean, username: String?, onLogOut: () ->
         Column {
             Text("Account", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(20.dp))
-            if (isLoggedIn) {
-                SettingsRow(label = "Signed in", description = username ?: "(unknown)") {
-                    ExpressiveButton(text = "Log out", onClick = onLogOut, style = ExpressiveButtonStyle.Outlined)
+            // Logging out cross-fades to the signed-out line while the panel eases shorter.
+            AnimatedContent(
+                targetState = isLoggedIn,
+                transitionSpec = { PureTvMotion.contentSwap() },
+                label = "accountState",
+            ) { signedIn ->
+                if (signedIn) {
+                    SettingsRow(label = "Signed in", description = username ?: "(unknown)") {
+                        ExpressiveButton(text = "Log out", onClick = onLogOut, style = ExpressiveButtonStyle.Outlined)
+                    }
+                } else {
+                    Text(
+                        "Not signed in. Open the Account tab to sign in with Twitch.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.onSurfaceVariant,
+                    )
                 }
-            } else {
-                Text(
-                    "Not signed in. Open the Account tab to sign in with Twitch.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.onSurfaceVariant,
-                )
             }
         }
     }
@@ -718,7 +757,8 @@ private fun AboutPanel(
 ) {
     val c = PureTvTheme.colors
     ExpressivePanel {
-        Column {
+        // Update checks and the copied note change the panel's height; it eases rather than jumps.
+        Column(Modifier.animateContentSize(PureTvMotion.resize())) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

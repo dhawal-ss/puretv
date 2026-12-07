@@ -11,6 +11,8 @@ import androidx.compose.ui.awt.SwingPanel
 import androidx.compose.ui.graphics.Color as ComposeColor
 import java.awt.BorderLayout
 import java.awt.Color
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.awt.event.HierarchyEvent
 import java.awt.event.HierarchyListener
 import java.awt.event.MouseAdapter
@@ -76,7 +78,41 @@ fun VlcPlayerView(
     // time. For VLC this is a no-op (it tolerates re-attach).
     val canvas = remember { VideoCanvas(onRemove = { vlcPlayer.detachFromPanel() }) }
     val panel = remember {
-        JPanel(BorderLayout()).apply {
+        object : JPanel(BorderLayout()) {
+            // SwingPanel puts this panel inside a wrapper of its own (a plain JPanel with no
+            // layout and Swing's default light-grey background). SwingPanel's `background`
+            // below only reaches THIS panel, and the wrapper sizes its child a frame after
+            // it has resized itself, so on every resize (fullscreen, maximize, chat toggling)
+            // the uncovered part of the wrapper showed as a light-grey slab beside the old
+            // frame. Paint the wrapper black and have this panel follow its size in the same pass.
+            private val followParent = object : ComponentAdapter() {
+                override fun componentResized(e: ComponentEvent) {
+                    val p = e.component
+                    if (width != p.width || height != p.height) setBounds(0, 0, p.width, p.height)
+                }
+            }
+
+            override fun addNotify() {
+                super.addNotify()
+                parent?.let {
+                    it.removeComponentListener(followParent)
+                    it.addComponentListener(followParent)
+                }
+                // The wrapper and Compose's interop containers above it, up to the window's
+                // root: wherever the video lags a resize, what shows through is black, never
+                // Swing's default light grey. Compose draws over all of them everywhere else.
+                var p: java.awt.Container? = parent
+                while (p != null && p !is javax.swing.JRootPane && p !is java.awt.Window) {
+                    p.background = Color.BLACK
+                    p = p.parent
+                }
+            }
+
+            override fun removeNotify() {
+                parent?.removeComponentListener(followParent)
+                super.removeNotify()
+            }
+        }.apply {
             background = Color.BLACK
             // Neither the Canvas (above) nor its Swing wrapper may accept keyboard
             // focus. If AWT ever routes focus into this interop hierarchy, Compose's

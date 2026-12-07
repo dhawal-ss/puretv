@@ -52,7 +52,6 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -175,7 +174,10 @@ fun DuotoneFill(seed: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Cover image with duotone fallback behind it; fills its parent. */
+/**
+ * Cover image with duotone fallback behind it; fills its parent. The picture fades in
+ * over the duotone (see [SoftImage]) rather than popping onto it.
+ */
 @Composable
 fun CoverImage(
     imageUrl: String?,
@@ -186,10 +188,10 @@ fun CoverImage(
     Box(modifier) {
         DuotoneFill(seed, Modifier.matchParentSizeSafe())
         if (!imageUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = imageUrl,
+            SoftImage(
+                url = imageUrl,
                 contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
+                placeholder = Color.Transparent,
                 modifier = Modifier.fillMaxSize(),
             )
         }

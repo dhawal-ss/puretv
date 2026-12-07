@@ -14,6 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import com.puretv.twitch.desktop.ui.theme.popIn
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -183,10 +185,14 @@ fun ContextMenuPopup(host: ContextMenuHost) {
         onDismissRequest = { host.dismiss() },
         properties = PopupProperties(focusable = true, dismissOnBackPress = true, dismissOnClickOutside = true),
     ) {
+        // Keyed by the request, so a second right-click replays the entrance at the new spot.
+        // The menu is kept clear of the video surface (keepLeftOf), so a layer fade is safe.
+        key(request) {
         Column(
             modifier = Modifier
                 .width(MENU_WIDTH)
                 .padding(4.dp)
+                .popIn()
                 .background(c.surfaceHighest, shapes.cardShape)
                 .padding(vertical = 6.dp, horizontal = 6.dp),
         ) {
@@ -219,6 +225,7 @@ fun ContextMenuPopup(host: ContextMenuHost) {
                     )
                 }
             }
+        }
         }
     }
 }

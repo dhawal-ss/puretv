@@ -1,6 +1,7 @@
 package com.puretv.twitch.desktop.ui.components
 
 import androidx.compose.foundation.background
+import com.puretv.twitch.desktop.ui.theme.popIn
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -206,6 +207,7 @@ fun FollowButton(
             ExpressiveButton(
                 text = label,
                 onClick = onClick,
+                // "Follow" → "Following" widens the pill; ExpressiveButton eases its own width.
                 modifier = Modifier.semantics { contentDescription = describe(control, kind, menus) },
                 style = if (following) ExpressiveButtonStyle.Tonal else notFollowedStyle,
                 size = size,
@@ -247,6 +249,7 @@ private fun FollowMenu(control: FollowControl, onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .width(MENU_WIDTH)
+                .popIn()
                 .background(c.surfaceHighest, PureTvTheme.shapes.cardShape)
                 .padding(6.dp),
         ) {

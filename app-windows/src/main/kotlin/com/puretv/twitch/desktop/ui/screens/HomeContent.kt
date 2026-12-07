@@ -1,6 +1,11 @@
 package com.puretv.twitch.desktop.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import com.puretv.twitch.desktop.ui.components.AnimatedCountText
+import com.puretv.twitch.desktop.ui.components.AnimatedReveal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -129,34 +134,50 @@ fun HomeContent(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        // Every section is keyed and animated as a lazy item, so loading → content is a
+        // cross-fade: the skeletons fade out where they stood while the sections fade in,
+        // and a shelf that turns up later (continue watching, follows) eases the rest down
+        // instead of shoving it.
         when {
             state.isLoading -> {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    SectionHeading(title = "Live now")
+                item(key = "loading_heading", span = { GridItemSpan(maxLineSpan) }) {
+                    SectionHeading(title = "Live now", modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = PureTvMotion.itemFadeOut()))
                 }
-                gridItems(List(8) { it }, key = { it }) { StreamCardSkeleton() }
+                gridItems(List(8) { it }, key = { "skeleton_$it" }) {
+                    StreamCardSkeleton(Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = PureTvMotion.itemFadeOut()))
+                }
             }
 
             else -> {
                 val hero = featuredStream(state.following, state.topStreams)
                 if (hero != null) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        // The same follow state the channel page and stream header use.
-                        val follow = rememberFollowControl(koin, hero.userId, hero.login, hero.userName)
-                        HomeHero(
-                            hero = hero,
-                            follow = follow,
-                            onWatch = {
-                                flipOrigin.record(emptyList()) // flips use the live follows
-                                onOpenChannel(hero.login)
-                            },
-                        )
+                    item(key = "hero", span = { GridItemSpan(maxLineSpan) }) {
+                        // A new spotlight (a follow went live, the top stream changed) cross-fades
+                        // in place rather than swapping under the cursor.
+                        AnimatedContent(
+                            targetState = hero,
+                            contentKey = { it.login },
+                            transitionSpec = { PureTvMotion.contentSwap() },
+                            label = "homeHero",
+                            modifier = sectionMotion(),
+                        ) { shown ->
+                            // The same follow state the channel page and stream header use.
+                            val follow = rememberFollowControl(koin, shown.userId, shown.login, shown.userName)
+                            HomeHero(
+                                hero = shown,
+                                follow = follow,
+                                onWatch = {
+                                    flipOrigin.record(emptyList()) // flips use the live follows
+                                    onOpenChannel(shown.login)
+                                },
+                            )
+                        }
                     }
                 }
 
                 if (continueItems.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Column(Modifier.padding(top = 20.dp)) {
+                    item(key = "continue", span = { GridItemSpan(maxLineSpan) }) {
+                        Column(sectionMotion().padding(top = 20.dp)) {
                             SectionHeading(title = "Continue watching")
                             Spacer(Modifier.height(16.dp))
                             LazyRow(
@@ -169,6 +190,8 @@ fun HomeContent(
                                         width = continueCardWidth(index),
                                         onClick = { onResumeVod(VodLaunch(p.vodId, p.channelLogin, p.title, p.thumbnailUrl)) },
                                         onRemove = { watchStore.remove(p.vodId) },
+                                        // Removing a card fades it out while the rest slide over.
+                                        modifier = Modifier.animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut()),
                                     )
                                 }
                             }
@@ -177,8 +200,8 @@ fun HomeContent(
                 }
 
                 if (state.following.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Column(Modifier.padding(top = 20.dp)) {
+                    item(key = "following", span = { GridItemSpan(maxLineSpan) }) {
+                        Column(sectionMotion().padding(top = 20.dp)) {
                             SectionHeading(title = "From channels you follow")
                             Spacer(Modifier.height(16.dp))
                             LazyRow(
@@ -198,7 +221,9 @@ fun HomeContent(
                                             flipOrigin.record(emptyList()) // flips use the live follows
                                             onOpenChannel(ch.login)
                                         },
-                                        modifier = Modifier.width(240.dp).prewarmStreamOnHover(ch.login, live = ch.isLive).channelWindowMenu(ch.login, ch.isLive),
+                                        modifier = Modifier
+                                            .animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut())
+                                            .width(240.dp).prewarmStreamOnHover(ch.login, live = ch.isLive).channelWindowMenu(ch.login, ch.isLive),
                                     )
                                 }
                             }
@@ -209,14 +234,14 @@ fun HomeContent(
                 // Signed out, Home still fills from the public directory; the
                 // one thing missing is the viewer's own follows, so ask gently.
                 if (!state.isLoggedIn) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        SignInPrompt(onSignIn = onSignIn, modifier = Modifier.padding(top = 20.dp))
+                    item(key = "sign_in", span = { GridItemSpan(maxLineSpan) }) {
+                        SignInPrompt(onSignIn = onSignIn, modifier = sectionMotion().padding(top = 20.dp))
                     }
                 }
 
                 if (!state.isLoggedIn && state.topGames.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Column(Modifier.padding(top = 20.dp)) {
+                    item(key = "games", span = { GridItemSpan(maxLineSpan) }) {
+                        Column(sectionMotion().padding(top = 20.dp)) {
                             SectionHeading(title = "Popular categories", actionLabel = "See all", onAction = onOpenBrowse)
                             Spacer(Modifier.height(16.dp))
                             LazyRow(
@@ -238,8 +263,8 @@ fun HomeContent(
                 }
 
                 if (state.topStreams.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        SectionHeading(title = "Live now", modifier = Modifier.padding(top = 20.dp))
+                    item(key = "live_heading", span = { GridItemSpan(maxLineSpan) }) {
+                        SectionHeading(title = "Live now", modifier = sectionMotion().padding(top = 20.dp))
                     }
                     gridItemsIndexed(state.topStreams, key = { _, it -> "live_${it.id}" }) { index, stream ->
                         StreamGridCard(
@@ -261,27 +286,29 @@ fun HomeContent(
                         )
                     }
                 } else if (state.following.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        when {
-                            state.isLoggedIn -> EditorialEmptyState(
-                                kicker = "Nothing live",
-                                title = "No live streams right now",
-                                message = "Your session may have expired. Try signing in again from the Account tab.",
-                            )
-                            state.loadFailed -> EditorialEmptyState(
-                                kicker = "Live now",
-                                title = "Couldn't load live channels",
-                                message = "Check your connection and try again.",
-                                actionLabel = "Retry",
-                                onAction = { viewModel.refresh() },
-                            )
-                            else -> EditorialEmptyState(
-                                kicker = "Nothing live",
-                                title = "No live streams right now",
-                                message = "Check back in a moment.",
-                                actionLabel = "Refresh",
-                                onAction = { viewModel.refresh() },
-                            )
+                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                        Box(sectionMotion()) {
+                            when {
+                                state.isLoggedIn -> EditorialEmptyState(
+                                    kicker = "Nothing live",
+                                    title = "No live streams right now",
+                                    message = "Your session may have expired. Try signing in again from the Account tab.",
+                                )
+                                state.loadFailed -> EditorialEmptyState(
+                                    kicker = "Live now",
+                                    title = "Couldn't load live channels",
+                                    message = "Check your connection and try again.",
+                                    actionLabel = "Retry",
+                                    onAction = { viewModel.refresh() },
+                                )
+                                else -> EditorialEmptyState(
+                                    kicker = "Nothing live",
+                                    title = "No live streams right now",
+                                    message = "Check back in a moment.",
+                                    actionLabel = "Refresh",
+                                    onAction = { viewModel.refresh() },
+                                )
+                            }
                         }
                     }
                 }
@@ -289,6 +316,10 @@ fun HomeContent(
         }
     }
 }
+
+/** A full-width Home section: fades in when it arrives after the first layout, and eases when others push it. */
+private fun LazyGridItemScope.sectionMotion(): Modifier =
+    Modifier.animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut())
 
 /**
  * The signed-out nudge: one slim panel, copy on the left and a Sign in button
@@ -432,10 +463,11 @@ private fun HomeHero(
                     )
                 }
                 Text("·", color = c.onSurface.copy(alpha = 0.5f))
-                Text(
+                AnimatedCountText(
                     "${formatViewerCount(hero.viewerCount)} watching",
                     style = PureTvType.data,
                     color = c.onSurface.copy(alpha = 0.82f),
+                    rank = hero.viewerCount.toLong(),
                 )
             }
             Spacer(Modifier.height(28.dp))
@@ -449,9 +481,11 @@ private fun HomeHero(
                 )
                 FollowButton(follow, size = ExpressiveButtonSize.XLarge)
             }
-            follow?.message?.let { message ->
-                Spacer(Modifier.height(10.dp))
-                Text(message, style = MaterialTheme.typography.bodyMedium, color = c.onSurface.copy(alpha = 0.82f))
+            AnimatedReveal(follow?.message) { message ->
+                Column {
+                    Spacer(Modifier.height(10.dp))
+                    Text(message, style = MaterialTheme.typography.bodyMedium, color = c.onSurface.copy(alpha = 0.82f))
+                }
             }
         }
     }
@@ -478,10 +512,13 @@ private fun ContinueWatchingCard(
     val showText = width >= 150.dp
     val showMeta = width >= 250.dp
     val wide = width >= 400.dp
+    // The tier width follows the card's place on the shelf; when one is removed the next
+    // grows into its slot instead of snapping wider. A tween: it feeds layout.
+    val shownWidth by animateDpAsState(width, PureTvMotion.resize(), label = "continueWidth")
 
     Box(
         modifier
-            .width(width)
+            .width(shownWidth)
             .fillMaxHeight()
             .expressiveClickable(
                 interaction = interaction,

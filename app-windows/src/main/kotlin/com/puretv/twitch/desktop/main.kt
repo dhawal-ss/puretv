@@ -345,7 +345,10 @@ fun main(args: Array<String>) {
             icon = appIcon,
             undecorated = WindowChrome.customFrame(),
         ) {
-            remember(window) { WindowChrome.styleNativeFrame(window) }
+            remember(window) {
+                WindowChrome.styleNativeFrame(window)
+                WindowChrome.darkGround(window)
+            }
             DisposableEffect(window) {
                 AppWindows.add(window)
                 onDispose { AppWindows.remove(window) }

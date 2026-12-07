@@ -1,6 +1,13 @@
 package com.puretv.twitch.desktop.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import com.puretv.twitch.desktop.ui.components.pressScale
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -80,19 +87,34 @@ fun SearchContent(
     ) {
         SearchField(query = state.query, onQueryChange = viewModel::onQueryChange)
 
-        when {
-            state.error != null -> {
+        // Error / searching / empty / results cross-fade into one another rather than
+        // cutting; new results within the same state update in place (rows fade per key).
+        val mode = when {
+            state.error != null -> SearchMode.Error
+            state.isSearching -> SearchMode.Searching
+            state.results.isEmpty() && state.categories.isEmpty() -> SearchMode.Empty
+            else -> SearchMode.Results
+        }
+        AnimatedContent(
+            targetState = mode,
+            transitionSpec = { PureTvMotion.contentSwap() },
+            label = "searchState",
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        ) { shownMode ->
+        Column(Modifier.fillMaxSize()) {
+        when (shownMode) {
+            SearchMode.Error -> {
                 EditorialEmptyState(
                     kicker = "Search",
                     title = "Search failed",
-                    message = state.error!!,
+                    message = state.error.orEmpty(),
                     actionLabel = "Retry",
                     onAction = { viewModel.retry() },
                     modifier = Modifier.padding(top = 24.dp),
                 )
             }
 
-            state.isSearching -> {
+            SearchMode.Searching -> {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -107,7 +129,7 @@ fun SearchContent(
                 }
             }
 
-            state.results.isEmpty() && state.categories.isEmpty() -> {
+            SearchMode.Empty -> {
                 EditorialEmptyState(
                     kicker = "Search",
                     title = if (state.query.length >= 2) "No matches" else "Find a channel",
@@ -120,7 +142,7 @@ fun SearchContent(
                 )
             }
 
-            else -> {
+            SearchMode.Results -> {
                 // Categories first (issue #41: search used to find channels only), as a
                 // row of posters that open the category's live streams.
                 if (state.categories.isNotEmpty()) {
@@ -131,7 +153,9 @@ fun SearchContent(
                                 name = game.name,
                                 boxArtUrl = game.boxArtUrl,
                                 onClick = { onOpenCategory(game.id, game.name, state.query) },
-                                modifier = Modifier.width(132.dp),
+                                modifier = Modifier
+                                    .animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut())
+                                    .width(132.dp),
                                 gameId = game.id,
                                 viewers = game.viewers,
                             )
@@ -150,15 +174,23 @@ fun SearchContent(
                         // its rounding without each row needing its own corner logic.
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(state.results, key = { it.id }) { result ->
-                                SearchResultRow(result = result, onClick = { onOpenChannel(result.broadcaster_login) })
+                                SearchResultRow(
+                                    result = result,
+                                    onClick = { onOpenChannel(result.broadcaster_login) },
+                                    modifier = Modifier.animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut()),
+                                )
                             }
                         }
                     }
                 }
             }
         }
+        }
+        }
     }
 }
+
+private enum class SearchMode { Error, Searching, Empty, Results }
 
 @Composable
 private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
@@ -223,7 +255,12 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier
             )
         }
 
-        if (query.isNotEmpty()) {
+        // The clear button fades in with the first letter rather than popping into the bar.
+        AnimatedVisibility(
+            visible = query.isNotEmpty(),
+            enter = fadeIn(PureTvMotion.fade(PureTvMotion.Fast)) + scaleIn(PureTvMotion.move(PureTvMotion.Medium, PureTvMotion.Decelerate), initialScale = 0.8f),
+            exit = fadeOut(PureTvMotion.fade(PureTvMotion.Fast)) + scaleOut(PureTvMotion.move(PureTvMotion.Fast, PureTvMotion.Accelerate), targetScale = 0.8f),
+        ) {
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Close,
                 contentDescription = "Clear search",
@@ -236,7 +273,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier
 }
 
 @Composable
-private fun SearchResultRow(result: ChannelSearchResult, onClick: () -> Unit) {
+private fun SearchResultRow(result: ChannelSearchResult, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = PureTvTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -247,9 +284,11 @@ private fun SearchResultRow(result: ChannelSearchResult, onClick: () -> Unit) {
     )
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .channelWindowMenu(result.broadcaster_login, result.is_live)
+            // The same press-in every other row has; the hover fill alone gave no click cue.
+            .pressScale(interaction, PureTvMotion.CardPressScale)
             .hoverable(interaction)
             .handCursor()
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)

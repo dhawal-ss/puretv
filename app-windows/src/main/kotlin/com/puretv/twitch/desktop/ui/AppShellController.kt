@@ -2,6 +2,7 @@ package com.puretv.twitch.desktop.ui
 
 import com.puretv.twitch.desktop.platform.NativeFullscreenExit
 import com.puretv.twitch.desktop.platform.WindowChrome
+import com.puretv.twitch.desktop.platform.WindowsNative
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -161,9 +162,12 @@ class AppShellController(
         }
         windowState.placement = WindowPlacement.Floating
         (window as? Frame)?.let { frame ->
-            // Clear MAXIMIZED_BOTH, since a maximized frame ignores setBounds, then
-            // cover the full monitor (bounds include the taskbar strip).
-            frame.extendedState = Frame.NORMAL
+            // No restore animation in between: the switch is a single frame.
+            WindowsNative.suppressTransitions(frame)
+            // A maximized frame ignores setBounds. Leave the maximized state straight onto
+            // the whole monitor; AWT's own NORMAL would first draw the window at its old
+            // floating size. Then cover the full monitor (bounds include the taskbar strip).
+            if (!WindowsNative.restoreOntoMonitor(frame)) frame.extendedState = Frame.NORMAL
             frame.bounds = frame.graphicsConfiguration.bounds
         }
     }
@@ -176,6 +180,9 @@ class AppShellController(
             windowState.placement = restore.placement
             return
         }
+        // Coming back to a maximized window is a maximize, which Windows animates from the
+        // fullscreen bounds: keep it to one frame, as on the way in.
+        WindowsNative.suppressTransitions(window)
         (window as? Frame)?.extendedState = Frame.NORMAL
         // Replay through WindowState so CMP re-applies geometry and keeps its own
         // size/placement memory consistent (important if restoring to Maximized).

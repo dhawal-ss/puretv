@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import com.puretv.twitch.desktop.ui.components.AnimatedCountText
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -98,7 +100,7 @@ fun CategoryContent(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        fullSpan {
+        fullSpan(key = "header") {
             Column {
                 CategoryHeader(gameId = gameId, displayName = displayName, streams = state.streams, onBack = onBack)
                 // The header's own bottom edge already carries most of the 28dp gap
@@ -108,24 +110,30 @@ fun CategoryContent(
             }
         }
 
+        // Keyed states: the skeletons fade out where they stood as the cards stagger in, and
+        // an error or empty message fades in rather than cutting over the grid.
         when {
-            state.error != null -> fullSpan {
+            state.error != null -> fullSpan(key = "error") {
                 EditorialEmptyState(
                     kicker = "Category",
                     title = "Couldn't load this category",
                     message = state.error!!,
                     actionLabel = "Retry",
                     onAction = { viewModel.load() },
+                    modifier = Modifier.animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut()),
                 )
             }
 
-            state.isLoading -> items(8) { CategoryStreamCardSkeleton() }
+            state.isLoading -> items(8, key = { "skeleton_$it" }) {
+                CategoryStreamCardSkeleton(Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = PureTvMotion.itemFadeOut()))
+            }
 
-            state.streams.isEmpty() -> fullSpan {
+            state.streams.isEmpty() -> fullSpan(key = "empty") {
                 EditorialEmptyState(
                     kicker = "Category",
                     title = "Nobody's live here",
                     message = "No one is streaming this right now.",
+                    modifier = Modifier.animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut()),
                 )
             }
 
@@ -193,10 +201,22 @@ private fun CategoryHeader(gameId: String, displayName: String, streams: List<St
             Column(modifier = Modifier.padding(start = 20.dp, bottom = 6.dp)) {
                 Text(displayName, style = MaterialTheme.typography.displayMedium, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
+                // The totals start at zero while the streams load; they roll to the real
+                // figures instead of snapping (and shoving the second half along).
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${formatViewerCount(totalViewers)} watching", style = PureTvType.data, color = c.onSurfaceVariant)
+                    AnimatedCountText(
+                        "${formatViewerCount(totalViewers)} watching",
+                        style = PureTvType.data,
+                        color = c.onSurfaceVariant,
+                        rank = totalViewers.toLong(),
+                    )
                     Text(" · ", style = PureTvType.data, color = c.outline)
-                    Text("${streams.size} live channels", style = PureTvType.data, color = c.onSurfaceVariant)
+                    AnimatedCountText(
+                        "${streams.size} live channels",
+                        style = PureTvType.data,
+                        color = c.onSurfaceVariant,
+                        rank = streams.size.toLong(),
+                    )
                 }
             }
         }
@@ -257,9 +277,9 @@ private fun CategoryStreamCard(stream: StreamInfo, onClick: () -> Unit, modifier
 
 /** Loading placeholder shaped like [CategoryStreamCard], for the initial fetch. */
 @Composable
-private fun CategoryStreamCardSkeleton() {
+private fun CategoryStreamCardSkeleton(modifier: Modifier = Modifier) {
     val shapes = PureTvTheme.shapes
-    Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+    Column(modifier = modifier.fillMaxWidth().padding(10.dp)) {
         Skeleton(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shapes.thumbShape))
         Spacer(Modifier.height(10.dp))
         Skeleton(modifier = Modifier.fillMaxWidth(0.6f).height(16.dp).clip(shapes.smShape))
@@ -269,8 +289,8 @@ private fun CategoryStreamCardSkeleton() {
 }
 
 /** A full-width row inside the grid (the header, empty/error states). */
-private fun LazyGridScope.fullSpan(content: @Composable () -> Unit) {
-    item(span = { GridItemSpan(maxLineSpan) }) { content() }
+private fun LazyGridScope.fullSpan(key: Any? = null, content: @Composable LazyGridItemScope.() -> Unit) {
+    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
 }
 
 /**

@@ -1,6 +1,9 @@
 package com.puretv.twitch.desktop.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.VerticalScrollbar
+import com.puretv.twitch.desktop.ui.components.AnimatedReveal
+import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -122,10 +125,13 @@ fun LoginContent(koin: Koin) {
                         .padding(if (compact) 32.dp else 48.dp),
                 ) {
                     // While a code is on screen it is the only thing that matters, so
-                    // a short window drops the mark to keep the code in view.
-                    if (!(compact && state.isAuthenticating)) {
-                        AppMark()
-                        Spacer(Modifier.height(sectionGap(compact, 28.dp)))
+                    // a short window drops the mark to keep the code in view. It folds
+                    // away (and back) rather than vanishing in one frame.
+                    AnimatedReveal(Unit.takeIf { !(compact && state.isAuthenticating) }) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            AppMark()
+                            Spacer(Modifier.height(sectionGap(compact, 28.dp)))
+                        }
                     }
                     Text(
                         "Sign in once, then just watch.",
@@ -145,34 +151,51 @@ fun LoginContent(koin: Koin) {
 
                     Spacer(Modifier.height(sectionGap(compact, 32.dp)))
 
-                    when {
-                        state.isLoggedIn -> SignedInArea(
-                            username = settingsState.loginUsername,
-                            onSignOut = settingsViewModel::logOut,
-                        )
-                        state.isAuthenticating -> AuthenticatingArea(
-                            userCode = state.userCode,
-                            browserOpened = state.browserOpened,
-                            onCopyCode = ::copyToClipboard,
-                            onOpenActivatePage = { openInBrowser(TwitchConfig.ACTIVATE_URL) },
-                        )
-                        else -> SignedOutArea(onSignIn = viewModel::beginLogin)
+                    // Sign in → waiting on the browser → signed in: the action area
+                    // cross-fades while the card eases to its new height, so the step
+                    // change reads as one surface changing, not a page reload.
+                    val step = when {
+                        state.isLoggedIn -> LoginStep.SignedIn
+                        state.isAuthenticating -> LoginStep.Authenticating
+                        else -> LoginStep.SignedOut
+                    }
+                    AnimatedContent(
+                        targetState = step,
+                        transitionSpec = { PureTvMotion.contentSwap() },
+                        contentAlignment = Alignment.TopCenter,
+                        label = "loginStep",
+                    ) { shown ->
+                        when (shown) {
+                            LoginStep.SignedIn -> SignedInArea(
+                                username = settingsState.loginUsername,
+                                onSignOut = settingsViewModel::logOut,
+                            )
+                            LoginStep.Authenticating -> AuthenticatingArea(
+                                userCode = state.userCode,
+                                browserOpened = state.browserOpened,
+                                onCopyCode = ::copyToClipboard,
+                                onOpenActivatePage = { openInBrowser(TwitchConfig.ACTIVATE_URL) },
+                            )
+                            LoginStep.SignedOut -> SignedOutArea(onSignIn = viewModel::beginLogin)
+                        }
                     }
 
-                    state.error?.let { error ->
-                        Spacer(Modifier.height(24.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(PureTvTheme.shapes.smShape)
-                                .background(c.errorContainer)
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                        ) {
-                            Text(
-                                error,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = c.onErrorContainer,
-                                textAlign = TextAlign.Center,
-                            )
+                    AnimatedReveal(state.error) { error ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Spacer(Modifier.height(24.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(PureTvTheme.shapes.smShape)
+                                    .background(c.errorContainer)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
+                                Text(
+                                    error,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = c.onErrorContainer,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
                     }
 
@@ -187,6 +210,9 @@ fun LoginContent(koin: Koin) {
         }
     }
 }
+
+/** Which step of sign-in the action area shows. */
+private enum class LoginStep { SignedOut, Authenticating, SignedIn }
 
 /** Below this window height the account card scrolls and its spacing tightens. */
 private val COMPACT_HEIGHT = 820.dp
@@ -264,7 +290,9 @@ private fun AuthenticatingArea(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        userCode?.let { code ->
+        // The code arrives a beat after the step starts: it eases in above the status line.
+        AnimatedReveal(userCode) { code ->
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
@@ -312,6 +340,7 @@ private fun AuthenticatingArea(
 
             Spacer(Modifier.height(18.dp))
         }
+        }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -333,18 +362,20 @@ private fun AuthenticatingArea(
             )
         }
 
-        if (userCode != null) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                if (browserOpened) {
-                    "Didn't open? Use the button above, or go to twitch.tv/activate and paste the code."
-                } else {
-                    "No browser could be opened from here. Go to twitch.tv/activate on any device and paste the code."
-                },
-                style = PureTvType.dataSmall,
-                color = c.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+        AnimatedReveal(userCode) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (browserOpened) {
+                        "Didn't open? Use the button above, or go to twitch.tv/activate and paste the code."
+                    } else {
+                        "No browser could be opened from here. Go to twitch.tv/activate on any device and paste the code."
+                    },
+                    style = PureTvType.dataSmall,
+                    color = c.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

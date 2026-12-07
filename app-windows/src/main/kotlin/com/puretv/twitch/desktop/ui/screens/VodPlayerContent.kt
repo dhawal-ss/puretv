@@ -75,6 +75,11 @@ import com.puretv.twitch.desktop.ui.VodPlayerViewModel
 import com.puretv.twitch.desktop.ui.chat.nextFollowing
 import com.puretv.twitch.desktop.ui.chat.scrollAnchor
 import com.puretv.twitch.desktop.ui.components.PlayerGate
+import com.puretv.twitch.desktop.ui.components.PlayerOverlayContent
+import com.puretv.twitch.desktop.ui.components.VideoOverlay
+import com.puretv.twitch.desktop.ui.components.VideoOverlayWindow
+import com.puretv.twitch.desktop.ui.components.anchoredBy
+import com.puretv.twitch.desktop.ui.components.rememberScreenAnchor
 import com.puretv.twitch.desktop.ui.components.ChatMessageRow
 import com.puretv.twitch.desktop.ui.components.ExpressiveButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
@@ -167,10 +172,12 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
     val scope = rememberCoroutineScope()
     var hideJob by remember { mutableStateOf<Job?>(null) }
     val currentMode by rememberUpdatedState(mode)
+    // The pointer resting on the floating bars (or the playback menu open) keeps them up.
+    var controlsHeld by remember { mutableStateOf(false) }
     fun resetControls() {
         controlsVisible = true
         hideJob?.cancel()
-        if (currentMode != PlayerMode.DEFAULT) {
+        if (currentMode != PlayerMode.DEFAULT && !controlsHeld) {
             hideJob = scope.launch {
                 delay(PureTvMotion.ControlsAutoHideMs)
                 controlsVisible = false
@@ -230,6 +237,102 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
     // Compose never hears the mouse over the native video, which in fullscreen is everywhere.
     NativePointerActivity(enabled = mode != PlayerMode.DEFAULT) { resetControls() }
 
+    // Windows: the bars float over the video in a see-through window (see VideoOverlay),
+    // so in theater and fullscreen they fade over the picture and the video keeps its size.
+    val overlayWindow = myWindow?.takeIf { VideoOverlay.supported }
+    val floatBars = overlayWindow != null && mode != PlayerMode.DEFAULT
+    val videoAnchor = rememberScreenAnchor(overlayWindow)
+    LaunchedEffect(settingsMenuOpen) {
+        controlsHeld = settingsMenuOpen
+        resetControls()
+    }
+    val toggleFullscreen = { shell.setPlayerMode(if (mode == PlayerMode.FULLSCREEN) PlayerMode.DEFAULT else PlayerMode.FULLSCREEN) }
+    val topBar: @Composable (Boolean) -> Unit = { floating ->
+        VodTopBar(
+            mode = mode,
+            title = launch.title.ifBlank { "Past broadcast" },
+            channelLogin = note ?: launch.channelLogin,
+            onAddToMulti = {
+                val outcome = multiSession.addVod(launch.toTileSource(viewModel.status.value.positionMs))
+                if (outcome == AddOutcome.Full) note = outcome.note(popped = false)
+                // Moved over: the multi-stream screen replaces this one, which stops this player once.
+                else multiSession.requestGrid()
+            },
+            onPopOut = {
+                val outcome = multiSession.popOutVod(launch.toTileSource(viewModel.status.value.positionMs))
+                if (outcome == AddOutcome.Full) note = outcome.note(popped = true) else onBack()
+            },
+            isChatOpen = isChatOpen,
+            onBack = onBack,
+            onToggleChat = { shell.toggleChat() },
+            onToggleTheater = { shell.setPlayerMode(if (mode == PlayerMode.THEATER) PlayerMode.DEFAULT else PlayerMode.THEATER) },
+            onToggleFullscreen = toggleFullscreen,
+            floating = floating,
+        )
+    }
+    val controls: @Composable (Boolean) -> Unit = { floating ->
+        VodControls(
+            koin = koin,
+            viewModel = viewModel,
+            settingsOpen = settingsMenuOpen,
+            onToggleSettings = { settingsMenuOpen = !settingsMenuOpen },
+            floating = floating,
+        )
+    }
+    // Playback menu: in the Column (not over the video Canvas) above the controls, or
+    // floating above them when the bars float.
+    val settingsMenu: @Composable () -> Unit = {
+        AnimatedVisibility(
+            visible = settingsMenuOpen,
+            enter = PureTvMotion.panelEnter(),
+            exit = PureTvMotion.panelExit(),
+        ) {
+            PlayerSettingsMenu(
+                currentQuality = state.quality,
+                onQualitySelected = viewModel::setQuality,
+                upscalingMode = appSettings.upscalingMode,
+                onUpscalingSelected = viewModel::setUpscaling,
+                scalingEnabled = viewModel.player.supportsUpscaling,
+                backend = appSettings.playbackBackend,
+                onBackendSelected = viewModel::setPlaybackBackend,
+                rtx = if (viewModel.player.supportsRtxVideo) RtxMenuState(
+                    status = rtxStatus,
+                    superResolution = appSettings.rtxSuperResolution,
+                    onSuperResolutionChange = viewModel::setRtxSuperResolution,
+                    hdr = appSettings.rtxHdr.takeIf { viewModel.player.supportsRtxHdr },
+                    onHdrChange = viewModel::setRtxHdr,
+                ) else null,
+                engineNeedsRestart = playerProvider.runningBackend(appSettings.playbackBackend) != appSettings.playbackBackend,
+                onRestart = if (AppRestart.isAvailable) AppRestart::restart else null,
+                audioNormalizer = appSettings.audioNormalizer,
+                onAudioNormalizerChange = viewModel::setAudioNormalizer,
+                audioLevelling = appSettings.audioLevelling,
+                onAudioLevellingSelected = viewModel::setAudioLevelling,
+            )
+        }
+    }
+
+    if (overlayWindow != null) {
+        VideoOverlayWindow(owner = overlayWindow, anchor = videoAnchor) {
+            PlayerOverlayContent(
+                floating = floatBars,
+                controlsVisible = controlsVisible,
+                buffering = status.isBuffering,
+                isPlaying = status.isPlaying,
+                onActivity = { if (mode != PlayerMode.DEFAULT) resetControls() },
+                onHold = { held ->
+                    controlsHeld = held || settingsMenuOpen
+                    resetControls()
+                },
+                onTogglePlayPause = viewModel::togglePlayPause,
+                onToggleFullscreen = toggleFullscreen,
+                topBar = { topBar(true) },
+                notices = { if (floatBars) settingsMenu() },
+                controls = { controls(true) },
+            )
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -254,37 +357,19 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AnimatedVisibility(
-                    visible = controlsVisible || mode == PlayerMode.DEFAULT,
+                    visible = !floatBars && (controlsVisible || mode == PlayerMode.DEFAULT),
                     enter = PureTvMotion.barEnter(fromTop = true),
-                    exit = PureTvMotion.barExit(fromTop = true),
+                    // Handing the bar to the overlay: gone at once, so the video grows in one step.
+                    exit = PureTvMotion.barExit(fromTop = true, instant = floatBars),
                 ) {
-                    VodTopBar(
-                        mode = mode,
-                        title = launch.title.ifBlank { "Past broadcast" },
-                        channelLogin = note ?: launch.channelLogin,
-                        onAddToMulti = {
-                            val outcome = multiSession.addVod(launch.toTileSource(viewModel.status.value.positionMs))
-                            if (outcome == AddOutcome.Full) note = outcome.note(popped = false)
-                            // Moved over: the multi-stream screen replaces this one, which stops this player once.
-                            else multiSession.requestGrid()
-                        },
-                        onPopOut = {
-                            val outcome = multiSession.popOutVod(launch.toTileSource(viewModel.status.value.positionMs))
-                            if (outcome == AddOutcome.Full) note = outcome.note(popped = true) else onBack()
-                        },
-                        isChatOpen = isChatOpen,
-                        onBack = onBack,
-                        onToggleChat = { shell.toggleChat() },
-                        onToggleTheater = { shell.setPlayerMode(if (mode == PlayerMode.THEATER) PlayerMode.DEFAULT else PlayerMode.THEATER) },
-                        onToggleFullscreen = { shell.setPlayerMode(if (mode == PlayerMode.FULLSCREEN) PlayerMode.DEFAULT else PlayerMode.FULLSCREEN) },
-                    )
+                    topBar(false)
                 }
 
                 // The AWT Canvas is a heavyweight surface: it paints above every Compose
                 // layer and ignores clipping, so this slot stays an unrounded rectangle:
                 // no card radius here, unlike its siblings above and below.
                 Box(
-                    modifier = Modifier.fillMaxWidth().weight(1f).background(Color.Black),
+                    modifier = Modifier.fillMaxWidth().weight(1f).background(Color.Black).anchoredBy(videoAnchor),
                     contentAlignment = Alignment.Center,
                 ) {
                     when {
@@ -306,47 +391,14 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
                     }
                 }
 
-                // Playback menu in the Column (not over the video Canvas), above controls.
-                AnimatedVisibility(
-                    visible = settingsMenuOpen,
-                    enter = PureTvMotion.panelEnter(),
-                    exit = PureTvMotion.panelExit(),
-                ) {
-                    PlayerSettingsMenu(
-                        currentQuality = state.quality,
-                        onQualitySelected = viewModel::setQuality,
-                        upscalingMode = appSettings.upscalingMode,
-                        onUpscalingSelected = viewModel::setUpscaling,
-                        scalingEnabled = viewModel.player.supportsUpscaling,
-                        backend = appSettings.playbackBackend,
-                        onBackendSelected = viewModel::setPlaybackBackend,
-                        rtx = if (viewModel.player.supportsRtxVideo) RtxMenuState(
-                            status = rtxStatus,
-                            superResolution = appSettings.rtxSuperResolution,
-                            onSuperResolutionChange = viewModel::setRtxSuperResolution,
-                            hdr = appSettings.rtxHdr.takeIf { viewModel.player.supportsRtxHdr },
-                            onHdrChange = viewModel::setRtxHdr,
-                        ) else null,
-                        engineNeedsRestart = playerProvider.runningBackend(appSettings.playbackBackend) != appSettings.playbackBackend,
-                        onRestart = if (AppRestart.isAvailable) AppRestart::restart else null,
-                        audioNormalizer = appSettings.audioNormalizer,
-                        onAudioNormalizerChange = viewModel::setAudioNormalizer,
-                        audioLevelling = appSettings.audioLevelling,
-                        onAudioLevellingSelected = viewModel::setAudioLevelling,
-                    )
-                }
+                if (!floatBars) settingsMenu()
 
                 AnimatedVisibility(
-                    visible = controlsVisible || mode == PlayerMode.DEFAULT,
+                    visible = !floatBars && (controlsVisible || mode == PlayerMode.DEFAULT),
                     enter = PureTvMotion.barEnter(fromTop = false),
-                    exit = PureTvMotion.barExit(fromTop = false),
+                    exit = PureTvMotion.barExit(fromTop = false, instant = floatBars),
                 ) {
-                    VodControls(
-                        koin = koin,
-                        viewModel = viewModel,
-                        settingsOpen = settingsMenuOpen,
-                        onToggleSettings = { settingsMenuOpen = !settingsMenuOpen },
-                    )
+                    controls(false)
                 }
             }
 
@@ -434,6 +486,7 @@ private fun VodTopBar(
     onToggleChat: () -> Unit,
     onToggleTheater: () -> Unit,
     onToggleFullscreen: () -> Unit,
+    floating: Boolean = false,
 ) {
     val c = PureTvTheme.colors
     Row(
@@ -441,7 +494,7 @@ private fun VodTopBar(
             .fillMaxWidth()
             .height(72.dp)
             .clip(PlayerCardShape)
-            .background(c.surfaceContainer)
+            .background(if (floating) Color.Transparent else c.surfaceContainer)
             .padding(start = if (mode == PlayerMode.DEFAULT) 8.dp else 20.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -514,6 +567,7 @@ private fun VodControls(
     viewModel: VodPlayerViewModel,
     settingsOpen: Boolean,
     onToggleSettings: () -> Unit,
+    floating: Boolean = false,
 ) {
     val state by viewModel.state.collectAsState()
     val status by viewModel.status.collectAsState()
@@ -524,8 +578,8 @@ private fun VodControls(
         Modifier
             .fillMaxWidth()
             .clip(PlayerCardShape)
-            .background(c.surfaceContainer)
-            .padding(horizontal = 16.dp),
+            .background(if (floating) Color.Transparent else c.surfaceContainer)
+            .padding(horizontal = if (floating) 20.dp else 16.dp),
     ) {
         state.resumeOfferMs?.let { at ->
             Row(

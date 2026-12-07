@@ -1,6 +1,12 @@
 package com.puretv.twitch.desktop.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -167,8 +173,10 @@ fun Modifier.expressiveClickable(
     enabled: Boolean = true,
 ): Modifier {
     val focused by interaction.collectIsFocusedAsState()
+    // Enabling (Load more once a page lands, Watch once a channel goes live) eases in rather than snapping.
+    val enabledAlpha by animateFloatAsState(if (enabled) 1f else 0.38f, PureTvMotion.effects(), label = "enabledAlpha")
     return this
-        .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
+        .graphicsLayer { alpha = enabledAlpha }
         .focusRing(focused, cornerRadius = restRadius)
         .expressiveSurface(
             interaction = interaction,
@@ -268,6 +276,10 @@ fun ExpressiveButton(
                 borderColor = c.outline,
                 enabled = enabled,
             )
+            // A label that changes length (Follow → Following, Copy → Copied, Load more →
+            // Loading…) eases the pill to its new width instead of snapping its neighbours
+            // along. Inside the surface, so the fill follows and the focus ring is not clipped.
+            .animateContentSize(PureTvMotion.resize(PureTvMotion.Fast + 60))
             .padding(horizontal = hPad.coerceAtLeast(0.dp)),
     ) {
         icon?.let { Icon(it, contentDescription = null, tint = ink, modifier = Modifier.size(size.iconSize)) }
@@ -347,7 +359,7 @@ fun ExpressiveIconButton(
         Icon(
             icon,
             contentDescription = contentDescription,
-            tint = if (hovered) hoverTint else restingTint,
+            tint = animateColorAsState(if (hovered) hoverTint else restingTint, PureTvMotion.effectsFast(), label = "iconInk").value,
             modifier = Modifier.size(iconSize),
         )
     }
@@ -460,7 +472,6 @@ fun ExpressiveFilterChip(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
             .height(40.dp)
             .expressiveClickable(
@@ -475,8 +486,14 @@ fun ExpressiveFilterChip(
             )
             .padding(horizontal = 18.dp),
     ) {
-        if (selected) {
-            Icon(ExpressiveIcons.Check, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+        // The check grows in from the left edge as the chip widens, rather than the label
+        // jumping 26dp sideways. Its gap lives inside it so the spacing goes with it.
+        AnimatedVisibility(
+            visible = selected,
+            enter = fadeIn(PureTvMotion.fade(PureTvMotion.Fast)) + expandHorizontally(PureTvMotion.resize(), expandFrom = Alignment.Start),
+            exit = fadeOut(PureTvMotion.fade(PureTvMotion.Fast)) + shrinkHorizontally(PureTvMotion.resize(), shrinkTowards = Alignment.Start),
+        ) {
+            Icon(ExpressiveIcons.Check, contentDescription = null, tint = fg, modifier = Modifier.padding(end = 8.dp).size(18.dp))
         }
         Text(label, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
@@ -544,9 +561,14 @@ fun <T> SegmentedToggle(
                     )
                     .padding(horizontal = 20.dp),
             ) {
+                val ink by animateColorAsState(
+                    if (isSelected) c.onSecondaryContainer else c.onSurfaceVariant,
+                    PureTvMotion.effects(),
+                    label = "segmentInk",
+                )
                 Text(
                     label(option),
-                    color = if (isSelected) c.onSecondaryContainer else c.onSurfaceVariant,
+                    color = ink,
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                 )
@@ -613,15 +635,17 @@ fun ShieldPill(
     }
 }
 
-/** Small numeric badge: unread mentions, live-follow count on the nav rail. */
+/**
+ * Small numeric badge: unread mentions, live-follow count on the nav rail. A new count
+ * rolls in (see [AnimatedCountText]) inside the pill, which clips it and eases its width.
+ */
 @Composable
 fun CountBadge(text: String, modifier: Modifier = Modifier) {
     val c = PureTvTheme.colors
-    Text(
+    AnimatedCountText(
         text,
         style = PureTvType.dataSmall,
         color = c.onErrorContainer,
-        maxLines = 1,
         modifier = modifier
             .clip(CircleShape)
             .background(c.errorContainer)

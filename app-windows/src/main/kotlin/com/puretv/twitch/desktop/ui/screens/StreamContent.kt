@@ -135,6 +135,11 @@ import com.puretv.twitch.desktop.ui.chat.nextFollowing
 import com.puretv.twitch.desktop.ui.chat.scrollAnchor
 import com.puretv.twitch.desktop.ui.components.LocalStreamPrewarm
 import com.puretv.twitch.desktop.ui.components.PlayerGate
+import com.puretv.twitch.desktop.ui.components.PlayerOverlayContent
+import com.puretv.twitch.desktop.ui.components.VideoOverlay
+import com.puretv.twitch.desktop.ui.components.VideoOverlayWindow
+import com.puretv.twitch.desktop.ui.components.anchoredBy
+import com.puretv.twitch.desktop.ui.components.rememberScreenAnchor
 import com.puretv.twitch.desktop.ui.components.AdBlockPill
 import com.puretv.twitch.desktop.ui.components.RtxMenuState
 import com.puretv.twitch.desktop.ui.components.Avatar
@@ -318,10 +323,12 @@ private fun StreamScreen(
     // here" signal: in the last minute they add 15 minutes. At the end the stream is left.
     val latestOnBack by rememberUpdatedState(onBack)
 
+    // The pointer resting on the floating bars (or a menu open over the video) keeps them up.
+    var controlsHeld by remember { mutableStateOf(false) }
     fun resetControls() {
         controlsVisible = true
         hideJob?.cancel()
-        if (currentMode != PlayerMode.DEFAULT) {
+        if (currentMode != PlayerMode.DEFAULT && !controlsHeld) {
             hideJob = scope.launch {
                 delay(PureTvMotion.ControlsAutoHideMs)
                 controlsVisible = false
@@ -580,6 +587,123 @@ private fun StreamScreen(
     NativePointerActivity(enabled = !mini && (mode != PlayerMode.DEFAULT || sleep.ui.running)) { resetControls() }
     val showControls = (controlsVisible || mode == PlayerMode.DEFAULT) && !mini
 
+    // Windows: the bars float over the video in a see-through window of their own (see
+    // VideoOverlay), so in theater and fullscreen they fade over the picture instead of
+    // squeezing it. The column below then holds only the video.
+    val overlayWindow = myWindow?.takeIf { VideoOverlay.supported && !mini }
+    val floatBars = overlayWindow != null && immersive
+    val videoAnchor = rememberScreenAnchor(overlayWindow)
+    val holdBars = settingsMenuOpen || helpOpen
+    LaunchedEffect(holdBars) {
+        controlsHeld = holdBars
+        resetControls()
+    }
+    val toggleFullscreen = { shell.setPlayerMode(if (mode == PlayerMode.FULLSCREEN) PlayerMode.DEFAULT else PlayerMode.FULLSCREEN) }
+
+    val topBar: @Composable (Boolean) -> Unit = { floating ->
+        TopBar(
+            mode = mode,
+            channelName = state.channel?.displayName ?: channelLogin,
+            avatarUrl = state.channel?.profileImageUrl,
+            streamInfo = state.streamInfo,
+            adBlockStatus = state.adBlockStatus,
+            follow = follow,
+            bell = bell,
+            onBack = onBack,
+            onOpenMultiView = onOpenMultiView,
+            onOpenInNewWindow = { openInNewWindow(WindowDestination.Channel(channelLogin)) },
+            radius = panelRadius,
+            floating = floating,
+        )
+    }
+    val playbackControls: @Composable (Boolean) -> Unit = { floating ->
+        PlaybackControls(
+            isPlaying = playerStatus.isPlaying,
+            volume = playerStatus.volume,
+            isMuted = playerStatus.isMuted,
+            settingsOpen = settingsMenuOpen,
+            mode = mode,
+            isChatOpen = isChatOpen,
+            audioNormalizer = appSettings.audioNormalizer,
+            onTogglePlayPause = viewModel::togglePlayPause,
+            onVolumeChange = viewModel::setVolume,
+            onToggleMute = viewModel::toggleMute,
+            onToggleAudioNormalizer = { setAudioNormalizer(!appSettings.audioNormalizer) },
+            onToggleSettings = { settingsMenuOpen = !settingsMenuOpen },
+            onToggleChat = { shell.toggleChat() },
+            onToggleTheater = { shell.setPlayerMode(if (mode == PlayerMode.THEATER) PlayerMode.DEFAULT else PlayerMode.THEATER) },
+            onToggleFullscreen = toggleFullscreen,
+            onToggleMini = { shell.setPlayerMode(PlayerMode.MINI) },
+            radius = panelRadius,
+            floating = floating,
+        )
+    }
+    // Playback menu, notices and the shortcuts list: between the video and the controls,
+    // or floating above the controls when the bars float.
+    val playerPanels: @Composable () -> Unit = {
+        // Playback menu: lives in the Column (NOT over the video; the
+        // heavyweight Canvas paints above Compose), between video and controls.
+        // Opening it pushes the video up, the same way the controls bar does.
+        AnimatedVisibility(
+            visible = settingsMenuOpen,
+            enter = PureTvMotion.panelEnter(),
+            exit = PureTvMotion.panelExit(),
+        ) {
+            PlayerSettingsMenu(
+                currentQuality = state.currentQuality,
+                onQualitySelected = viewModel::setQuality,
+                upscalingMode = appSettings.upscalingMode,
+                onUpscalingSelected = viewModel::setUpscaling,
+                scalingEnabled = vlcPlayer.supportsUpscaling,
+                backend = appSettings.playbackBackend,
+                onBackendSelected = viewModel::setPlaybackBackend,
+                sleepMinutes = sleep.ui.minutes,
+                onSleepSelected = sleep::set,
+                rtx = if (vlcPlayer.supportsRtxVideo) RtxMenuState(
+                    status = rtxStatus,
+                    superResolution = appSettings.rtxSuperResolution,
+                    onSuperResolutionChange = viewModel::setRtxSuperResolution,
+                    hdr = appSettings.rtxHdr.takeIf { vlcPlayer.supportsRtxHdr },
+                    onHdrChange = viewModel::setRtxHdr,
+                ) else null,
+                engineNeedsRestart = playerProvider.runningBackend(appSettings.playbackBackend) != appSettings.playbackBackend,
+                onRestart = if (AppRestart.isAvailable) AppRestart::restart else null,
+                audioNormalizer = appSettings.audioNormalizer,
+                onAudioNormalizerChange = viewModel::setAudioNormalizer,
+                audioLevelling = appSettings.audioLevelling,
+                onAudioLevellingSelected = viewModel::setAudioLevelling,
+            )
+        }
+
+        // Flip banner and the sleep timer's last-minute warning, then the
+        // shortcuts list: between the video and the controls like the menu above.
+        PlayerNoticeStrip(
+            text = if (mini) null else flipTarget?.let { "Switching to $it" } ?: flipNote ?: audioNote ?: sleep.ui.warning,
+        )
+        ShortcutsSheet(visible = helpOpen)
+    }
+
+    if (overlayWindow != null) {
+        VideoOverlayWindow(owner = overlayWindow, anchor = videoAnchor) {
+            PlayerOverlayContent(
+                floating = floatBars,
+                controlsVisible = controlsVisible,
+                buffering = playerStatus.isBuffering && state.playableUrl != null,
+                isPlaying = playerStatus.isPlaying,
+                onActivity = { if (immersive) resetControls() },
+                onHold = { held ->
+                    controlsHeld = held || holdBars
+                    resetControls()
+                },
+                onTogglePlayPause = viewModel::togglePlayPause,
+                onToggleFullscreen = toggleFullscreen,
+                topBar = { topBar(true) },
+                notices = { if (floatBars) playerPanels() },
+                controls = { playbackControls(true) },
+            )
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -593,21 +717,7 @@ private fun StreamScreen(
                 verticalArrangement = Arrangement.spacedBy(groundPad),
             ) {
                 // Change both bars in one layout pass so the native canvas sees one resize.
-                if (showControls) {
-                    TopBar(
-                        mode = mode,
-                        channelName = state.channel?.displayName ?: channelLogin,
-                        avatarUrl = state.channel?.profileImageUrl,
-                        streamInfo = state.streamInfo,
-                        adBlockStatus = state.adBlockStatus,
-                        follow = follow,
-                        bell = bell,
-                        onBack = onBack,
-                        onOpenMultiView = onOpenMultiView,
-                        onOpenInNewWindow = { openInNewWindow(WindowDestination.Channel(channelLogin)) },
-                        radius = panelRadius,
-                    )
-                }
+                if (showControls && !floatBars) topBar(false)
 
                 // Video panel + playback settings menu, grouped as ONE child of the
                 // outer spacedBy so the gap above/below this pair stays a single
@@ -624,7 +734,8 @@ private fun StreamScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .background(Color.Black),
+                            .background(Color.Black)
+                            .anchoredBy(videoAnchor),
                         contentAlignment = Alignment.Center,
                     ) {
                         when {
@@ -665,69 +776,10 @@ private fun StreamScreen(
                         }
                     }
 
-                    // Playback menu: lives in the Column (NOT over the video; the
-                    // heavyweight Canvas paints above Compose), between video and controls.
-                    // Opening it pushes the video up, the same way the controls bar does.
-                    AnimatedVisibility(
-                        visible = settingsMenuOpen,
-                        enter = PureTvMotion.panelEnter(),
-                        exit = PureTvMotion.panelExit(),
-                    ) {
-                        PlayerSettingsMenu(
-                            currentQuality = state.currentQuality,
-                            onQualitySelected = viewModel::setQuality,
-                            upscalingMode = appSettings.upscalingMode,
-                            onUpscalingSelected = viewModel::setUpscaling,
-                            scalingEnabled = vlcPlayer.supportsUpscaling,
-                            backend = appSettings.playbackBackend,
-                            onBackendSelected = viewModel::setPlaybackBackend,
-                            sleepMinutes = sleep.ui.minutes,
-                            onSleepSelected = sleep::set,
-                            rtx = if (vlcPlayer.supportsRtxVideo) RtxMenuState(
-                                status = rtxStatus,
-                                superResolution = appSettings.rtxSuperResolution,
-                                onSuperResolutionChange = viewModel::setRtxSuperResolution,
-                                hdr = appSettings.rtxHdr.takeIf { vlcPlayer.supportsRtxHdr },
-                                onHdrChange = viewModel::setRtxHdr,
-                            ) else null,
-                            engineNeedsRestart = playerProvider.runningBackend(appSettings.playbackBackend) != appSettings.playbackBackend,
-                            onRestart = if (AppRestart.isAvailable) AppRestart::restart else null,
-                            audioNormalizer = appSettings.audioNormalizer,
-                            onAudioNormalizerChange = viewModel::setAudioNormalizer,
-                            audioLevelling = appSettings.audioLevelling,
-                            onAudioLevellingSelected = viewModel::setAudioLevelling,
-                        )
-                    }
-
-                    // Flip banner and the sleep timer's last-minute warning, then the
-                    // shortcuts list: between the video and the controls like the menu above.
-                    PlayerNoticeStrip(
-                        text = if (mini) null else flipTarget?.let { "Switching to $it" } ?: flipNote ?: audioNote ?: sleep.ui.warning,
-                    )
-                    ShortcutsSheet(visible = helpOpen)
+                    if (!floatBars) playerPanels()
                 }
 
-                if (showControls) {
-                    PlaybackControls(
-                        isPlaying = playerStatus.isPlaying,
-                        volume = playerStatus.volume,
-                        isMuted = playerStatus.isMuted,
-                        settingsOpen = settingsMenuOpen,
-                        mode = mode,
-                        isChatOpen = isChatOpen,
-                        audioNormalizer = appSettings.audioNormalizer,
-                        onTogglePlayPause = viewModel::togglePlayPause,
-                        onVolumeChange = viewModel::setVolume,
-                        onToggleMute = viewModel::toggleMute,
-                        onToggleAudioNormalizer = { setAudioNormalizer(!appSettings.audioNormalizer) },
-                        onToggleSettings = { settingsMenuOpen = !settingsMenuOpen },
-                        onToggleChat = { shell.toggleChat() },
-                        onToggleTheater = { shell.setPlayerMode(if (mode == PlayerMode.THEATER) PlayerMode.DEFAULT else PlayerMode.THEATER) },
-                        onToggleFullscreen = { shell.setPlayerMode(if (mode == PlayerMode.FULLSCREEN) PlayerMode.DEFAULT else PlayerMode.FULLSCREEN) },
-                        onToggleMini = { shell.setPlayerMode(PlayerMode.MINI) },
-                        radius = panelRadius,
-                    )
-                }
+                if (showControls && !floatBars) playbackControls(false)
 
                 if (mini) {
                     MiniControlStrip(
@@ -923,6 +975,7 @@ private fun TopBar(
     onOpenMultiView: () -> Unit,
     onOpenInNewWindow: () -> Unit,
     radius: Dp,
+    floating: Boolean = false,
 ) {
     val c = PureTvTheme.colors
     // The buttons are measured before the name takes what is left, so in a narrow bar (the
@@ -937,8 +990,8 @@ private fun TopBar(
             .fillMaxWidth()
             .height(72.dp)
             .clip(RoundedCornerShape(radius))
-            .background(c.surfaceContainer)
-            .padding(start = 8.dp, end = 12.dp),
+            .background(if (floating) Color.Transparent else c.surfaceContainer)
+            .padding(start = if (floating) 16.dp else 8.dp, end = if (floating) 16.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1040,6 +1093,7 @@ private fun PlaybackControls(
     onToggleFullscreen: () -> Unit,
     onToggleMini: () -> Unit,
     radius: Dp,
+    floating: Boolean = false,
 ) {
     val c = PureTvTheme.colors
     Row(
@@ -1047,8 +1101,8 @@ private fun PlaybackControls(
             .fillMaxWidth()
             .height(80.dp)
             .clip(RoundedCornerShape(radius))
-            .background(c.surfaceContainer)
-            .padding(horizontal = 12.dp),
+            .background(if (floating) Color.Transparent else c.surfaceContainer)
+            .padding(horizontal = if (floating) 16.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

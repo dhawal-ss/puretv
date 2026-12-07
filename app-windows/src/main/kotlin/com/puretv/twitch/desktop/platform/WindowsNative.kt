@@ -7,6 +7,7 @@ import com.sun.jna.Pointer
 import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinDef
 import com.sun.jna.platform.win32.WinUser
+import com.sun.jna.ptr.IntByReference
 import java.awt.Window
 import java.util.concurrent.ConcurrentHashMap
 
@@ -222,6 +223,109 @@ object WindowsNative {
             true
         }.getOrDefault(false)
     }
+
+    /** `dwmapi.dll`'s one export we need; this JNA version has no binding for it. */
+    private interface Dwmapi : Library {
+        fun DwmSetWindowAttribute(hwnd: WinDef.HWND, attribute: Int, value: IntByReference, size: Int): Int
+    }
+
+    private val dwmapi: Dwmapi? by lazy {
+        if (!isWindows) null else runCatching { Native.load("dwmapi", Dwmapi::class.java) }.getOrNull()
+    }
+
+    private const val DWMWA_TRANSITIONS_FORCEDISABLED = 3
+
+    /** How long Windows' window animations stay off after [suppressTransitions]: past the CMP placement pass that follows. */
+    private const val TRANSITIONS_OFF_MS = 450
+
+    private val transitionTimers = ConcurrentHashMap<Long, javax.swing.Timer>()
+
+    /**
+     * Turns off Windows' own minimize/maximize/restore animation for [window] for a moment.
+     * Going fullscreen from a maximized window restores it first, and Windows animates that
+     * restore (the window visibly shrinks, then jumps to cover the monitor): the "flash"
+     * on F. With the animation off the change is one frame. The animation comes back on
+     * by itself, so the title bar's own maximize keeps the system's feel. Call on the EDT.
+     */
+    fun suppressTransitions(window: Window) {
+        val dwm = dwmapi ?: return
+        runCatching {
+            val ptr = Native.getWindowPointer(window) ?: return
+            val key = Pointer.nativeValue(ptr)
+            val hwnd = WinDef.HWND(ptr)
+            dwm.DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, IntByReference(1), 4)
+            transitionTimers.remove(key)?.stop()
+            val timer = javax.swing.Timer(TRANSITIONS_OFF_MS) {
+                transitionTimers.remove(key)
+                runCatching { dwm.DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, IntByReference(0), 4) }
+            }.apply { isRepeats = false }
+            transitionTimers[key] = timer
+            timer.start()
+        }
+    }
+
+    private const val DWMWA_CLOAK = 13
+
+    private val cloakTimers = ConcurrentHashMap<Long, javax.swing.Timer>()
+
+    /**
+     * Keeps [window] off the screen for [ms] while it goes on running and drawing, then puts
+     * it back. A see-through window that is resized shows its new area undrawn (light) for
+     * a frame before its content catches up; cloaked, the viewer only ever sees a finished
+     * frame. A repeat call while cloaked restarts the wait. No-op off Windows. Call on the EDT.
+     */
+    fun cloakBriefly(window: Window, ms: Int = 90) {
+        val dwm = dwmapi ?: return
+        runCatching {
+            val ptr = Native.getWindowPointer(window) ?: return
+            val key = Pointer.nativeValue(ptr)
+            val hwnd = WinDef.HWND(ptr)
+            dwm.DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, IntByReference(1), 4)
+            cloakTimers.remove(key)?.stop()
+            val timer = javax.swing.Timer(ms) {
+                cloakTimers.remove(key)
+                if (window.isDisplayable) runCatching { dwm.DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, IntByReference(0), 4) }
+            }.apply { isRepeats = false }
+            cloakTimers[key] = timer
+            timer.start()
+        }
+    }
+
+    /**
+     * Takes a maximized [window] straight to covering its whole monitor (taskbar included)
+     * in a single step, by rewriting its restore position and restoring to it. AWT's own
+     * route, un-maximize then resize, draws the window at its old floating size for a
+     * frame in between. Returns false when the window was not maximized or the call
+     * failed; the caller then sizes the window itself.
+     */
+    fun restoreOntoMonitor(window: Window): Boolean {
+        if (!isWindows) return false
+        return runCatching {
+            val ptr = Native.getWindowPointer(window) ?: return false
+            val hwnd = WinDef.HWND(ptr)
+            val u = User32.INSTANCE
+            if (u.GetWindowLong(hwnd, WinUser.GWL_STYLE) and WS_MAXIMIZE == 0) return false
+            val monitor = u.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) ?: return false
+            val info = WinUser.MONITORINFO()
+            if (!u.GetMonitorInfo(monitor, info).booleanValue()) return false
+            val placement = WinUser.WINDOWPLACEMENT()
+            if (!u.GetWindowPlacement(hwnd, placement).booleanValue()) return false
+            // WINDOWPLACEMENT is in workspace coordinates: screen coordinates less the
+            // offset of the monitor's work area (a taskbar on the left or top moves it).
+            val dx = info.rcWork.left - info.rcMonitor.left
+            val dy = info.rcWork.top - info.rcMonitor.top
+            placement.rcNormalPosition.left = info.rcMonitor.left - dx
+            placement.rcNormalPosition.top = info.rcMonitor.top - dy
+            placement.rcNormalPosition.right = info.rcMonitor.right - dx
+            placement.rcNormalPosition.bottom = info.rcMonitor.bottom - dy
+            placement.showCmd = SW_SHOWNORMAL
+            placement.flags = 0
+            u.SetWindowPlacement(hwnd, placement).booleanValue()
+        }.getOrDefault(false)
+    }
+
+    private const val MONITOR_DEFAULTTONEAREST = 2
+    private const val SW_SHOWNORMAL = 1
 
     /**
      * When the window is maximized, shrinks the proposed client RECT (rgrc[0] of

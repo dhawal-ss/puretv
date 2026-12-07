@@ -140,7 +140,7 @@ private fun SecondaryWindow(
         undecorated = WindowChrome.customFrame(),
     ) {
         val awtWindow = window
-        remember(awtWindow) { WindowChrome.styleNativeFrame(awtWindow) }
+        remember(awtWindow) { WindowChrome.styleNativeFrame(awtWindow); WindowChrome.darkGround(awtWindow) }
         LaunchedEffect(visible) {
             if (!visible) return@LaunchedEffect
             if (!WindowsNative.enableBorderlessSnap(awtWindow)) {

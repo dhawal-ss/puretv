@@ -165,7 +165,7 @@ private fun PoppedStreamWindow(
         undecorated = WindowChrome.customFrame(),
     ) {
         val awtWindow = window
-        remember(awtWindow) { WindowChrome.styleNativeFrame(awtWindow) }
+        remember(awtWindow) { WindowChrome.styleNativeFrame(awtWindow); WindowChrome.darkGround(awtWindow) }
         var restore by remember { mutableStateOf<MiniRect?>(null) }
         // The OS can end its fullscreen on its own (green button, a window manager shortcut).
         val nativeExit = remember { NativeFullscreenExit() }

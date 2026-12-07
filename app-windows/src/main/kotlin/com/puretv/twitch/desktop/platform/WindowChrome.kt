@@ -37,6 +37,21 @@ object WindowChrome {
     fun minimizeToTray(os: HostOs = HostOs.current): Boolean = os != HostOs.MACOS
 
     /** Makes a system-framed macOS window look like the others: content up to the top edge. */
+    /**
+     * The colour AWT shows where Compose has not drawn yet: a window growing, or the
+     * moment before the first frame. Swing's default is a light grey, which flashed over
+     * the dark UI on fullscreen and maximize. The app's darkest ground instead.
+     */
+    fun darkGround(window: Window) {
+        val ground = java.awt.Color(0x0F, 0x0D, 0x13)
+        window.background = ground
+        (window as? RootPaneContainer)?.let {
+            it.rootPane.background = ground
+            it.contentPane.background = ground
+            it.layeredPane.background = ground
+        }
+    }
+
     fun styleNativeFrame(window: Window, os: HostOs = HostOs.current) {
         if (os != HostOs.MACOS) return
         val root = (window as? RootPaneContainer)?.rootPane ?: return

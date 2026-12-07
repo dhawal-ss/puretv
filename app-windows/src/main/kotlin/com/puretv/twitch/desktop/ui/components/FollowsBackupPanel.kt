@@ -110,9 +110,12 @@ fun FollowsBackupPanel(koin: Koin) {
                     enabled = !busy,
                 )
             }
-            note?.let {
-                Spacer(Modifier.height(12.dp))
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = c.primary)
+            // The result of an export or import eases in under the buttons.
+            AnimatedReveal(note) {
+                Column {
+                    Spacer(Modifier.height(12.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = c.primary)
+                }
             }
         }
     }

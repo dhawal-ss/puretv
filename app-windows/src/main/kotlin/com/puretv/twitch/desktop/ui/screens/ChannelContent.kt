@@ -1,7 +1,20 @@
 package com.puretv.twitch.desktop.ui.screens
 
 import com.puretv.twitch.desktop.platform.ShortcutKey
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.runtime.key
+import com.puretv.twitch.desktop.ui.components.AnimatedReveal
+import com.puretv.twitch.desktop.ui.components.Skeleton
+import com.puretv.twitch.desktop.ui.components.SoftImage
+import com.puretv.twitch.desktop.ui.theme.PureTvMotion
+import com.puretv.twitch.desktop.ui.theme.fadeInOnEnter
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -33,14 +46,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.puretv.twitch.core.model.ChannelInfo
 import com.puretv.twitch.core.model.VideoInfo
 import com.puretv.twitch.core.model.VideoType
+import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.desktop.player.formatTimecode
 import com.puretv.twitch.desktop.ui.ChannelViewModel
 import com.puretv.twitch.desktop.ui.AddOutcome
@@ -108,6 +120,14 @@ fun ChannelContent(koin: Koin, channelLogin: String, onWatch: () -> Unit, onPlay
     }
 
     val channel = state.channel
+    // The state has no loading or failed flag, only a channel that is still null. Placeholders
+    // stand in for a few seconds; past that the lookup most likely failed, so the page stops
+    // pretending it is still loading.
+    var gaveUpWaiting by remember(channelLogin) { mutableStateOf(false) }
+    LaunchedEffect(channelLogin) {
+        delay(CHANNEL_PLACEHOLDER_MS)
+        gaveUpWaiting = true
+    }
     val displayName = channel?.displayName ?: channelLogin
     val bell = rememberAlertBell(remember { koin.get<DesktopSettingsStore>() }, channelLogin, displayName)
     val follow = rememberFollowControl(
@@ -156,7 +176,7 @@ fun ChannelContent(koin: Koin, channelLogin: String, onWatch: () -> Unit, onPlay
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(modifier = Modifier.weight(1f)) {
-                    AboutPanel(channel?.description)
+                    AboutPanel(channel?.description, loading = channel == null && !gaveUpWaiting)
                     Spacer(Modifier.height(28.dp))
                     channel?.id?.let { userId ->
                         PastBroadcastsSection(koin = koin, userId = userId, channelLogin = channelLogin, onPlayVod = onPlayVod)
@@ -233,9 +253,16 @@ private fun IdentityRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (isLive) {
-                            Spacer(Modifier.width(14.dp))
-                            LivePill()
+                        // The live state arrives a moment after the page opens; the pill
+                        // fades in beside the name instead of popping.
+                        AnimatedVisibility(
+                            visible = isLive,
+                            enter = fadeIn(PureTvMotion.fade(PureTvMotion.Medium, PureTvMotion.Decelerate)) +
+                                expandHorizontally(PureTvMotion.resize(), expandFrom = Alignment.Start),
+                            exit = fadeOut(PureTvMotion.fade(PureTvMotion.Fast, PureTvMotion.Accelerate)) +
+                                shrinkHorizontally(PureTvMotion.resize(), shrinkTowards = Alignment.Start),
+                        ) {
+                            LivePill(Modifier.padding(start = 14.dp))
                         }
                     }
                     // Metadata line: mono, real ChannelInfo fields only, separated by " · ".
@@ -245,13 +272,19 @@ private fun IdentityRow(
                         channel?.viewCount?.takeIf { it > 0 }
                             ?.let { add("${formatViewerCount(it)} views") }
                     }
-                    if (meta.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(meta.joinToString("  ·  "), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                    // Both lines arrive after the page opens (the channel loads, a follow is
+                    // confirmed); they ease in under the name instead of jolting it upward.
+                    AnimatedReveal(meta.takeIf { it.isNotEmpty() }?.joinToString("  ·  ")) { line ->
+                        Column {
+                            Spacer(Modifier.height(8.dp))
+                            Text(line, style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                        }
                     }
-                    (follow?.message ?: bell.message)?.let { message ->
-                        Spacer(Modifier.height(8.dp))
-                        Text(message, style = MaterialTheme.typography.bodyMedium, color = c.primary)
+                    AnimatedReveal(follow?.message ?: bell.message) { message ->
+                        Column {
+                            Spacer(Modifier.height(8.dp))
+                            Text(message, style = MaterialTheme.typography.bodyMedium, color = c.primary)
+                        }
                     }
                 }
                 if (inline) actions()
@@ -289,10 +322,11 @@ private fun HeroAvatar(displayName: String, imageUrl: String?) {
         contentAlignment = Alignment.Center,
     ) {
         if (!imageUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = imageUrl,
+            // The tile's own surfaceHigh fill is the placeholder the portrait fades in over.
+            SoftImage(
+                url = imageUrl,
                 contentDescription = displayName,
-                contentScale = ContentScale.Crop,
+                placeholder = Color.Transparent,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -307,18 +341,34 @@ private fun HeroAvatar(displayName: String, imageUrl: String?) {
 }
 
 @Composable
-private fun AboutPanel(description: String?) {
+private fun AboutPanel(description: String?, loading: Boolean) {
     val c = PureTvTheme.colors
     ExpressivePanel(modifier = Modifier.fillMaxWidth()) {
         Column {
             Text("About", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(12.dp))
-            val text = description?.takeIf { it.isNotBlank() }
-            Text(
-                text ?: "This channel hasn't written a bio yet.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (text != null) c.onSurfaceVariant else c.outline,
-            )
+            // While the channel loads, placeholder lines rather than "hasn't written a bio
+            // yet" (which was a false statement for the first half second); the bio then
+            // cross-fades in while the panel eases to its height.
+            AnimatedContent(
+                targetState = loading,
+                transitionSpec = { PureTvMotion.contentSwap() },
+                label = "aboutBio",
+            ) { isLoading ->
+                if (isLoading) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Skeleton(Modifier.fillMaxWidth(0.92f).height(16.dp).clip(PureTvTheme.shapes.smShape))
+                        Skeleton(Modifier.fillMaxWidth(0.64f).height(16.dp).clip(PureTvTheme.shapes.smShape))
+                    }
+                } else {
+                    val text = description?.takeIf { it.isNotBlank() }
+                    Text(
+                        text ?: "This channel hasn't written a bio yet.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (text != null) c.onSurfaceVariant else c.outline,
+                    )
+                }
+            }
         }
     }
 }
@@ -340,7 +390,7 @@ private fun PastBroadcastsSection(koin: Koin, userId: String, channelLogin: Stri
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text("Past broadcasts", style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
-        note?.let { Text(it, style = PureTvType.data, color = c.primary) }
+        AnimatedReveal(note) { Text(it, style = PureTvType.data, color = c.primary) }
         Spacer(Modifier.height(14.dp))
         ExpressiveChipRow(
             options = VOD_FILTERS,
@@ -349,15 +399,23 @@ private fun PastBroadcastsSection(koin: Koin, userId: String, channelLogin: Stri
             onSelect = vm::setFilter,
         )
         Spacer(Modifier.height(16.dp))
+        // The list eases to its new height as pages land or a filter empties it, so the
+        // page below (and the scroll position) never jumps by a whole list at once.
+        Column(modifier = Modifier.fillMaxWidth().animateContentSize(PureTvMotion.resize())) {
         when {
-            state.error != null -> Text("Couldn't load videos.", style = PureTvType.data, color = c.outline)
-            state.videos.isEmpty() && !state.loading -> Text("No saved videos.", style = PureTvType.data, color = c.outline)
+            state.error != null -> Text("Couldn't load videos.", style = PureTvType.data, color = c.outline, modifier = Modifier.fadeInOnEnter())
+            state.videos.isEmpty() && !state.loading -> Text("No saved videos.", style = PureTvType.data, color = c.outline, modifier = Modifier.fadeInOnEnter())
+            // First page (or a new filter) on its way: rows shaped like the real ones.
+            state.videos.isEmpty() -> VodRowSkeletons()
         }
         val windowInfo = LocalWindowInfo.current
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             state.videos.forEach { v ->
+                // Keyed, so only rows that are new (a fresh page, a new filter) fade in.
+                key(v.id) {
                 VodRow(
                     v,
+                    modifier = Modifier.fadeInOnEnter(),
                     // Ctrl held opens the video in a new window instead of here.
                     onClick = {
                         if (ShortcutKey.isHeld(windowInfo.keyboardModifiers)) {
@@ -375,7 +433,9 @@ private fun PastBroadcastsSection(koin: Koin, userId: String, channelLogin: Stri
                     },
                     onPopOut = { note = session.popOutVod(v.toTileSource(channelLogin)).note(popped = true) },
                 )
+                }
             }
+        }
         }
         if (state.cursor != null) {
             Spacer(Modifier.height(12.dp))
@@ -391,14 +451,21 @@ private fun PastBroadcastsSection(koin: Koin, userId: String, channelLogin: Stri
 
 /** A VOD row: 150x84 thumbnail with its duration chip, title + mono meta, a tonal play button. */
 @Composable
-private fun VodRow(v: VideoInfo, onClick: () -> Unit, channelLogin: String, onAddToMulti: () -> Unit, onPopOut: () -> Unit) {
+private fun VodRow(
+    v: VideoInfo,
+    onClick: () -> Unit,
+    channelLogin: String,
+    onAddToMulti: () -> Unit,
+    onPopOut: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val c = PureTvTheme.colors
     val shapes = PureTvTheme.shapes
     val inNewWindow = WindowDestination.Vod(v.id, channelLogin, v.title, v.thumbnailUrl)
 
     ExpressiveCard(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().contextMenu(
+        modifier = modifier.fillMaxWidth().contextMenu(
             actions = {
                 listOf(
                     MenuAction("Open in new window") { openInNewWindow(inNewWindow) },
@@ -412,7 +479,7 @@ private fun VodRow(v: VideoInfo, onClick: () -> Unit, channelLogin: String, onAd
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(modifier = Modifier.size(width = 150.dp, height = 84.dp).clip(shapes.thumbShape)) {
-                CoverImage(imageUrl = v.thumbnailUrl, seed = v.id, contentDescription = v.title, modifier = Modifier.fillMaxSize())
+                CoverImage(imageUrl = VodFormat.thumbnail(v.thumbnailUrl), seed = v.id, contentDescription = v.title, modifier = Modifier.fillMaxSize())
                 Text(
                     formatTimecode(v.durationSeconds * 1000),
                     style = PureTvType.dataSmall,
@@ -462,6 +529,31 @@ private fun VodRow(v: VideoInfo, onClick: () -> Unit, channelLogin: String, onAd
         }
     }
 }
+
+/** Three placeholders the shape of [VodRow] (12dp padding, 150x84 thumb, two lines), for the first page. */
+@Composable
+private fun VodRowSkeletons() {
+    val shapes = PureTvTheme.shapes
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        repeat(3) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(shapes.cardShape).background(PureTvTheme.colors.surfaceLow).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Skeleton(Modifier.size(width = 150.dp, height = 84.dp).clip(shapes.thumbShape))
+                Column(Modifier.weight(1f)) {
+                    Skeleton(Modifier.fillMaxWidth(0.7f).height(16.dp).clip(shapes.smShape))
+                    Spacer(Modifier.height(8.dp))
+                    Skeleton(Modifier.fillMaxWidth(0.4f).height(12.dp).clip(shapes.smShape))
+                }
+            }
+        }
+    }
+}
+
+/** How long the About placeholder waits for the channel before falling back to its no-bio text. */
+private const val CHANNEL_PLACEHOLDER_MS = 4_000L
 
 // Backed directly by VodListViewModel's real `filter: VideoType?` state (null = "All").
 private val VOD_FILTERS: List<VideoType?> = listOf(null, VideoType.ARCHIVE, VideoType.HIGHLIGHT, VideoType.UPLOAD)

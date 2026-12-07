@@ -40,7 +40,9 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveIconButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
 import com.puretv.twitch.desktop.ui.components.expressiveSurface
+import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
+import com.puretv.twitch.desktop.ui.theme.fadeInOnEnter
 import com.puretv.twitch.desktop.ui.theme.PureTvType
 
 /** The section label shown above each provider's tiles, in encounter order. */
@@ -135,17 +137,20 @@ fun EmotePickerPanel(
         }
         ExpressiveDivider()
 
+        // "No emotes" and the grid fade in when one replaces the other (alpha only: this
+        // sits in the chat column of a playing stream, so its height changes in one step).
         if (filtered.isEmpty()) {
             Text(
                 "No emotes",
                 color = c.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 18.dp),
+                modifier = Modifier.fadeInOnEnter(PureTvMotion.Fast + 60).padding(horizontal = 12.dp, vertical = 18.dp),
             )
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(34.dp),
                 modifier = Modifier
+                    .fadeInOnEnter(PureTvMotion.Fast + 60)
                     .fillMaxWidth()
                     .heightIn(min = 120.dp, max = 220.dp),
                 contentPadding = PaddingValues(8.dp),

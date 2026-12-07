@@ -35,6 +35,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.TransformOrigin
 
 /**
  * The one motion vocabulary for the desktop app. Everything animated in `ui/` pulls
@@ -285,6 +289,65 @@ object PureTvMotion {
         } else {
             slideInHorizontally(tween(Medium, easing = Decelerate)) { -it } + fadeIn(tween(Fast, easing = Decelerate))
         }
+
+    // ── Content swaps ──────────────────────────────────────────────────────────
+    // Loading → content → empty/error, a late block arriving in a column, a number
+    // changing in place. None of these may be used on anything that hosts the native
+    // video surface, or on a panel whose height would resize it every frame (above
+    // the video, use panelEnter/panelExit or Modifier.fadeInOnEnter instead).
+
+    /**
+     * How long a network picture (avatar, thumbnail, box art) takes to fade in over its
+     * placeholder. A memory-cache hit skips the fade, so going back never replays it.
+     */
+    const val ImageFadeMs = 200
+
+    /**
+     * Size of a container whose content changed (a swapped state, a revealed line). It
+     * feeds layout, so it is a tween on [Standard] and never overshoots. Snaps when [reduced].
+     */
+    fun <T> resize(durationMs: Int = Medium): FiniteAnimationSpec<T> = move(durationMs, Standard)
+
+    /** The incoming side of a content swap: in on [Decelerate], a beat after the old side starts leaving. */
+    fun swapEnter(): EnterTransition = fadeIn(fade(Medium, Decelerate, delayMs = 40))
+
+    /** The outgoing side of a content swap: quick, so the two never read as a double image. */
+    fun swapExit(): ExitTransition = fadeOut(fade(Fast, Accelerate))
+
+    /**
+     * An `AnimatedContent` spec for a state swap (skeleton → list, results → empty): a soft
+     * cross-fade while the container eases to its new size. Not clipped by default, so hover
+     * lifts and focus rings inside it are not cut off.
+     */
+    fun contentSwap(clip: Boolean = false): ContentTransform =
+        ContentTransform(swapEnter(), swapExit(), sizeTransform = SizeTransform(clip) { _, _ -> resize() })
+
+    /** A block that appears inside a column (a note, a late panel): fades in while its height eases open. */
+    fun revealEnter(): EnterTransition =
+        fadeIn(fade(Medium, Decelerate)) + expandVertically(resize(), expandFrom = Alignment.Top)
+
+    /** Mirror of [revealEnter]: fades out quickly while the height closes. */
+    fun revealExit(): ExitTransition =
+        fadeOut(fade(Fast, Accelerate)) + shrinkVertically(resize(), shrinkTowards = Alignment.Top)
+
+    /**
+     * A number changing in place (viewer count, unread badge). The new value rises in when it
+     * went [up] and drops in when it went down, a quarter of its own height, while the width
+     * eases. Fade only when [reduced].
+     */
+    fun countSwap(up: Boolean): ContentTransform {
+        val enter = if (reduced) {
+            fadeIn(fade(Medium, Decelerate))
+        } else {
+            slideInVertically(move(Medium, Decelerate)) { h -> (if (up) h else -h) / 4 } + fadeIn(fade(Medium, Decelerate))
+        }
+        val exit = if (reduced) {
+            fadeOut(fade(Fast, Accelerate))
+        } else {
+            slideOutVertically(move(Fast, Accelerate)) { h -> (if (up) -h else h) / 4 } + fadeOut(fade(Fast, Accelerate))
+        }
+        return ContentTransform(enter, exit, sizeTransform = SizeTransform(clip = false) { _, _ -> resize(Medium) })
+    }
 }
 
 /**
@@ -399,6 +462,48 @@ fun Modifier.staggerIn(index: Int, key: Any, ledger: StaggerLedger): Modifier = 
                 alpha = p
                 if (!PureTvMotion.reduced) translationY = (1f - p) * 12.dp.toPx()
                 compositingStrategy = CompositingStrategy.ModulateAlpha
+            }
+        }
+    },
+)
+
+/**
+ * One-shot fade for content that replaced something else in place where the size must change
+ * in a single step (a panel above the video). Alpha only, in the layer, so it never feeds
+ * layout. Skipped while the enclosing [RouteTransition] is still fading the screen in, which
+ * would stack two fades. Opacity is not motion, so it also runs when [PureTvMotion.reduced].
+ */
+fun Modifier.fadeInOnEnter(durationMs: Int = PureTvMotion.Medium): Modifier = composed(
+    factory = {
+        val routeEnter = LocalRouteEnter.current
+        val animate = remember { !routeEnter.entering }
+        if (!animate) {
+            Modifier
+        } else {
+            val progress = remember { Animatable(0f) }
+            LaunchedEffect(Unit) { progress.animateTo(1f, PureTvMotion.fade(durationMs, PureTvMotion.Decelerate)) }
+            Modifier.graphicsLayer { alpha = progress.value }
+        }
+    },
+)
+
+/**
+ * Entrance for a popup menu or card: fades in and grows the last few percent from
+ * [origin] (the corner it opens from), like the platform menus. Alpha only when
+ * [PureTvMotion.reduced]. Runs in the layer.
+ */
+fun Modifier.popIn(origin: TransformOrigin = TransformOrigin(0f, 0f)): Modifier = composed(
+    factory = {
+        val progress = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { progress.animateTo(1f, PureTvMotion.fade(PureTvMotion.Fast + 40, PureTvMotion.Decelerate)) }
+        Modifier.graphicsLayer {
+            val p = progress.value
+            alpha = p
+            if (!PureTvMotion.reduced) {
+                val s = 0.96f + 0.04f * p
+                scaleX = s
+                scaleY = s
+                transformOrigin = origin
             }
         }
     },

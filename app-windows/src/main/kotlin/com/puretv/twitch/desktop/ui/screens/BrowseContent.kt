@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.ui.draw.clip
+import com.puretv.twitch.desktop.ui.components.Skeleton
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -103,35 +106,46 @@ fun BrowseContent(koin: Koin, onOpenCategory: (gameId: String, gameName: String)
         }
 
         when {
-            state.error != null -> fullSpan {
+            state.error != null -> fullSpan(key = "error") {
                 EditorialEmptyState(
                     kicker = "Categories",
                     title = "Couldn't load categories",
                     message = state.error!!,
                     actionLabel = "Retry",
                     onAction = { viewModel.load() },
+                    modifier = itemMotion(),
                 )
             }
-            state.games.isEmpty() -> fullSpan {
+            // First load: poster-shaped placeholders where the grid will be, so the covers
+            // land in place instead of the page jumping from a message to a full grid.
+            state.games.isEmpty() && state.isLoading -> items(18, key = { "skeleton_$it" }) {
+                GameTileSkeleton(Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = PureTvMotion.itemFadeOut()))
+            }
+            state.games.isEmpty() -> fullSpan(key = "empty") {
                 EditorialEmptyState(
                     kicker = "Categories",
-                    title = if (state.isLoading) "Loading categories…" else "Nothing to browse yet",
-                    message = if (state.isLoading) "Fetching the top categories." else "Top categories will appear here in a moment.",
+                    title = "Nothing to browse yet",
+                    message = "Top categories will appear here in a moment.",
+                    modifier = itemMotion(),
                 )
             }
             else -> {
-                items(state.games, key = { it.id }) { game ->
+                // Keyed by the sort too: a new order cross-fades the grid (old posters fade out
+                // where they stood, the new order fades in) rather than every poster flying to
+                // its new slot. Pages arriving at the end fade in.
+                items(state.games, key = { "${state.sort.name}:${it.id}" }) { game ->
                     GameTile(
                         name = game.name,
                         boxArtUrl = game.boxArtUrl,
                         onClick = { onOpenCategory(game.id, game.name) },
                         gameId = game.id,
                         viewers = game.viewers,
+                        modifier = Modifier.animateItem(PureTvMotion.itemFadeIn(), placementSpec = null, fadeOutSpec = PureTvMotion.itemFadeOut()),
                     )
                 }
                 if (state.isLoadingMore) {
-                    fullSpan {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    fullSpan(key = "more") {
+                        Box(itemMotion().fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = PureTvTheme.colors.primary, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                         }
                     }
@@ -214,7 +228,24 @@ internal fun GameTile(
     }
 }
 
-/** A full-width row inside the grid (page header, empty state). */
-private fun LazyGridScope.fullSpan(content: @Composable () -> Unit) {
-    item(span = { GridItemSpan(maxLineSpan) }) { content() }
+/** Placeholder shaped like [GameTile] (3:4 poster, name, viewers) for the first load. */
+@Composable
+private fun GameTileSkeleton(modifier: Modifier = Modifier) {
+    val shapes = PureTvTheme.shapes
+    Column(modifier) {
+        Skeleton(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(shapes.cardShape))
+        Spacer(Modifier.height(12.dp))
+        Skeleton(Modifier.fillMaxWidth(0.75f).height(16.dp).clip(shapes.smShape))
+        Spacer(Modifier.height(6.dp))
+        Skeleton(Modifier.fillMaxWidth(0.4f).height(12.dp).clip(shapes.smShape))
+    }
 }
+
+/** A full-width row inside the grid (page header, empty state). */
+private fun LazyGridScope.fullSpan(key: Any? = null, content: @Composable LazyGridItemScope.() -> Unit) {
+    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+}
+
+/** A full-width state row: fades in when it replaces another state, fades out when it leaves. */
+private fun LazyGridItemScope.itemMotion(): Modifier =
+    Modifier.animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut())

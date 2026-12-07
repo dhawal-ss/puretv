@@ -1,6 +1,12 @@
 package com.puretv.twitch.desktop.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
+import com.puretv.twitch.desktop.ui.components.AnimatedCountText
+import com.puretv.twitch.desktop.ui.components.AnimatedReveal
+import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,47 +73,81 @@ fun ChannelStatsPanel(koin: Koin, channelLogin: String, modifier: Modifier = Mod
     }
 }
 
+/** What the hero tile is showing; the tile cross-fades only when this changes. */
+private enum class ViewersTileMode { Loading, Live, Offline }
+
 /** The primaryContainer hero: live viewer count (or offline/loading) plus the sparkline. */
 @Composable
 private fun LiveViewersTile(isLoading: Boolean, snap: ChannelStatsSnapshot?, isLive: Boolean, history: ChannelHistory?) {
     val c = PureTvTheme.colors
+    val mode = when {
+        isLoading && snap == null -> ViewersTileMode.Loading
+        isLive && snap?.viewerCount != null -> ViewersTileMode.Live
+        else -> ViewersTileMode.Offline
+    }
     ExpressivePanel(modifier = Modifier.fillMaxWidth(), color = c.primaryContainer, padding = 24.dp) {
         Column {
-            when {
-                isLoading && snap == null -> {
-                    Text("LOADING", style = PureTvType.kicker, color = c.onPrimaryContainer.copy(alpha = 0.86f))
-                    Text("…", style = MaterialTheme.typography.displayMedium, color = c.onPrimaryContainer)
-                }
-                isLive && snap?.viewerCount != null -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LiveDot(size = 7.dp, color = c.onPrimaryContainer)
-                        Spacer(Modifier.width(6.dp))
-                        Text("LIVE VIEWERS", style = PureTvType.kicker, color = c.onPrimaryContainer.copy(alpha = 0.86f))
+            // Loading → live/offline cross-fades while the tile eases to its new height,
+            // instead of the panel and everything under it jumping.
+            AnimatedContent(
+                targetState = mode,
+                transitionSpec = { PureTvMotion.contentSwap() },
+                label = "viewersTile",
+            ) { shown ->
+                Column {
+                    when (shown) {
+                        ViewersTileMode.Loading -> {
+                            Text("LOADING", style = PureTvType.kicker, color = c.onPrimaryContainer.copy(alpha = 0.86f))
+                            Text("…", style = MaterialTheme.typography.displayMedium, color = c.onPrimaryContainer)
+                        }
+                        ViewersTileMode.Live -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                LiveDot(size = 7.dp, color = c.onPrimaryContainer)
+                                Spacer(Modifier.width(6.dp))
+                                Text("LIVE VIEWERS", style = PureTvType.kicker, color = c.onPrimaryContainer.copy(alpha = 0.86f))
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            // The poll updates the count in place: it rolls up or down rather than snapping.
+                            val viewers = snap?.viewerCount?.toLong() ?: 0L
+                            AnimatedCountText(
+                                formatCompact(viewers),
+                                style = MaterialTheme.typography.displayMedium,
+                                color = c.onPrimaryContainer,
+                                rank = viewers,
+                            )
+                            AnimatedReveal(snap?.gameName?.takeIf { it.isNotBlank() }) { game ->
+                                Column {
+                                    Spacer(Modifier.height(10.dp))
+                                    HeroChip(game)
+                                }
+                            }
+                        }
+                        ViewersTileMode.Offline -> {
+                            Text("OFFLINE", style = PureTvType.kicker, color = c.onPrimaryContainer.copy(alpha = 0.86f))
+                            Spacer(Modifier.height(8.dp))
+                            Text("Not live right now", style = MaterialTheme.typography.headlineMedium, color = c.onPrimaryContainer)
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(formatCompact(snap.viewerCount!!.toLong()), style = MaterialTheme.typography.displayMedium, color = c.onPrimaryContainer)
-                    snap.gameName?.takeIf { it.isNotBlank() }?.let {
-                        Spacer(Modifier.height(10.dp))
-                        HeroChip(it)
-                    }
-                }
-                else -> {
-                    Text("OFFLINE", style = PureTvType.kicker, color = c.onPrimaryContainer.copy(alpha = 0.86f))
-                    Spacer(Modifier.height(8.dp))
-                    Text("Not live right now", style = MaterialTheme.typography.headlineMedium, color = c.onPrimaryContainer)
                 }
             }
 
             Spacer(Modifier.height(16.dp))
             val points = history?.samples?.map { it.viewers } ?: emptyList()
-            if (points.size >= 2) {
-                BarSparkline(points, tint = c.onPrimaryContainer, modifier = Modifier.fillMaxWidth().height(44.dp))
-            } else {
-                Text(
-                    "We'll chart viewers here as you watch this channel.",
-                    style = PureTvType.dataSmall,
-                    color = c.onPrimaryContainer.copy(alpha = 0.7f),
-                )
+            // The hint gives way to the chart once there are two samples: a fade, same height class.
+            AnimatedContent(
+                targetState = points.size >= 2,
+                transitionSpec = { PureTvMotion.contentSwap() },
+                label = "sparkline",
+            ) { charted ->
+                if (charted) {
+                    BarSparkline(points, tint = c.onPrimaryContainer, modifier = Modifier.fillMaxWidth().height(44.dp))
+                } else {
+                    Text(
+                        "We'll chart viewers here as you watch this channel.",
+                        style = PureTvType.dataSmall,
+                        color = c.onPrimaryContainer.copy(alpha = 0.7f),
+                    )
+                }
             }
         }
     }
@@ -187,14 +227,19 @@ private fun SecondaryStatsTile(snap: ChannelStatsSnapshot?, history: ChannelHist
     }
 
     val followers = snap?.followerCount
-    if (followers == null && minorStats.isEmpty()) return
-
+    // The tile turns up when the first stats land: it fades and eases open below the hero
+    // tile instead of appearing at full height in one frame. Its rows ease in the same way.
+    AnimatedVisibility(
+        visible = followers != null || minorStats.isNotEmpty(),
+        enter = PureTvMotion.revealEnter(),
+        exit = PureTvMotion.revealExit(),
+    ) {
     ExpressivePanel(modifier = Modifier.fillMaxWidth(), color = c.surfaceLow, padding = 24.dp) {
-        Column {
+        Column(Modifier.animateContentSize(PureTvMotion.resize())) {
             if (followers != null) {
                 Text("FOLLOWERS", style = PureTvType.kicker, color = c.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
-                Text(formatCompact(followers), style = MaterialTheme.typography.displayMedium, color = c.onSurface)
+                AnimatedCountText(formatCompact(followers), style = MaterialTheme.typography.displayMedium, color = c.onSurface, rank = followers)
                 if (minorStats.isNotEmpty()) {
                     Spacer(Modifier.height(18.dp))
                     ExpressiveDivider()
@@ -210,6 +255,7 @@ private fun SecondaryStatsTile(snap: ChannelStatsSnapshot?, history: ChannelHist
                 }
             }
         }
+    }
     }
 }
 

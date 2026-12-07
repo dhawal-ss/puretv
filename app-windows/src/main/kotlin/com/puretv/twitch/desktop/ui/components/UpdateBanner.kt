@@ -3,6 +3,7 @@ package com.puretv.twitch.desktop.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -126,8 +127,10 @@ private fun UpdateBannerBody(
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.height(8.dp))
+                // Download progress arrives in chunks; the bar glides between them instead of stepping.
+                val progress by animateFloatAsState(state.progress, PureTvMotion.fade(PureTvMotion.Slow), label = "updateProgress")
                 LinearProgressIndicator(
-                    progress = { state.progress },
+                    progress = { progress },
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                     color = c.onPrimaryContainer,
                     trackColor = c.onPrimaryContainer.copy(alpha = 0.24f),

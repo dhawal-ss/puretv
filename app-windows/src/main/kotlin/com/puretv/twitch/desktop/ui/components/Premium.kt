@@ -1,6 +1,12 @@
 package com.puretv.twitch.desktop.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.text.TextStyle
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -206,10 +212,9 @@ fun Avatar(displayName: String, imageUrl: String?, size: Int = 36, modifier: Mod
     val c = PureTvTheme.colors
     val sizeDp = size.dp
     if (!imageUrl.isNullOrBlank()) {
-        AsyncImage(
-            model = imageUrl,
+        SoftImage(
+            url = imageUrl,
             contentDescription = displayName,
-            contentScale = ContentScale.Crop,
             modifier = modifier.size(sizeDp).clip(CircleShape).border(1.dp, c.outlineVariant, CircleShape),
         )
     } else {
@@ -219,5 +224,95 @@ fun Avatar(displayName: String, imageUrl: String?, size: Int = 36, modifier: Mod
         ) {
             Text(displayName.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = c.onPrimaryContainer, fontWeight = FontWeight.Bold)
         }
+    }
+}
+
+// ── Network images ─────────────────────────────────────────────────────────────
+
+/**
+ * The one way a network picture (avatar, thumbnail, box art) lands: it fades in over
+ * [placeholder] instead of popping onto an empty box. The placeholder is the raised
+ * surface colour, so a slow or failed load still reads as a shape, never a hole. Pass
+ * [Color.Transparent] where something is already drawn behind (the duotone cover).
+ *
+ * The fade is Coil's crossfade at [PureTvMotion.ImageFadeMs]. A memory-cache hit skips
+ * it, so scrolling back or returning to a screen shows the picture at once. Chat emotes
+ * do not use this: they opt out of fading (see EmoteImage).
+ */
+@Composable
+fun SoftImage(
+    url: String?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    placeholder: Color = PureTvTheme.colors.surfaceHigh,
+) {
+    val context = LocalPlatformContext.current
+    val request = remember(url, context) {
+        ImageRequest.Builder(context).data(url).crossfade(PureTvMotion.ImageFadeMs).build()
+    }
+    AsyncImage(
+        model = request,
+        contentDescription = contentDescription,
+        contentScale = contentScale,
+        modifier = if (placeholder.alpha > 0f) modifier.background(placeholder) else modifier,
+    )
+}
+
+// ── Numbers that change in place ───────────────────────────────────────────────
+
+private data class ShownCount(val text: String, val rank: Long)
+
+/**
+ * A count that updates in place (viewer count, unread badge): the new value rises in
+ * when it went up and drops in when it went down, while the width eases, instead of
+ * the text snapping and shoving its neighbours. [rank] orders the values (defaults to
+ * the text read as a number); it only picks the direction. Same text, no animation.
+ */
+@Composable
+fun AnimatedCountText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    rank: Long? = null,
+) {
+    AnimatedContent(
+        targetState = ShownCount(text, rank ?: text.filter(Char::isDigit).toLongOrNull() ?: 0L),
+        modifier = modifier,
+        contentKey = { it.text },
+        transitionSpec = { PureTvMotion.countSwap(up = targetState.rank >= initialState.rank) },
+        label = "count",
+    ) { shown -> Text(shown.text, style = style, color = color, maxLines = 1) }
+}
+
+// ── Late arrivals in a column ──────────────────────────────────────────────────
+
+/** Holds the last non-null value, so a block can keep showing it while it animates out. Not state. */
+private class Latest<T : Any> {
+    var value: T? = null
+}
+
+/**
+ * Shows [content] for [value] when it is non-null and eases it in (fade plus height),
+ * then out again when it goes back to null, still showing the last value as it leaves.
+ * For short-lived notes and late-arriving lines in a column; not for anything that sits
+ * above the native video surface, where the height must change in one step.
+ */
+@Composable
+fun <T : Any> AnimatedReveal(
+    value: T?,
+    modifier: Modifier = Modifier,
+    content: @Composable (T) -> Unit,
+) {
+    val latest = remember { Latest<T>() }
+    if (value != null) latest.value = value
+    AnimatedVisibility(
+        visible = value != null,
+        modifier = modifier,
+        enter = PureTvMotion.revealEnter(),
+        exit = PureTvMotion.revealExit(),
+    ) {
+        latest.value?.let { content(it) }
     }
 }
