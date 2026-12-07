@@ -1427,6 +1427,10 @@ class FollowingViewModel(
         }
     }
 
+    fun refreshIfIdle() {
+        if (loadJob?.isActive != true) refresh()
+    }
+
     /** Fire-and-forget reload (pull-to-refresh). No-op while signed out. */
     fun refresh() {
         val userId = (sessionManager.state.value as? SessionState.LoggedIn)?.userId ?: return

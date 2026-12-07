@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import com.puretv.twitch.android.ui.FollowingViewModel
 import com.puretv.twitch.android.ui.components.ExpressiveButton
@@ -63,7 +67,9 @@ import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.itemMotion
 import com.puretv.twitch.android.ui.theme.PureTvType
+import com.puretv.twitch.core.follows.FOLLOWING_REFRESH_INTERVAL_MS
 import com.puretv.twitch.core.follows.FollowRow
+import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
 
 /**
@@ -89,6 +95,15 @@ fun FollowingScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val alertSet by viewModel.alertLogins.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, viewModel) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                viewModel.refreshIfIdle()
+                delay(FOLLOWING_REFRESH_INTERVAL_MS)
+            }
+        }
+    }
     // Turning a bell on needs the notification permission on Android 13+, same as the
     // channel and stream bells; turning one off never asks.
     val askPermission = rememberNotificationPermissionRequest()

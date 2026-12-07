@@ -184,6 +184,31 @@ jobs:
           if (-not $ver) { $ver = "0.0.0" }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$ver" "app-windows\installer\puretv.iss"
 
+      - name: Install and launch PureTV on the clean runner
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem app-windows/build/installer/*.exe | Select-Object -First 1
+          if (-not $installer) { throw 'PureTV installer is missing.' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'PureTV smoke'
+          $setup = Start-Process -FilePath $installer.FullName -WindowStyle Hidden -ArgumentList `
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/DIR="{0}"' -f $installDir) -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "PureTV setup exited with $($setup.ExitCode)." }
+
+          $timingLog = Join-Path $env:APPDATA 'PureTwitch/timing.log'
+          $app = Start-Process -FilePath (Join-Path $installDir 'PureTV for Twitch.exe') -WindowStyle Hidden -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(60)
+            do {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "PureTV exited during startup with $($app.ExitCode)." }
+              $ready = (Test-Path -LiteralPath $timingLog) -and (Select-String -LiteralPath $timingLog -SimpleMatch 'app.ui_ready' -Quiet)
+            } until ($ready -or [DateTime]::UtcNow -ge $deadline)
+            if (-not $ready) { throw 'PureTV did not finish starting.' }
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id }
+          }
+
       - name: Upload Windows artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -232,6 +257,16 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository_owner }}/puretv-twitch-proxy:latest
             ghcr.io/${{ github.repository_owner }}/puretv-twitch-proxy:${{ steps.vars.outputs.version }}
+
+      - name: Check the published proxy image
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/puretv-twitch-proxy:${{ steps.vars.outputs.version }}
+        run: |
+          docker pull "$IMAGE"
+          container=$(docker run --rm --detach --publish 127.0.0.1::8080 "$IMAGE")
+          trap 'docker stop "$container" >/dev/null' EXIT
+          address=$(docker port "$container" 8080/tcp)
+          curl --fail --silent --show-error --retry 10 --retry-connrefused "http://$address/health"
 
   draft-release:
     name: Create draft GitHub Release

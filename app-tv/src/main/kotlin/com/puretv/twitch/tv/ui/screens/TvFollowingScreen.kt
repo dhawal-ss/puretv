@@ -44,9 +44,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.puretv.twitch.core.follows.FOLLOWING_REFRESH_INTERVAL_MS
 import com.puretv.twitch.core.follows.FollowRow
 import com.puretv.twitch.tv.ui.TvFollowingViewModel
 import com.puretv.twitch.tv.ui.components.ExpressiveIcons
@@ -65,6 +69,7 @@ import com.puretv.twitch.tv.ui.components.prewarmStreamOnFocus
 import com.puretv.twitch.tv.ui.components.tvFocusClickable
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import com.puretv.twitch.tv.ui.theme.PureTvTvType
+import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
 
 /**
@@ -97,7 +102,15 @@ fun TvFollowingScreen(
     val focusManager = LocalFocusManager.current
     val firstFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) { viewModel.refreshIfStale() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, viewModel) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                viewModel.refreshIfStale()
+                delay(FOLLOWING_REFRESH_INTERVAL_MS)
+            }
+        }
+    }
 
     val noData = state.live.isEmpty() && state.offline.isEmpty()
 

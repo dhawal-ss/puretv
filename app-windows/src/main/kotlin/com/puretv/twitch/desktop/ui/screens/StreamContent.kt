@@ -66,7 +66,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -76,8 +75,6 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
@@ -476,10 +473,14 @@ private fun StreamScreen(
                 heldKey = 0
                 return@KeyEventDispatcher false
             }
-            // Any key press is the viewer being there (sleep timer), typing in chat included,
-            // and it brings hidden controls back (resetControls also counts as activity).
+            // Typing still counts for the sleep timer. Only player input should reveal
+            // the bars and resize the native video surface.
             if (e.id == KeyEvent.KEY_PRESSED) {
-                if (latestMode.value != PlayerMode.DEFAULT) resetControls() else sleep.onActivity()
+                if (latestChatFocused.value || latestMode.value == PlayerMode.DEFAULT) {
+                    sleep.onActivity()
+                } else {
+                    resetControls()
+                }
             }
             if (latestChatFocused.value) {
                 heldKey = 0
@@ -574,36 +575,16 @@ private fun StreamScreen(
         }
     }
 
-    // Compose never hears the mouse over the native video, which in fullscreen is everywhere.
-    NativePointerActivity(enabled = mode != PlayerMode.DEFAULT && !mini) { resetControls() }
+    // Read actual screen movement once. Resizing the AWT canvas can produce mouse events
+    // even when the cursor hasn't moved, which would immediately reopen the bars.
+    NativePointerActivity(enabled = !mini && (mode != PlayerMode.DEFAULT || sleep.ui.running)) { resetControls() }
+    val showControls = (controlsVisible || mode == PlayerMode.DEFAULT) && !mini
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(c.surfaceLowest)
-            .padding(groundPad)
-            .pointerInput(mode) {
-                // Only genuine cursor movement counts as "activity". When the
-                // controls auto-hide in THEATER/FULLSCREEN, the player Box grows
-                // and resizes the heavyweight VLC surface; that relayout emits a
-                // SAME-position synthetic move event. Resetting on it would re-show
-                // the controls → relayout → re-hide, an endless show/hide flicker
-                // synced to ControlsAutoHideMs (the theatre-mode "epilepsy" bug).
-                // Comparing positions filters those synthetic events out.
-                var lastPos: Offset? = null
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        if (event.type == PointerEventType.Move) {
-                            val pos = event.changes.firstOrNull()?.position
-                            if (pos != null && pos != lastPos) {
-                                lastPos = pos
-                                resetControls()
-                            }
-                        }
-                    }
-                }
-            },
+            .background(if (immersive) Color.Black else c.surfaceLowest)
+            .padding(groundPad),
     ) {
         Row(Modifier.fillMaxSize()) {
             // ── Player + controls column ───────────────────────────────────────
@@ -611,12 +592,8 @@ private fun StreamScreen(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(groundPad),
             ) {
-                // Top bar: always in DEFAULT, slides up when idle in THEATER/FULLSCREEN
-                AnimatedVisibility(
-                    visible = (controlsVisible || mode == PlayerMode.DEFAULT) && !mini,
-                    enter = PureTvMotion.barEnter(fromTop = true),
-                    exit = PureTvMotion.barExit(fromTop = true, instant = mini),
-                ) {
+                // Change both bars in one layout pass so the native canvas sees one resize.
+                if (showControls) {
                     TopBar(
                         mode = mode,
                         channelName = state.channel?.displayName ?: channelLogin,
@@ -675,10 +652,6 @@ private fun StreamScreen(
                             state.playableUrl != null || keepSurface -> VlcPlayerView(
                                 vlcPlayer = vlcPlayer,
                                 modifier = Modifier.fillMaxSize(),
-                                // The heavyweight video surface eats mouse events; bridge
-                                // them back so moving the mouse reveals the controls,
-                                // including in fullscreen, where the surface covers all.
-                                onUserActivity = { resetControls() },
                                 // Mini player: a double click on the video goes back to the full window.
                                 onClick = if (mini) {
                                     { if (miniDoubleClick.click(System.currentTimeMillis())) shell.setPlayerMode(PlayerMode.DEFAULT) }
@@ -734,12 +707,7 @@ private fun StreamScreen(
                     ShortcutsSheet(visible = helpOpen)
                 }
 
-                // Controls bar: always in DEFAULT, slides down when idle in THEATER/FULLSCREEN
-                AnimatedVisibility(
-                    visible = (controlsVisible || mode == PlayerMode.DEFAULT) && !mini,
-                    enter = PureTvMotion.barEnter(fromTop = false),
-                    exit = PureTvMotion.barExit(fromTop = false, instant = mini),
-                ) {
+                if (showControls) {
                     PlaybackControls(
                         isPlaying = playerStatus.isPlaying,
                         volume = playerStatus.volume,

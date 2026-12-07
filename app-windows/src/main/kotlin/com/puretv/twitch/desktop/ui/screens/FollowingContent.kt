@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +32,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.core.follows.FollowRow
-import com.puretv.twitch.core.follows.FollowStatus
 import com.puretv.twitch.desktop.ui.FollowedRailViewModel
 import com.puretv.twitch.desktop.ui.components.Avatar
 import com.puretv.twitch.desktop.ui.components.CoverImage
@@ -49,13 +47,10 @@ import com.puretv.twitch.desktop.ui.components.Skeleton
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
 import com.puretv.twitch.desktop.ui.components.formatViewerCount
 import com.puretv.twitch.desktop.ui.components.prewarmStreamOnHover
-import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
 import com.puretv.twitch.desktop.ui.components.channelWindowMenu
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
-import org.koin.core.Koin
-import kotlinx.coroutines.flow.drop
 
 /**
  * Following as its own destination: live follows first in a card grid or a row
@@ -66,14 +61,9 @@ import kotlinx.coroutines.flow.drop
 private enum class FollowingLayout(val label: String) { GRID("Grid"), LIST("List") }
 
 @Composable
-fun FollowingContent(koin: Koin, onOpenChannel: (String) -> Unit, onSignIn: () -> Unit) {
-    val viewModel = rememberDesktopViewModel { koin.get<FollowedRailViewModel>() }
+fun FollowingContent(viewModel: FollowedRailViewModel, onOpenChannel: (String) -> Unit, onSignIn: () -> Unit) {
     val state by viewModel.state.collectAsState()
     var layout by remember { mutableStateOf(FollowingLayout.GRID) }
-
-    LaunchedEffect(Unit) { viewModel.refresh() }
-    // A follow or unfollow made from a button reloads the page right away.
-    LaunchedEffect(Unit) { koin.get<FollowStatus>().changes.drop(1).collect { viewModel.refresh() } }
 
     val c = PureTvTheme.colors
     val noData = state.live.isEmpty() && state.offline.isEmpty()

@@ -2,6 +2,8 @@ package com.puretv.twitch.core.follows
 
 import com.puretv.twitch.core.model.StreamInfo
 
+const val FOLLOWING_REFRESH_INTERVAL_MS = 60_000L
+
 /** A followed channel normalized from either the Helix follow graph or a local pin. */
 data class FollowedRef(val id: String, val login: String, val displayName: String)
 

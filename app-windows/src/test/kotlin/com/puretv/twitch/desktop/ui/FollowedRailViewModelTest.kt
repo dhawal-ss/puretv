@@ -56,6 +56,24 @@ class FollowedRailViewModelTest {
         assertTrue(vm.state.value.errored)
     }
 
+    @Test fun reloadReflectsCategoryChangesAndChannelsGoingLiveOrOffline() = runTest {
+        val src = FakeSource(
+            sample.copy(live = listOf(row("alice", true).copy(gameName = "Minecraft"), row("carol", true))),
+        )
+        val vm = FollowedRailViewModel(src, loggedInUserId = { "u1" }, localPins = { emptyList() })
+        vm.loadOnce()
+        assertEquals("Minecraft", vm.state.value.live.first().gameName)
+
+        src.result = FollowedList(
+            live = listOf(row("alice", true).copy(gameName = "Just Chatting"), row("bob", true)),
+            offline = listOf(row("carol", false)),
+        )
+        vm.loadOnce()
+        assertEquals(listOf("alice", "bob"), vm.state.value.live.map { it.login })
+        assertEquals("Just Chatting", vm.state.value.live.first().gameName)
+        assertEquals(listOf("carol"), vm.state.value.offline.map { it.login })
+    }
+
     @Test fun toggleOfflineFlips() = runTest {
         val vm = FollowedRailViewModel(FakeSource(sample), loggedInUserId = { "u1" }, localPins = { emptyList() })
         assertFalse(vm.state.value.offlineExpanded)

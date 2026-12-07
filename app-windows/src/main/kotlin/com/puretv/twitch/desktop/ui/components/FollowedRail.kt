@@ -201,15 +201,25 @@ private fun FollowRowItem(row: FollowRow, alerts: Boolean, onClick: () -> Unit) 
             )
         }
 
-        Text(
-            row.displayName,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Medium,
-            color = c.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                row.displayName,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                color = c.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (row.isLive && row.gameName.isNotBlank()) {
+                Text(
+                    row.gameName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         if (alerts) {
             Icon(ExpressiveIcons.NotifyOn, contentDescription = "Go-live alerts on", tint = c.primary, modifier = Modifier.size(14.dp))
         }

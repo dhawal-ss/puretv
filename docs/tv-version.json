@@ -1,6 +1,6 @@
 {
-  "versionCode": 15,
-  "versionName": "1.6.1",
+  "versionCode": 16,
+  "versionName": "1.6.2",
   "apkUrl": "https://github.com/dhawal-ss/puretv/releases/download/tv-latest/PureTV-FireTV-AndroidTV.apk",
-  "notes": "Grand Theft Auto VI, and other busy categories, load again. One stream with no tags could stop a whole category from loading. Error messages are in plain words now too.\n\nStill on 1.4 or older? This button can't update you. Uninstall PureTV and sideload 1.6.1 from the GitHub releases page instead."
+  "notes": "Following updates while it's open, so you can see who just went live and what they're playing.\n\nStill on 1.4 or older? Uninstall PureTV and sideload 1.6.2 from the GitHub releases page instead."
 }

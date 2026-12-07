@@ -11,6 +11,32 @@ release notes automatically.
 
 ---
 
+## 1.18.2 - 2026-12-07
+
+See what your follows are playing without leaving the stream you're watching.
+
+### New
+- The Live now sidebar shows the game or category under each live channel.
+
+### Fixed
+- Live now and Following update automatically as channels go live, go offline, or switch games.
+- Typing and pressing Enter in chat no longer make the player controls pop up.
+- The player controls now appear and hide in one step to avoid a flash along the edge of the video.
+
+## Android 1.6.2 - 2026-12-07
+
+Following keeps up with what's live.
+
+### Fixed
+- While Following is open, the list updates as channels go live, go offline, or switch games.
+
+## Android TV 1.6.2 - 2026-12-07
+
+Following keeps up with what's live.
+
+### Fixed
+- While Following is open, the list updates as channels go live, go offline, or switch games.
+
 ## Android 1.6.1 - 2026-12-02
 
 Grand Theft Auto VI loads again.

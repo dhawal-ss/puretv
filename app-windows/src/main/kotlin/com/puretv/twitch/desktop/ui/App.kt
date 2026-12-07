@@ -63,6 +63,7 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
+import com.puretv.twitch.core.follows.FOLLOWING_REFRESH_INTERVAL_MS
 import com.puretv.twitch.core.follows.FollowStatus
 import com.puretv.twitch.core.stream.PlayableStreamCache
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
@@ -119,7 +120,8 @@ import java.awt.event.KeyEvent
 import javax.swing.SwingUtilities
 import java.awt.Window as AwtWindow
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import org.koin.core.Koin
 
 /**
@@ -201,6 +203,19 @@ fun App(
 
     val settingsStore = remember { koin.get<DesktopSettingsStore>() }
     val settings by settingsStore.settings.collectAsState()
+    val railVm = rememberDesktopViewModel { koin.get<FollowedRailViewModel>() }
+    val followChanges = remember { koin.get<FollowStatus>().changes }
+    LaunchedEffect(railVm, windowVisible) {
+        if (!windowVisible) return@LaunchedEffect
+        // The list stays current behind other windows and while the rail is hidden by the player.
+        launch {
+            while (true) {
+                delay(FOLLOWING_REFRESH_INTERVAL_MS)
+                railVm.refreshIfIdle()
+            }
+        }
+        combine(settingsStore.loggedInState, followChanges) { _, _ -> Unit }.collect { railVm.refresh() }
+    }
     val themeVariant = ThemeVariant.fromKey(settings.theme)
     val shapeIntensity = ShapeIntensity.fromKey(settings.shapeIntensity)
     val shell = rememberAppShellController(windowState, awtWindow)
@@ -447,6 +462,7 @@ fun App(
                         ) {
                             NavigationRail(
                                 koin = koin,
+                                railVm = railVm,
                                 expanded = railExpanded,
                                 // Beside a playing video the width change is one step, not a sweep
                                 // that resizes the native surface on every frame.
@@ -557,7 +573,7 @@ fun App(
                                         onSignIn = { destination = Destination.ACCOUNT },
                                     )
                                     Destination.FOLLOWING -> FollowingContent(
-                                        koin = koin,
+                                        viewModel = railVm,
                                         onOpenChannel = { login ->
                                             flipOrigin.record(emptyList()) // flips use the live follows
                                             openChannel(login)
@@ -875,6 +891,7 @@ private fun MaximizeIcon(isMaximized: Boolean) {
 @Composable
 private fun NavigationRail(
     koin: Koin,
+    railVm: FollowedRailViewModel,
     expanded: Boolean,
     animateWidth: Boolean,
     onToggleExpanded: () -> Unit,
@@ -886,11 +903,9 @@ private fun NavigationRail(
 ) {
     val c = PureTvTheme.colors
     val shapes = PureTvTheme.shapes
-    val railVm = rememberDesktopViewModel { koin.get<FollowedRailViewModel>() }
     val railState by railVm.state.collectAsState()
     val railSettingsStore = remember { koin.get<DesktopSettingsStore>() }
     val railSettings by railSettingsStore.settings.collectAsState()
-    val windowInfo = LocalWindowInfo.current
     val width by animateDpAsState(
         targetValue = if (expanded) RAIL_EXPANDED else RAIL_COLLAPSED,
         // Structural: it feeds layout, so no overshoot (see PureTvMotion.MorphSpring).
@@ -903,34 +918,6 @@ private fun NavigationRail(
     val watchStore = remember { koin.get<WatchProgressStore>() }
     val progress by watchStore.progress.collectAsState()
     val resumable = remember(progress) { watchStore.continueWatching().firstOrNull() }
-
-    // Load once on first composition (regardless of focus, so a cold start that
-    // opens unfocused/behind another window still populates), then poll every 60s
-    // but only while the window is focused.
-    LaunchedEffect(Unit) {
-        railVm.refresh()
-        while (true) {
-            delay(60_000)
-            if (windowInfo.isWindowFocused) railVm.refresh()
-        }
-    }
-
-    // Reload the rail on EVERY auth transition, both directions. On sign-in it
-    // populates immediately (instead of sitting empty until the next 60s poll); on
-    // sign-out it must reload too so loadOnce() sees the null user id and CLEARS the
-    // rail. Otherwise the previous account's follows linger on screen after logout.
-    // drop(1) skips the current value (startup is already covered by the initial
-    // refresh above), so this fires only on a real login/logout transition.
-    LaunchedEffect(Unit) {
-        koin.get<DesktopSettingsStore>().loggedInState.drop(1).collect {
-            railVm.refresh()
-        }
-    }
-    // A follow or unfollow (in PureTV, or noticed on return from twitch.tv) reloads
-    // the rail at once instead of at the next poll.
-    LaunchedEffect(Unit) {
-        koin.get<FollowStatus>().changes.drop(1).collect { railVm.refresh() }
-    }
 
     Column(
         modifier = Modifier
