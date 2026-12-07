@@ -34,9 +34,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version string for a manual run (e.g. 1.2.3) — only used for artifact naming"
+        description: "Version for a manual run or the published proxy image to verify (e.g. 1.2.3)"
         required: false
         default: "0.0.0-dev"
+      verify_proxy_only:
+        description: "Check a published proxy image without rebuilding it"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -45,6 +49,7 @@ permissions:
 jobs:
   windows:
     name: Windows desktop (installer)
+    if: ${{ !inputs.verify_proxy_only }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -220,6 +225,7 @@ jobs:
   # on its own native runner by the same workflow CI runs; here with the real client secret.
   desktop-platforms:
     name: macOS and Linux desktop
+    if: ${{ !inputs.verify_proxy_only }}
     uses: ./.github/workflows/desktop-platforms.yml
     with:
       release: true
@@ -250,6 +256,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Build & push image
+        if: ${{ !inputs.verify_proxy_only }}
         uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
         with:
           context: proxy-server
@@ -263,10 +270,10 @@ jobs:
           IMAGE: ghcr.io/${{ github.repository_owner }}/puretv-twitch-proxy:${{ steps.vars.outputs.version }}
         run: |
           docker pull "$IMAGE"
-          container=$(docker run --rm --detach --publish 127.0.0.1::8080 "$IMAGE")
+          container=$(docker run --rm --detach --env BIND_ADDR=0.0.0.0 --publish 127.0.0.1::8080 "$IMAGE")
           trap 'docker stop "$container" >/dev/null' EXIT
           address=$(docker port "$container" 8080/tcp)
-          curl --fail --silent --show-error --retry 10 --retry-connrefused "http://$address/health"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 1 --max-time 5 "http://$address/health"
 
   draft-release:
     name: Create draft GitHub Release

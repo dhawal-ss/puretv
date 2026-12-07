@@ -41,6 +41,7 @@ secrets.properties
 # installed build. Back them up somewhere safe outside the repo.
 *.jks
 *.keystore
+*.p12
 keystore.properties
 
 # Internal build/design docs (specs, plans, prompts) — kept out of the repo.
