@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -60,7 +62,9 @@ import com.puretv.twitch.tv.ui.components.TvChatOverlay
 import com.puretv.twitch.tv.ui.components.TvControlsOverlay
 import com.puretv.twitch.tv.ui.components.TvFlipBanner
 import com.puretv.twitch.tv.ui.components.TvSleepBanner
+import com.puretv.twitch.tv.ui.components.TvVideoSurface
 import com.puretv.twitch.tv.ui.components.rememberTvAlertBell
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
@@ -263,7 +267,9 @@ fun TvStreamScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(PureTvTvTheme.colors.surfaceLowest)
+            // Black, not a surface colour: the bars beside a 4:3 picture and the
+            // gap while a stream loads must read as the video, not the app.
+            .background(Color.Black)
             .focusRequester(rootFocusRequester)
             .focusable()
             .onKeyEvent { event ->
@@ -328,6 +334,7 @@ fun TvStreamScreen(
         Row(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                 StreamVideoArea(
+                    playGeneration = state.playGeneration,
                     playableUrl = state.playableUrl,
                     playbackError = state.playbackError,
                     title = state.streamInfo?.title ?: state.channel?.displayName ?: state.channelLogin.ifBlank { channelLogin },
@@ -427,6 +434,7 @@ private fun StreamChat(state: StreamUiState, visible: Boolean, beside: Boolean, 
 @Composable
 private fun StreamVideoArea(
     playableUrl: String?,
+    playGeneration: Int,
     playbackError: String?,
     title: String,
     viewerCount: Long,
@@ -449,43 +457,36 @@ private fun StreamVideoArea(
     onCycleAudioLevelling: () -> Unit,
     playPauseFocusRequester: FocusRequester,
 ) {
-    val context = LocalContext.current
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (playableUrl != null) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = {
-                    PlayerView(context).apply {
-                        useController = false
-                        player = tvPlayer.exoPlayer
-                        // The player surface must never take D-pad focus: the root
-                        // Box owns every remote key via onKeyEvent (incl. BACK). If
-                        // PlayerView grabbed focus, key events would bypass that
-                        // handler and BACK/quality/chat would stop responding.
-                        isFocusable = false
-                        isFocusableInTouchMode = false
-                        descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                    }
-                },
-                // The player is an app-wide singleton, and a PlayerView only unhooks
-                // its listeners (and its Activity) in setPlayer: without this every
-                // stream opened left its view attached to the player for good.
-                onRelease = { view -> view.player = null },
-                update = { view -> view.player = tvPlayer.exoPlayer },
-            )
-        }
+        // Each resolved stream (a flip included) fades up from black on its first
+        // frame, with a ring while it loads or stalls.
+        TvVideoSurface(
+            tvPlayer = tvPlayer,
+            playableUrl = playableUrl,
+            streamKey = playGeneration,
+            showBuffering = playbackError == null,
+            modifier = Modifier.fillMaxSize(),
+        )
 
         // Resolution failed: say so instead of leaving a black rectangle. Not
         // tied to `controlsVisible` — the auto-hide timer must never take the
-        // only explanation of the failure away with it.
-        if (playbackError != null) {
+        // only explanation of the failure away with it. It fades in and out;
+        // the text is held so it does not empty while fading away.
+        val lastError = remember { arrayOf("") }
+        if (playbackError != null) lastError[0] = playbackError
+        AnimatedVisibility(
+            visible = playbackError != null,
+            enter = PureTvTvMotion.SwapEnter,
+            exit = PureTvTvMotion.SwapExit,
+            modifier = Modifier.fillMaxSize(),
+        ) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(48.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
             ) {
                 Text(
-                    text = playbackError,
+                    text = lastError[0],
                     style = MaterialTheme.typography.titleMedium,
                     color = PureTvTvTheme.colors.onSurface,
                     textAlign = TextAlign.Center,

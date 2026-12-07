@@ -111,8 +111,8 @@ fun TvChatOverlay(
 
     AnimatedVisibility(
         visible = visible,
-        enter = if (beside) PureTvTvMotion.ControlsEnter else slideInHorizontally(tween(PureTvTvMotion.Medium, easing = PureTvTvMotion.Standard), initialOffsetX = { it }),
-        exit = if (beside) PureTvTvMotion.ControlsExit else slideOutHorizontally(tween(PureTvTvMotion.Exit, easing = PureTvTvMotion.Accelerate), targetOffsetX = { it }),
+        enter = if (beside) PureTvTvMotion.SidePaneEnter else slideInHorizontally(tween(PureTvTvMotion.Medium, easing = PureTvTvMotion.Standard), initialOffsetX = { it }),
+        exit = if (beside) PureTvTvMotion.SidePaneExit else slideOutHorizontally(tween(PureTvTvMotion.Exit, easing = PureTvTvMotion.Accelerate), targetOffsetX = { it }),
         modifier = modifier,
     ) {
         // AnimatedVisibility's content scope is not a BoxScope, so alignment can't

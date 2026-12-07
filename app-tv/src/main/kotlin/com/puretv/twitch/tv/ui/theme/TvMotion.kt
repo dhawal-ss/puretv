@@ -15,8 +15,11 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.ui.Alignment
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -108,6 +111,29 @@ object PureTvTvMotion {
     /** One state giving way to another: skeleton to content, empty to filled. */
     val SwapEnter: EnterTransition = fadeIn(tween(Medium, easing = Standard))
     val SwapExit: ExitTransition = fadeOut(tween(Fast))
+
+    /** The states a list screen cross-fades between with [SwapEnter] and [SwapExit]. */
+    enum class ListPhase { Loading, Error, Empty, Content }
+
+    /**
+     * Chat opening beside the video: the rail slides in from the right edge as the
+     * picture narrows to make room, instead of the picture jumping narrower first.
+     */
+    val SidePaneEnter: EnterTransition =
+        fadeIn(tween(Medium, easing = Standard)) + expandHorizontally(tween(Medium, easing = Standard), expandFrom = Alignment.Start)
+    val SidePaneExit: ExitTransition =
+        fadeOut(tween(Exit, easing = Accelerate)) + shrinkHorizontally(tween(Exit, easing = Accelerate), shrinkTowards = Alignment.Start)
+
+    // ---- Video ----
+
+    /** How long a stall must last before the buffering ring shows, so short hiccups never flash it. */
+    const val LoadingDelayMs = 300L
+
+    val LoadingEnter: EnterTransition = fadeIn(tween(Medium, easing = Standard))
+    val LoadingExit: ExitTransition = fadeOut(tween(Fast))
+
+    /** The first frame of a stream fading up out of black, instead of cutting in. */
+    const val FirstFrameFadeMs = Medium
 
     // ---- Focus scrolling ----
 

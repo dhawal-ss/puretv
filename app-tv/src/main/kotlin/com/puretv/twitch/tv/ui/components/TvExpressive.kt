@@ -1,5 +1,6 @@
 package com.puretv.twitch.tv.ui.components
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -312,7 +313,14 @@ fun TvExpressiveIconButton(
                 enabled = enabled,
             ),
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = ink, modifier = Modifier.size(iconSize))
+        // Play/pause and other toggles swap glyphs with a short cross-fade, not a cut.
+        Crossfade(
+            targetState = icon,
+            animationSpec = tween(if (LocalReducedMotion.current) 0 else PureTvTvMotion.Fast),
+            label = "tvIconGlyph",
+        ) { glyph ->
+            Icon(glyph, contentDescription = contentDescription, tint = ink, modifier = Modifier.size(iconSize))
+        }
     }
 }
 

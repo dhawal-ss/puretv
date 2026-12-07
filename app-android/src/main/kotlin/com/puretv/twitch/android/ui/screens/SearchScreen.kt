@@ -1,5 +1,7 @@
 package com.puretv.twitch.android.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -102,41 +104,58 @@ fun SearchScreen(onOpenChannel: (String) -> Unit, onOpenCategory: (gameId: Strin
             )
             Spacer(Modifier.height(16.dp))
 
-            when {
-                state.error != null -> ErrorState(
-                    message = state.error!!,
-                    onRetry = { viewModel.onQueryChange(state.query) },
-                )
-                state.isSearching && state.results.isEmpty() && state.categories.isEmpty() -> FullScreenLoading()
-                state.query.length < 2 -> if (state.recentSearches.isEmpty()) {
-                    EmptyState(
-                        title = "Search Twitch",
-                        subtitle = "Find channels and games to watch ad-free.",
+            // The idle prompt, the spinner, the results and the empty and error
+            // states cross-fade into one another rather than cutting; typing
+            // within one state (results narrowing) stays in place.
+            val phase = when {
+                state.error != null -> SearchPhase.Error
+                state.isSearching && state.results.isEmpty() && state.categories.isEmpty() -> SearchPhase.Loading
+                state.query.length < 2 -> SearchPhase.Idle
+                state.results.isEmpty() && state.categories.isEmpty() -> SearchPhase.NoResults
+                else -> SearchPhase.Results
+            }
+            AnimatedContent(
+                targetState = phase,
+                transitionSpec = { PureTvMotion.SwapEnter togetherWith PureTvMotion.SwapExit },
+                label = "search-phase",
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            ) { shown ->
+                when (shown) {
+                    SearchPhase.Error -> ErrorState(
+                        message = state.error.orEmpty(),
+                        onRetry = { viewModel.onQueryChange(state.query) },
                     )
-                } else {
-                    RecentSearches(
-                        recent = state.recentSearches,
-                        onPick = viewModel::onQueryChange,
-                        onClear = viewModel::clearHistory,
+                    SearchPhase.Loading -> FullScreenLoading()
+                    SearchPhase.Idle -> if (state.recentSearches.isEmpty()) {
+                        EmptyState(
+                            title = "Search Twitch",
+                            subtitle = "Find channels and games to watch ad-free.",
+                        )
+                    } else {
+                        RecentSearches(
+                            recent = state.recentSearches,
+                            onPick = viewModel::onQueryChange,
+                            onClear = viewModel::clearHistory,
+                        )
+                    }
+                    SearchPhase.NoResults -> EmptyState(
+                        title = "No results",
+                        subtitle = "Nothing matches \"${state.query}\".",
+                    )
+                    SearchPhase.Results -> SearchResults(
+                        results = state.results,
+                        categories = state.categories,
+                        snackbar = snackbar,
+                        onOpenChannel = { login ->
+                            viewModel.commitSearch()
+                            onOpenChannel(login)
+                        },
+                        onOpenCategory = { game ->
+                            viewModel.commitSearch()
+                            onOpenCategory(game.id, game.name)
+                        },
                     )
                 }
-                state.results.isEmpty() && state.categories.isEmpty() -> EmptyState(
-                    title = "No results",
-                    subtitle = "Nothing matches \"${state.query}\".",
-                )
-                else -> SearchResults(
-                    results = state.results,
-                    categories = state.categories,
-                    snackbar = snackbar,
-                    onOpenChannel = { login ->
-                        viewModel.commitSearch()
-                        onOpenChannel(login)
-                    },
-                    onOpenCategory = { game ->
-                        viewModel.commitSearch()
-                        onOpenCategory(game.id, game.name)
-                    },
-                )
             }
         }
         FollowSnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp))
@@ -447,3 +466,5 @@ private fun RecentSearches(recent: List<String>, onPick: (String) -> Unit, onCle
         }
     }
 }
+
+private enum class SearchPhase { Error, Loading, Idle, NoResults, Results }

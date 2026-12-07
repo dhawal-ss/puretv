@@ -1,6 +1,7 @@
 package com.puretv.twitch.android.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -317,7 +318,21 @@ fun ExpressiveIconButton(
                 enabled = enabled,
             ),
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = resting, modifier = Modifier.size(iconSize))
+        // A toggle (bell on/off, chat shown/hidden) changes glyph and tint: both
+        // cross-fade rather than snapping under the finger.
+        val reduced = LocalReducedMotion.current
+        val shownTint by animateColorAsState(
+            targetValue = resting,
+            animationSpec = tween(if (reduced) 0 else PureTvMotion.Medium, easing = PureTvMotion.Standard),
+            label = "iconTint",
+        )
+        Crossfade(
+            targetState = icon,
+            animationSpec = tween(if (reduced) 0 else PureTvMotion.Fast),
+            label = "iconGlyph",
+        ) { glyph ->
+            Icon(glyph, contentDescription = contentDescription, tint = shownTint, modifier = Modifier.size(iconSize))
+        }
     }
 }
 

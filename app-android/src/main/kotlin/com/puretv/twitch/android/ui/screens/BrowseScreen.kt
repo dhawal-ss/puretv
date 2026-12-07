@@ -125,11 +125,12 @@ fun BrowseScreen(onOpenCategory: (gameId: String, name: String) -> Unit) {
         }
 
         when {
-            state.isLoading && state.games.isEmpty() -> items(12) { GameTileSkeleton() }
-            state.error != null && state.games.isEmpty() -> fullSpan {
+            // Keyed placeholders fade out as the real tiles fade in, instead of vanishing.
+            state.isLoading && state.games.isEmpty() -> items(12, key = { "skeleton-$it" }) { GameTileSkeleton(Modifier.then(itemMotion())) }
+            state.error != null && state.games.isEmpty() -> fullSpan(key = "error") {
                 ErrorState(message = state.error.orEmpty(), onRetry = viewModel::retry)
             }
-            state.games.isEmpty() -> fullSpan {
+            state.games.isEmpty() -> fullSpan(key = "empty") {
                 EmptyState(
                     title = "No categories",
                     subtitle = "Couldn't find anything to browse right now.",
@@ -139,7 +140,7 @@ fun BrowseScreen(onOpenCategory: (gameId: String, name: String) -> Unit) {
                 items(state.games, key = { it.id }) { game ->
                     GameTile(game = game, onClick = { onOpenCategory(game.id, game.name) }, modifier = Modifier.then(itemMotion()))
                 }
-                if (state.isLoadingMore) items(4) { GameTileSkeleton() }
+                if (state.isLoadingMore) items(4, key = { "more-$it" }) { GameTileSkeleton(Modifier.then(itemMotion())) }
             }
         }
     }
@@ -181,6 +182,9 @@ private fun BrowseSortButton(sort: CategorySort, onSelect: (CategorySort) -> Uni
 }
 
 /** A full-width row inside the grid (page header, empty/error states). */
-private fun LazyGridScope.fullSpan(content: @Composable () -> Unit) {
-    item(span = { GridItemSpan(maxLineSpan) }) { content() }
+private fun LazyGridScope.fullSpan(key: Any? = null, content: @Composable () -> Unit) {
+    item(key = key, span = { GridItemSpan(maxLineSpan) }) {
+        // Keyed states (error, empty) fade in and out like the rows around them.
+        if (key == null) content() else Box(Modifier.then(itemMotion())) { content() }
+    }
 }

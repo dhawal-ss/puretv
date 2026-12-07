@@ -8,7 +8,11 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -81,6 +85,7 @@ import com.puretv.twitch.android.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.android.ui.components.ExpressiveIconButton
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
 import com.puretv.twitch.android.ui.components.LivePill
+import com.puretv.twitch.android.ui.components.PlayerLayout
 import com.puretv.twitch.android.ui.components.PlayerSwipeIndicator
 import com.puretv.twitch.android.ui.components.PlayerSwipeState
 import com.puretv.twitch.android.ui.components.playerSwipeGestures
@@ -130,8 +135,8 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
     } else {
         AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
-    // Brightness/volume swipes. The state lives here, not in PlayerArea, which
-    // leaves composition on every rotation and would drop the brightness.
+    // Brightness/volume swipes. The state lives at the screen, above the player
+    // and its PiP switches, so nothing below can drop the brightness.
     val swipe = rememberPlayerSwipeState(isInPip)
     val swipeEnabled = rememberPlayerSwipeGesturesEnabled()
     var chatVisible by remember(state.chatEnabled) { mutableStateOf(state.chatEnabled) }
@@ -171,94 +176,61 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
         viewModel.setChatEnabled(next)
     }
 
-    if (sideBySide) {
-        // Hidden system bars report a zero inset, so this costs nothing in
-        // fullscreen and keeps the video and chat clear of the buttons in
-        // windowed landscape, where the navigation bar sits on one side.
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().background(c.surfaceLowest).navigationBarsPadding()) {
-            val widthPx = constraints.maxWidth.toFloat()
-            Row(modifier = Modifier.fillMaxSize()) {
-                PlayerArea(
-                    state = state,
-                    fullscreen = fullscreen,
-                    chatVisible = chatVisible,
-                    resizeMode = resizeMode,
-                    fillScreen = fillScreen,
-                    onBack = onBack,
-                    onToggleFullscreen = { fullscreen = !fullscreen },
-                    onToggleFill = { fillScreen = !fillScreen },
-                    onToggleChat = toggleChat,
-                    onToggleAudioNormalizer = { viewModel.toggleAudioNormalizer() },
-                    onRetry = viewModel::retry,
-                    onSelectQuality = viewModel::setQuality,
-                    isInPip = isInPip,
-                    metadata = metadata,
-                    playTicket = viewModel.playTicket,
-                    swipe = swipe,
-                    swipeEnabled = swipeEnabled,
-                    modifier = Modifier.weight(if (showChat) 1f - chatFraction else 1f).fillMaxHeight(),
-                )
-                if (showChat) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .width(6.dp)
-                            .background(c.outlineVariant)
-                            .pointerInput(widthPx) {
-                                detectHorizontalDragGestures(
-                                    onDragEnd = { viewModel.setChatFraction(chatFraction) },
-                                ) { _, dragAmount ->
-                                    chatFraction = (chatFraction - dragAmount / widthPx).coerceIn(0.2f, 0.7f)
-                                }
-                            },
-                    )
-                    ChatPanel(
-                        messages = state.chatMessages,
-                        onSend = viewModel::sendChatMessage,
-                        emotes = state.emotes,
-                        pickableEmotes = state.pickableEmotes,
-                        selfLogin = state.selfLogin,
-                        canSend = state.isLoggedIn,
-                        textScale = state.chatTextScale,
-                        roomModes = state.roomModes,
-                        badges = state.badges,
-                        showBadges = state.showBadges,
-                        replyingTo = state.replyingTo,
-                        onReply = viewModel::startReply,
-                        onCancelReply = viewModel::cancelReply,
-                        userCard = state.userCard,
-                        onOpenUserCard = viewModel::openUserCard,
-                        onDismissUserCard = viewModel::dismissUserCard,
-                        onUploadImage = viewModel::uploadImage,
-                        imageUploadProgress = state.imageUploadProgress,
-                        imageUploadNoticeSeen = state.imageUploadNoticeSeen,
-                        onAcceptImageUploadNotice = viewModel::acceptImageUploadNotice,
-                        imageUploads = viewModel.imageUploads,
-                        modifier = Modifier.weight(chatFraction).fillMaxHeight(),
-                    )
-                }
-            }
-        }
-    } else {
-        // Portrait keeps the video below the status bar (its icons sat on top of the
-        // stream) on a strip of the screen's own background. Consuming the inset
-        // here also zeroes the player's own top inset for its buttons. PiP has
-        // no bars to clear.
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(c.surfaceLowest)
-                .then(if (isInPip) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars))
-                .navigationBarsPadding(),
-        ) {
+    // One chat panel for both arrangements; only its modifier differs.
+    val chatPanel: @Composable (Modifier) -> Unit = { chatModifier ->
+        ChatPanel(
+            messages = state.chatMessages,
+            onSend = viewModel::sendChatMessage,
+            emotes = state.emotes,
+            pickableEmotes = state.pickableEmotes,
+            selfLogin = state.selfLogin,
+            canSend = state.isLoggedIn,
+            textScale = state.chatTextScale,
+            roomModes = state.roomModes,
+            badges = state.badges,
+            showBadges = state.showBadges,
+            replyingTo = state.replyingTo,
+            onReply = viewModel::startReply,
+            onCancelReply = viewModel::cancelReply,
+            userCard = state.userCard,
+            onOpenUserCard = viewModel::openUserCard,
+            onDismissUserCard = viewModel::dismissUserCard,
+            onUploadImage = viewModel::uploadImage,
+            imageUploadProgress = state.imageUploadProgress,
+            imageUploadNoticeSeen = state.imageUploadNoticeSeen,
+            onAcceptImageUploadNotice = viewModel::acceptImageUploadNotice,
+            imageUploads = viewModel.imageUploads,
+            modifier = chatModifier,
+        )
+    }
+    var draggingDivider by remember { mutableStateOf(false) }
+
+    // Side by side, hidden system bars report a zero inset, so the padding costs
+    // nothing in fullscreen and keeps the video and chat clear of the buttons in
+    // windowed landscape, where the navigation bar sits on one side. Portrait
+    // keeps the video below the status bar (its icons sat on top of the stream)
+    // on a strip of the screen's own background; consuming the inset here also
+    // zeroes the player's own top inset for its buttons. PiP has no bars to clear.
+    PlayerLayout(
+        sideBySide = sideBySide,
+        isInPip = isInPip,
+        sideShare = chatFraction,
+        sideOpen = showChat,
+        instant = draggingDivider,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(c.surfaceLowest)
+            .then(if (sideBySide || isInPip) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars))
+            .navigationBarsPadding(),
+        player = { playerModifier ->
             PlayerArea(
                 state = state,
-                fullscreen = false,
+                fullscreen = fullscreen,
                 chatVisible = chatVisible,
                 resizeMode = resizeMode,
                 fillScreen = fillScreen,
                 onBack = onBack,
-                onToggleFullscreen = { fullscreen = true },
+                onToggleFullscreen = { fullscreen = !fullscreen },
                 onToggleFill = { fillScreen = !fillScreen },
                 onToggleChat = toggleChat,
                 onToggleAudioNormalizer = { viewModel.toggleAudioNormalizer() },
@@ -269,39 +241,53 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                 playTicket = viewModel.playTicket,
                 swipe = swipe,
                 swipeEnabled = swipeEnabled,
-                modifier = if (isInPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                modifier = playerModifier,
             )
-            if (!isInPip) {
-                state.channel?.let { channel -> ChannelHeaderRow(channel = channel, streamInfo = state.streamInfo) }
+        },
+        side = { widthPx ->
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(6.dp)
+                    .background(c.outlineVariant)
+                    .pointerInput(widthPx) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { draggingDivider = true },
+                            onDragEnd = {
+                                draggingDivider = false
+                                viewModel.setChatFraction(chatFraction)
+                            },
+                            onDragCancel = { draggingDivider = false },
+                        ) { _, dragAmount ->
+                            chatFraction = (chatFraction - dragAmount / widthPx).coerceIn(0.2f, 0.7f)
+                        }
+                    },
+            )
+            chatPanel(Modifier.weight(1f).fillMaxHeight())
+        },
+        below = {
+            // The header arrives with the channel a moment after the stream opens:
+            // it eases in and lets chat slide down, rather than shoving it.
+            val channel = state.channel
+            val lastChannel = remember { arrayOfNulls<com.puretv.twitch.core.model.ChannelInfo>(1) }
+            if (channel != null) lastChannel[0] = channel
+            AnimatedVisibility(
+                visible = channel != null,
+                enter = PureTvMotion.SwapEnter + expandVertically(tween(PureTvMotion.Medium, easing = PureTvMotion.Standard)),
+                exit = PureTvMotion.SwapExit + shrinkVertically(tween(PureTvMotion.Exit, easing = PureTvMotion.Accelerate)),
+            ) {
+                lastChannel[0]?.let { ChannelHeaderRow(channel = it, streamInfo = state.streamInfo) }
             }
-            if (showChat) {
-                ChatPanel(
-                    messages = state.chatMessages,
-                    onSend = viewModel::sendChatMessage,
-                    emotes = state.emotes,
-                    pickableEmotes = state.pickableEmotes,
-                    selfLogin = state.selfLogin,
-                    canSend = state.isLoggedIn,
-                    textScale = state.chatTextScale,
-                    roomModes = state.roomModes,
-                    badges = state.badges,
-                    showBadges = state.showBadges,
-                    replyingTo = state.replyingTo,
-                    onReply = viewModel::startReply,
-                    onCancelReply = viewModel::cancelReply,
-                    userCard = state.userCard,
-                    onOpenUserCard = viewModel::openUserCard,
-                    onDismissUserCard = viewModel::dismissUserCard,
-                    onUploadImage = viewModel::uploadImage,
-                    imageUploadProgress = state.imageUploadProgress,
-                    imageUploadNoticeSeen = state.imageUploadNoticeSeen,
-                    onAcceptImageUploadNotice = viewModel::acceptImageUploadNotice,
-                    imageUploads = viewModel.imageUploads,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
+            AnimatedVisibility(
+                visible = showChat,
+                enter = PureTvMotion.SwapEnter,
+                exit = PureTvMotion.SwapExit,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                chatPanel(Modifier.fillMaxSize())
             }
-        }
-    }
+        },
+    )
 }
 
 /**
@@ -423,37 +409,51 @@ private fun PlayerArea(
             metadata = metadata,
             lowLatency = state.lowLatency,
             ticket = playTicket,
+            showBuffering = state.playbackError == null,
+            bufferingSize = if (isInPip) 36.dp else 80.dp,
             modifier = Modifier.fillMaxSize(),
         )
 
         // All chrome is suppressed in PiP so the floating window shows only video.
         if (!isInPip) {
-            if (state.playbackError != null) {
-                // Resolution failed: keep the error + Retry + Back visible always
-                // (do NOT auto-hide) so the user can recover.
-                Column(
-                    modifier = Modifier.fillMaxSize().background(Color.Black).padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                ) {
-                    Text(
-                        state.playbackError,
-                        color = c.onSurface,
-                        style = MaterialTheme.typography.bodyLarge,
-                        textAlign = TextAlign.Center,
-                    )
-                    ExpressiveButton(
-                        text = "Try again",
-                        onClick = onRetry,
-                        style = ExpressiveButtonStyle.Filled,
-                        size = ExpressiveButtonSize.Medium,
-                    )
+            // Resolution failed: keep the error + Retry + Back visible always (do
+            // NOT auto-hide) so the user can recover. It fades in over the video
+            // and out again on a successful retry, rather than cutting.
+            val error = state.playbackError
+            val lastError = remember { arrayOf("") }
+            if (error != null) lastError[0] = error
+            AnimatedVisibility(
+                visible = error != null,
+                enter = PureTvMotion.SwapEnter,
+                exit = PureTvMotion.SwapExit,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().background(Color.Black).padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                    ) {
+                        Text(
+                            lastError[0],
+                            color = c.onSurface,
+                            style = MaterialTheme.typography.bodyLarge,
+                            textAlign = TextAlign.Center,
+                        )
+                        ExpressiveButton(
+                            text = "Try again",
+                            onClick = onRetry,
+                            style = ExpressiveButtonStyle.Filled,
+                            size = ExpressiveButtonSize.Medium,
+                        )
+                    }
+                    PlayerBackButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).then(topInset).padding(6.dp))
                 }
-                PlayerBackButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).then(topInset).padding(6.dp))
-            } else {
+            }
+            run {
                 // Playing: the whole chrome group fades in/out with the controls.
                 AnimatedVisibility(
-                    visible = controlsVisible,
+                    visible = controlsVisible && error == null,
                     enter = PureTvMotion.ControlsEnter,
                     exit = PureTvMotion.ControlsExit,
                     modifier = Modifier.fillMaxSize(),
@@ -569,14 +569,17 @@ private fun PlayerControlsGroup(
             onClick = onToggleAudioNormalizer,
             tint = if (audioNormalizer) c.primary else null,
         )
-        if (fullscreen) {
-            GroupDivider()
-            ControlsGroupButton(
-                icon = ExpressiveIcons.AspectRatio,
-                contentDescription = if (fillScreen) "Fit to screen" else "Fill screen",
-                onClick = onToggleFill,
-                tint = if (fillScreen) c.primary else null,
-            )
+        // The bar grows to make room rather than jumping wider.
+        AnimatedVisibility(visible = fullscreen, enter = PureTvMotion.LabelEnter, exit = PureTvMotion.LabelExit) {
+            Row {
+                GroupDivider()
+                ControlsGroupButton(
+                    icon = ExpressiveIcons.AspectRatio,
+                    contentDescription = if (fillScreen) "Fit to screen" else "Fill screen",
+                    onClick = onToggleFill,
+                    tint = if (fillScreen) c.primary else null,
+                )
+            }
         }
         GroupDivider()
         ControlsGroupButton(
@@ -649,6 +652,14 @@ private fun ControlsGroupButton(
                 color = Color.Transparent,
             ),
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint ?: c.onSurface, modifier = Modifier.size(22.dp))
+        // On/off toggles here (chat, audio, fill) shift colour softly, not in one frame.
+        val shownTint by animateColorAsState(
+            targetValue = tint ?: c.onSurface,
+            animationSpec = tween(PureTvMotion.Medium, easing = PureTvMotion.Standard),
+            label = "controlTint",
+        )
+        Crossfade(targetState = icon, animationSpec = tween(PureTvMotion.Fast), label = "controlGlyph") { glyph ->
+            Icon(glyph, contentDescription = contentDescription, tint = shownTint, modifier = Modifier.size(22.dp))
+        }
     }
 }

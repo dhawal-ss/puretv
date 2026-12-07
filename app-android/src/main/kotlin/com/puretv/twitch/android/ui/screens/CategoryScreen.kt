@@ -89,11 +89,12 @@ fun CategoryScreen(
         }
 
         when {
-            state.isLoading && state.streams.isEmpty() -> items(6) { StreamCardSkeleton() }
-            state.error != null && state.streams.isEmpty() -> fullSpan {
+            // Keyed placeholders fade out as the real cards fade in, instead of vanishing.
+            state.isLoading && state.streams.isEmpty() -> items(6, key = { "skeleton-$it" }) { StreamCardSkeleton(Modifier.then(itemMotion())) }
+            state.error != null && state.streams.isEmpty() -> fullSpan(key = "error") {
                 ErrorState(message = state.error.orEmpty(), onRetry = viewModel::retry)
             }
-            state.streams.isEmpty() -> fullSpan {
+            state.streams.isEmpty() -> fullSpan(key = "empty") {
                 EmptyState(
                     title = "No one live",
                     subtitle = "No channels are streaming this category right now.",
@@ -193,6 +194,9 @@ private fun CategoryArt(seed: String, modifier: Modifier = Modifier) {
 }
 
 /** A full-width row inside the grid (the header, empty/error states). */
-private fun LazyGridScope.fullSpan(content: @Composable () -> Unit) {
-    item(span = { GridItemSpan(maxLineSpan) }) { content() }
+private fun LazyGridScope.fullSpan(key: Any? = null, content: @Composable () -> Unit) {
+    item(key = key, span = { GridItemSpan(maxLineSpan) }) {
+        // Keyed states (error, empty) fade in and out like the rows around them.
+        if (key == null) content() else Box(Modifier.then(itemMotion())) { content() }
+    }
 }

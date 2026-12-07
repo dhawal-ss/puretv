@@ -1,5 +1,7 @@
 package com.puretv.twitch.tv.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +41,8 @@ import coil3.compose.AsyncImage
 import com.puretv.twitch.core.model.CategorySort
 import com.puretv.twitch.core.model.GameInfo
 import com.puretv.twitch.core.model.formatCategoryViewers
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion.ListPhase
 import com.puretv.twitch.tv.ui.BrowseViewModel
 import com.puretv.twitch.tv.ui.components.ExpressiveIcons
 import com.puretv.twitch.tv.ui.components.TvButtonStyle
@@ -133,34 +137,47 @@ fun TvBrowseScreen(
             )
         }
 
-        when {
-            state.isLoading && state.games.isEmpty() ->
-                Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+        // Loading, error, empty and the grid cross-fade rather than cutting.
+        val phase = when {
+            state.isLoading && state.games.isEmpty() -> ListPhase.Loading
+            state.error != null && state.games.isEmpty() -> ListPhase.Error
+            state.games.isEmpty() -> ListPhase.Empty
+            else -> ListPhase.Content
+        }
+        AnimatedContent(
+            targetState = phase,
+            transitionSpec = { PureTvTvMotion.SwapEnter togetherWith PureTvTvMotion.SwapExit },
+            label = "tv-browse-phase",
+        ) { shown ->
+            when (shown) {
+                ListPhase.Loading ->
+                    Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
 
-            state.error != null && state.games.isEmpty() ->
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(state.error!!, style = MaterialTheme.typography.bodyLarge, color = c.error)
-                    TvExpressiveButton(text = "Try again", onClick = viewModel::retry, style = TvButtonStyle.Tonal)
-                }
+                ListPhase.Error ->
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text(state.error.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = c.error)
+                        TvExpressiveButton(text = "Try again", onClick = viewModel::retry, style = TvButtonStyle.Tonal)
+                    }
 
-            state.games.isEmpty() ->
-                Text(
-                    "No categories to show right now.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = c.onSurfaceVariant,
-                )
+                ListPhase.Empty ->
+                    Text(
+                        "No categories to show right now.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = c.onSurfaceVariant,
+                    )
 
-            else -> LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Adaptive(minSize = 200.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 40.dp),
-            ) {
-                items(state.games, key = { it.id }) { game ->
-                    // Clicking a category opens its live-streams grid (TvCategoryScreen),
-                    // keyed by the Helix game_id.
-                    GameTile(game = game, onClick = { onOpenCategory(game.id, game.name) })
+                ListPhase.Content -> LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Adaptive(minSize = 200.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 40.dp),
+                ) {
+                    items(state.games, key = { it.id }) { game ->
+                        // Clicking a category opens its live-streams grid (TvCategoryScreen),
+                        // keyed by the Helix game_id.
+                        GameTile(game = game, onClick = { onOpenCategory(game.id, game.name) })
+                    }
                 }
             }
         }

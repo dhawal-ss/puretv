@@ -5,8 +5,15 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import com.puretv.twitch.tv.ui.theme.LocalReducedMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -71,6 +78,7 @@ import com.puretv.twitch.tv.ui.components.StoryboardPreview
 import com.puretv.twitch.tv.ui.components.TvChatOverlay
 import com.puretv.twitch.tv.ui.components.TvButtonStyle
 import com.puretv.twitch.tv.ui.components.TvExpressiveButton
+import com.puretv.twitch.tv.ui.components.TvVideoSurface
 import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import com.puretv.twitch.tv.ui.theme.PureTvTvType
@@ -110,7 +118,6 @@ fun TvVodScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var lastInputAt by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(player.isPlaying) }
-    var buffering by remember { mutableStateOf(true) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     // Where Left/Right/FF/RW have moved to; the seek fires after the keys settle.
@@ -200,10 +207,6 @@ fun TvVodScreen(
                     window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
             }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                buffering = playbackState == Player.STATE_BUFFERING
-            }
         }
         player.addListener(listener)
         listener.onIsPlayingChanged(player.isPlaying)
@@ -279,51 +282,44 @@ fun TvVodScreen(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (state.playableUrl != null) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = {
-                    PlayerView(context).apply {
-                        useController = false
-                        this.player = tvPlayer.exoPlayer
-                        // Never take D-pad focus: the root Box owns every key.
-                        isFocusable = false
-                        isFocusableInTouchMode = false
-                        descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                    }
-                },
-                // Unhook from the shared player when the view goes, or it stays attached for good.
-                onRelease = { view -> view.player = null },
-                update = { view -> view.player = tvPlayer.exoPlayer },
-            )
-        }
-
+        // The video fades up from black on its first frame; a ring (in place of
+        // the old "Loading" line) shows while it loads or stalls.
         val error = state.error
-        if (error != null) {
+        TvVideoSurface(
+            tvPlayer = tvPlayer,
+            playableUrl = state.playableUrl,
+            streamKey = state.playableUrl,
+            showBuffering = error == null,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Fades in and out; the text is held so it does not empty while fading.
+        val lastError = remember { arrayOf("" to false) }
+        if (error != null) lastError[0] = error to state.errorIsPermanent
+        AnimatedVisibility(
+            visible = error != null,
+            enter = PureTvTvMotion.SwapEnter,
+            exit = PureTvTvMotion.SwapExit,
+            modifier = Modifier.fillMaxSize(),
+        ) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(48.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
             ) {
                 Text(
-                    text = error,
+                    text = lastError[0].first,
                     style = MaterialTheme.typography.titleMedium,
                     color = PureTvTvTheme.colors.onSurface,
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = if (state.errorIsPermanent) "Press OK or BACK to go back." else "Press OK to try again, or BACK to go back.",
+                    text = if (lastError[0].second) "Press OK or BACK to go back." else "Press OK to try again, or BACK to go back.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = PureTvTvTheme.colors.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
             }
-        } else if (state.playableUrl == null || buffering) {
-            Text(
-                text = "Loading",
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White.copy(alpha = 0.8f),
-            )
         }
 
         TvChatOverlay(
@@ -332,18 +328,29 @@ fun TvVodScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (offer != null && error == null) {
-            Row(
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 190.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
+        // The offer rises in and drops away rather than cutting; the label is held
+        // so it does not change while it animates out.
+        val lastOffer = remember { longArrayOf(0L) }
+        if (offer != null) lastOffer[0] = offer
+        AnimatedVisibility(
+            visible = offer != null && error == null,
+            enter = PureTvTvMotion.BannerEnter,
+            exit = PureTvTvMotion.BannerExit,
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 190.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 TvExpressiveButton(
-                    text = "Resume from ${VodFormat.timecode(offer)}",
-                    onClick = viewModel::resume,
+                    text = "Resume from ${VodFormat.timecode(lastOffer[0])}",
+                    // Answered once: the buttons stay on screen while they animate away.
+                    onClick = { if (offer != null) viewModel.resume() },
                     style = TvButtonStyle.Filled,
                     modifier = Modifier.focusRequester(resumeFocusRequester),
                 )
-                TvExpressiveButton(text = "Start over", onClick = viewModel::startOver, style = TvButtonStyle.Tonal)
+                TvExpressiveButton(
+                    text = "Start over",
+                    onClick = { if (offer != null) viewModel.startOver() },
+                    style = TvButtonStyle.Tonal,
+                )
             }
         }
 
@@ -396,12 +403,18 @@ private fun VodBar(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(
-                    imageVector = if (isPlaying) ExpressiveIcons.Pause else ExpressiveIcons.Play,
-                    contentDescription = if (isPlaying) "Playing" else "Paused",
-                    tint = Color.White,
-                    modifier = Modifier.size(36.dp),
-                )
+                Crossfade(
+                    targetState = isPlaying,
+                    animationSpec = tween(if (LocalReducedMotion.current) 0 else PureTvTvMotion.Fast),
+                    label = "vodPlayState",
+                ) { playing ->
+                    Icon(
+                        imageVector = if (playing) ExpressiveIcons.Pause else ExpressiveIcons.Play,
+                        contentDescription = if (playing) "Playing" else "Paused",
+                        tint = Color.White,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
@@ -451,12 +464,22 @@ private fun ProgressTrack(positionMs: Long, durationMs: Long, pendingMs: Long?) 
                 .clip(RoundedCornerShape(3.dp))
                 .background(Color.White.copy(alpha = 0.25f)),
         )
+        // The position is read twice a second; the played bar glides between
+        // readings instead of stepping. Drawn, not laid out, so the glide costs
+        // no recomposition.
+        val played = animateFloatAsState(
+            targetValue = fraction(positionMs),
+            animationSpec = if (LocalReducedMotion.current) snap() else tween(POSITION_POLL_MS.toInt(), easing = LinearEasing),
+            label = "vodPlayed",
+        )
         Box(
             Modifier
-                .fillMaxWidth(fraction(positionMs))
+                .fillMaxWidth()
                 .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color.White),
+                .drawBehind {
+                    val r = CornerRadius(size.height / 2f, size.height / 2f)
+                    drawRoundRect(Color.White, size = Size(size.width * played.value, size.height), cornerRadius = r)
+                },
         )
         if (pendingMs != null) {
             Box(

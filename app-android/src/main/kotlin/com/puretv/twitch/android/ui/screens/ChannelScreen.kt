@@ -65,6 +65,9 @@ import com.puretv.twitch.android.ui.components.LivePill
 import com.puretv.twitch.android.ui.components.formatViewerCount
 import com.puretv.twitch.android.ui.components.rememberAlertBell
 import com.puretv.twitch.android.ui.components.rememberFollowControl
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
 import org.koin.androidx.compose.koinViewModel
@@ -89,37 +92,53 @@ fun ChannelScreen(channelLogin: String, onWatch: () -> Unit, onOpenVod: (VodLaun
     // No tab bar under this route, so the screen owns the navigation-bar inset
     // itself. Bottom only: the banner above stays flush against the top edge.
     Box(modifier = Modifier.fillMaxSize().background(c.surface).navigationBarsPadding()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            when {
-                state.isLoading -> {
-                    BackHeader(onBack)
-                    FullScreenLoading()
+        // Loading, error and the channel itself cross-fade, as on Home, so the
+        // page dissolves in rather than cutting from a spinner.
+        val phase = when {
+            state.isLoading -> ChannelPhase.Loading
+            state.channel == null -> ChannelPhase.Error
+            else -> ChannelPhase.Content
+        }
+        AnimatedContent(
+            targetState = phase,
+            transitionSpec = { PureTvMotion.SwapEnter togetherWith PureTvMotion.SwapExit },
+            label = "channel-phase",
+            modifier = Modifier.fillMaxSize(),
+        ) { shown ->
+            Column(modifier = Modifier.fillMaxSize()) {
+                when (shown) {
+                    ChannelPhase.Loading -> {
+                        BackHeader(onBack)
+                        FullScreenLoading()
+                    }
+                    ChannelPhase.Error -> {
+                        BackHeader(onBack)
+                        ErrorState(message = state.error ?: "Channel not found.", onRetry = viewModel::retry)
+                    }
+                    ChannelPhase.Content -> ChannelBody(
+                        state = state,
+                        channelLogin = channelLogin,
+                        snackbar = snackbar,
+                        onWatch = onWatch,
+                        onBack = onBack,
+                        videos = {
+                            VideosSection(
+                                state = state,
+                                onFilter = viewModel::setVideoFilter,
+                                onLoadMore = viewModel::loadMoreVideos,
+                                onRetry = viewModel::retryVideos,
+                                onOpen = onOpenVod,
+                            )
+                        },
+                    )
                 }
-                state.channel == null -> {
-                    BackHeader(onBack)
-                    ErrorState(message = state.error ?: "Channel not found.", onRetry = viewModel::retry)
-                }
-                else -> ChannelBody(
-                    state = state,
-                    channelLogin = channelLogin,
-                    snackbar = snackbar,
-                    onWatch = onWatch,
-                    onBack = onBack,
-                    videos = {
-                        VideosSection(
-                            state = state,
-                            onFilter = viewModel::setVideoFilter,
-                            onLoadMore = viewModel::loadMoreVideos,
-                            onRetry = viewModel::retryVideos,
-                            onOpen = onOpenVod,
-                        )
-                    },
-                )
             }
         }
         FollowSnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
 }
+
+private enum class ChannelPhase { Loading, Error, Content }
 
 /** Back affordance for the loading/error states, which have no banner to sit the button on. */
 @Composable

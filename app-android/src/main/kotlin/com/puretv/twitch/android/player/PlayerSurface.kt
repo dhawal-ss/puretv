@@ -5,7 +5,13 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -17,7 +23,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -27,7 +37,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.puretv.twitch.android.ui.theme.PureTvTheme
+import com.puretv.twitch.android.ui.theme.LocalReducedMotion
+import com.puretv.twitch.android.ui.theme.PureTvMotion
+import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
 
 /**
@@ -71,6 +83,12 @@ fun PlayerSurface(
     // False when the caller already started [playableUrl] itself: a VOD is
     // played by its view model through TwitchPlayer.playVod, never playUrl.
     startsPlayback: Boolean = true,
+    // The buffering ring over the picture. Off while the caller shows an error
+    // in its place.
+    showBuffering: Boolean = true,
+    // The ring's diameter: big enough to circle the play button in the full
+    // player, small in the PiP window.
+    bufferingSize: Dp = 80.dp,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -109,6 +127,13 @@ fun PlayerSurface(
     // end so the normal timeout applies again. It is set on the PlayerView, so
     // Android drops it on its own once the video leaves the screen.
     var keepScreenOn by remember { mutableStateOf(shouldKeepScreenOn(sharedPlayer)) }
+    // Waiting on the network while meant to be playing (see isStalled).
+    var stalled by remember { mutableStateOf(isStalled(sharedPlayer)) }
+    // Whether this surface has shown a picture yet. Until it has, a black veil
+    // covers it; the veil then fades, so the stream eases in rather than cutting
+    // from black. Remembered per surface: the watch screens keep one surface
+    // through rotation and fullscreen, so this only resets when a stream opens.
+    var framed by remember { mutableStateOf(false) }
 
     // Playback can restart without a lifecycle event: Stop in the notification
     // shade tears the session down without pausing the Activity, then a tap on
@@ -122,14 +147,27 @@ fun PlayerSurface(
                 if (isPlaying) backgroundPlayback.startService()
             }
 
+            override fun onRenderedFirstFrame() {
+                framed = true
+            }
+
             override fun onEvents(player: Player, events: Player.Events) {
                 if (events.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) {
                     keepScreenOn = shouldKeepScreenOn(player)
+                }
+                if (events.containsAny(
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED,
+                        Player.EVENT_PLAYER_ERROR,
+                    )
+                ) {
+                    stalled = isStalled(player)
                 }
             }
         }
         sharedPlayer.addListener(listener)
         keepScreenOn = shouldKeepScreenOn(sharedPlayer)
+        stalled = isStalled(sharedPlayer)
         onDispose { sharedPlayer.removeListener(listener) }
     }
 
@@ -153,20 +191,67 @@ fun PlayerSurface(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    if (playableUrl == null) {
-        androidx.compose.foundation.layout.Box(
-            modifier = modifier.background(PureTvTheme.colors.surfaceLowest),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator(color = PureTvTheme.colors.primary)
-        }
-        return
+    // A picture that never comes (audio only, or a stall right at the start)
+    // must not keep the veil up for good: by then the black behind it is the
+    // player's own, so lifting it changes nothing on screen.
+    LaunchedEffect(playableUrl) {
+        if (playableUrl == null) return@LaunchedEffect
+        delay(VEIL_TIMEOUT_MS)
+        framed = true
     }
 
+    // Black whatever the theme: the area behind and around the video, the
+    // letterbox bars included, never shows a surface colour while the stream
+    // starts, resizes or rotates.
+    Box(modifier = modifier.background(Color.Black)) {
+        if (playableUrl != null) {
+            VideoView(
+                context = context,
+                twitchPlayer = twitchPlayer,
+                useController = useController,
+                resizeMode = resizeMode,
+                keepScreenOn = keepScreenOn,
+                onDoubleTap = { currentOnDoubleTap?.invoke() },
+                onControlsVisibilityChanged = { currentOnControlsVis?.invoke(it) },
+            )
+        }
+
+        val reduced = LocalReducedMotion.current
+        val veil by animateFloatAsState(
+            targetValue = if (framed) 0f else 1f,
+            animationSpec = tween(if (reduced) 0 else PureTvMotion.FirstFrameFadeMs, easing = PureTvMotion.Standard),
+            label = "firstFrameVeil",
+        )
+        if (veil > 0f) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = veil }.background(Color.Black))
+        }
+
+        PlayerBufferingIndicator(
+            active = showBuffering && (playableUrl == null || stalled),
+            size = bufferingSize,
+            modifier = Modifier.align(Alignment.Center),
+        )
+    }
+}
+
+/** Media3's PlayerView, hosted in Compose and bound to the shared player. */
+@OptIn(UnstableApi::class)
+@SuppressLint("ClickableViewAccessibility")
+@Composable
+private fun VideoView(
+    context: android.content.Context,
+    twitchPlayer: TwitchPlayer,
+    useController: Boolean,
+    resizeMode: Int,
+    keepScreenOn: Boolean,
+    onDoubleTap: () -> Unit,
+    onControlsVisibilityChanged: (Boolean) -> Unit,
+) {
     AndroidView(
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
         factory = {
             PlayerView(context).apply {
+                setShutterBackgroundColor(android.graphics.Color.BLACK)
                 this.useController = useController
                 this.resizeMode = resizeMode
                 player = twitchPlayer.exoPlayer
@@ -177,20 +262,20 @@ fun PlayerSurface(
                 controllerShowTimeoutMs = 3_000
                 setControllerVisibilityListener(
                     PlayerView.ControllerVisibilityListener { visibility ->
-                        currentOnControlsVis?.invoke(visibility == View.VISIBLE)
+                        onControlsVisibilityChanged(visibility == View.VISIBLE)
                     },
                 )
 
                 // Observe touches for a double-tap without stealing single taps:
                 // the listener returns false so the PlayerView still handles the
                 // single tap (show/hide its controller), while the detector fires
-                // onDoubleTap out of band. currentOnDoubleTap is read live so the
-                // fullscreen-gated callback is always the current one.
+                // onDoubleTap out of band. The caller's callback reads its current
+                // handler live, so the fullscreen-gated one is always used.
                 val detector = GestureDetector(
                     context,
                     object : GestureDetector.SimpleOnGestureListener() {
                         override fun onDoubleTap(e: MotionEvent): Boolean {
-                            currentOnDoubleTap?.invoke()
+                            onDoubleTap()
                             return true
                         }
                     },
@@ -203,7 +288,7 @@ fun PlayerSurface(
         },
         // The player is an app-wide singleton, and a PlayerView only unhooks its
         // listeners (and its Activity) from the player in setPlayer. Without this
-        // every rotation, PiP switch and stream open left the old view attached.
+        // every PiP switch and stream open left the old view attached.
         // Safe even if the new view is already attached: the player only clears
         // a surface that is still its current one.
         onRelease = { view -> view.player = null },
@@ -216,6 +301,52 @@ fun PlayerSurface(
         },
     )
 }
+
+/**
+ * A thin ring over the picture while the stream is loading or has stalled. It
+ * waits [PureTvMotion.LoadingDelayMs] before showing, so a short hiccup never
+ * flashes it, then fades in; it fades out as soon as playback moves again. The
+ * faint dark track keeps it readable over a bright frozen frame. It is composed
+ * only while shown, so its spin never runs alongside playing video.
+ */
+@Composable
+private fun PlayerBufferingIndicator(active: Boolean, size: Dp, modifier: Modifier = Modifier) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        if (active) {
+            delay(PureTvMotion.LoadingDelayMs)
+            shown = true
+        } else {
+            shown = false
+        }
+    }
+    AnimatedVisibility(
+        visible = shown,
+        enter = PureTvMotion.LoadingEnter,
+        exit = PureTvMotion.LoadingExit,
+        modifier = modifier,
+    ) {
+        CircularProgressIndicator(
+            color = Color.White.copy(alpha = 0.9f),
+            trackColor = Color.Black.copy(alpha = 0.35f),
+            strokeWidth = if (size < 48.dp) 2.5.dp else 3.dp,
+            modifier = Modifier.size(size),
+        )
+    }
+}
+
+/**
+ * Whether the viewer is waiting on the network: playback is wanted and the
+ * player is buffering, or is between automatic retries after a load error.
+ */
+private fun isStalled(player: Player): Boolean =
+    player.playWhenReady && (
+        player.playbackState == Player.STATE_BUFFERING ||
+            (player.playbackState == Player.STATE_IDLE && player.playerError != null)
+        )
+
+/** How long the black veil waits for a first frame before lifting anyway. */
+private const val VEIL_TIMEOUT_MS = 1_500L
 
 private fun shouldKeepScreenOn(player: Player): Boolean =
     shouldKeepScreenOn(player.playWhenReady, player.playbackState)

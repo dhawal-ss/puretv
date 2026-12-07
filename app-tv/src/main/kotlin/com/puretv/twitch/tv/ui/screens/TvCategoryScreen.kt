@@ -1,5 +1,7 @@
 package com.puretv.twitch.tv.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +29,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.puretv.twitch.core.model.StreamInfo
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion.ListPhase
 import com.puretv.twitch.tv.ui.CategoryViewModel
 import com.puretv.twitch.tv.ui.components.ExpressiveIcons
 import com.puretv.twitch.tv.ui.components.TvButtonStyle
@@ -68,43 +72,56 @@ fun TvCategoryScreen(
     Column(modifier = Modifier.fillMaxSize().background(c.surface)) {
         CategoryHeader(displayName = displayName, streams = state.streams, onBack = onBack)
 
-        when {
-            state.isLoading && state.streams.isEmpty() ->
-                Box(Modifier.fillMaxSize().padding(32.dp)) {
-                    Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
-                }
+        // Loading, error, empty and the grid cross-fade rather than cutting.
+        val phase = when {
+            state.isLoading && state.streams.isEmpty() -> ListPhase.Loading
+            state.error != null && state.streams.isEmpty() -> ListPhase.Error
+            state.streams.isEmpty() -> ListPhase.Empty
+            else -> ListPhase.Content
+        }
+        AnimatedContent(
+            targetState = phase,
+            transitionSpec = { PureTvTvMotion.SwapEnter togetherWith PureTvTvMotion.SwapExit },
+            label = "tv-category-phase",
+        ) { shown ->
+            when (shown) {
+                ListPhase.Loading ->
+                    Box(Modifier.fillMaxSize().padding(32.dp)) {
+                        Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                    }
 
-            state.error != null && state.streams.isEmpty() ->
-                Column(modifier = Modifier.padding(32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(state.error!!, style = MaterialTheme.typography.bodyLarge, color = c.error)
-                    TvExpressiveButton(text = "Try again", onClick = viewModel::retry, style = TvButtonStyle.Tonal)
-                }
+                ListPhase.Error ->
+                    Column(modifier = Modifier.padding(32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text(state.error.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = c.error)
+                        TvExpressiveButton(text = "Try again", onClick = viewModel::retry, style = TvButtonStyle.Tonal)
+                    }
 
-            state.streams.isEmpty() ->
-                Box(Modifier.fillMaxSize().padding(32.dp)) {
-                    Text(
-                        "No channels are streaming this category right now.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = c.onSurfaceVariant,
-                    )
-                }
+                ListPhase.Empty ->
+                    Box(Modifier.fillMaxSize().padding(32.dp)) {
+                        Text(
+                            "No channels are streaming this category right now.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = c.onSurfaceVariant,
+                        )
+                    }
 
-            else -> LazyVerticalGrid(
-                modifier = Modifier.fillMaxSize(),
-                columns = GridCells.Adaptive(minSize = 220.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-                contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 40.dp),
-            ) {
-                items(state.streams, key = { it.userLogin }) { stream ->
-                    TvStreamCard(
-                        stream = stream,
-                        onClick = {
-                            // The remote flips through this category's channels.
-                            flipOrigin.record(state.streams.map { it.userLogin })
-                            onOpenStream(stream.userLogin)
-                        },
-                    )
+                ListPhase.Content -> LazyVerticalGrid(
+                    modifier = Modifier.fillMaxSize(),
+                    columns = GridCells.Adaptive(minSize = 220.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                    contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 40.dp),
+                ) {
+                    items(state.streams, key = { it.userLogin }) { stream ->
+                        TvStreamCard(
+                            stream = stream,
+                            onClick = {
+                                // The remote flips through this category's channels.
+                                flipOrigin.record(state.streams.map { it.userLogin })
+                                onOpenStream(stream.userLogin)
+                            },
+                        )
+                    }
                 }
             }
         }

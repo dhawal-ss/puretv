@@ -76,6 +76,7 @@ import com.puretv.twitch.android.ui.components.ExpressiveButton
 import com.puretv.twitch.android.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.android.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
+import com.puretv.twitch.android.ui.components.PlayerLayout
 import com.puretv.twitch.android.ui.components.PlayerSwipeIndicator
 import com.puretv.twitch.android.ui.components.PlayerSwipeState
 import com.puretv.twitch.android.ui.components.SeekBurstIndicator
@@ -209,25 +210,34 @@ fun VodPlayerScreen(launch: VodLaunch, onBack: () -> Unit) {
         )
     }
 
-    if (isLandscape || fullscreen || isInPip) {
-        Row(modifier = Modifier.fillMaxSize().background(Color.Black).navigationBarsPadding()) {
-            playerArea(Modifier.weight(if (showChat) 0.62f else 1f).fillMaxHeight())
-            if (showChat) chatPane(Modifier.weight(0.38f).fillMaxHeight().background(c.surfaceLowest))
-        }
-    } else {
-        // Below the status bar, like the live player: its icons sat on the video.
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(c.surfaceLowest)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .navigationBarsPadding(),
-        ) {
-            playerArea(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+    // The video keeps one slot through rotation, fullscreen and PiP (see
+    // PlayerLayout), so none of them rebuilds the surface. Portrait sits below
+    // the status bar, like the live player: its icons sat on the video.
+    val sideBySide = isLandscape || fullscreen
+    PlayerLayout(
+        sideBySide = sideBySide,
+        isInPip = isInPip,
+        sideShare = VOD_CHAT_SHARE,
+        sideOpen = showChat,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(if (sideBySide || isInPip) Color.Black else c.surfaceLowest)
+            .then(if (sideBySide || isInPip) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars))
+            .navigationBarsPadding(),
+        player = playerArea,
+        side = { chatPane(Modifier.weight(1f).fillMaxHeight().background(c.surfaceLowest)) },
+        below = {
             VodTitleBlock(launch = launch)
-            if (showChat) chatPane(Modifier.weight(1f).fillMaxWidth())
-        }
-    }
+            AnimatedVisibility(
+                visible = showChat,
+                enter = PureTvMotion.SwapEnter,
+                exit = PureTvMotion.SwapExit,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                chatPane(Modifier.fillMaxSize())
+            }
+        },
+    )
 }
 
 @Composable
@@ -270,7 +280,6 @@ private fun VodPlayerArea(
 
     var controlsVisible by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(player.isPlaying) }
-    var buffering by remember { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     // Where the scrubber thumb is while a finger drags it; null when not dragging.
@@ -282,9 +291,6 @@ private fun VodPlayerArea(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(nowPlaying: Boolean) { isPlaying = nowPlaying }
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                buffering = playbackState == Player.STATE_BUFFERING
-            }
         }
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
@@ -326,6 +332,9 @@ private fun VodPlayerArea(
             playableUrl = state.playableUrl,
             useController = false,
             startsPlayback = false,
+            // The ring circles the play button, which sits where it spins.
+            showBuffering = state.error == null,
+            bufferingSize = if (isInPip) 36.dp else 80.dp,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -344,16 +353,6 @@ private fun VodPlayerArea(
                 ),
             )
             SeekBurstIndicator(seekBurst)
-        }
-
-        AnimatedVisibility(
-            visible = state.error == null && state.playableUrl != null && buffering,
-            enter = fadeIn(tween(PureTvMotion.Medium, delayMillis = PureTvMotion.Fast)),
-            exit = PureTvMotion.SwapExit,
-            modifier = Modifier.align(Alignment.Center),
-        ) {
-            // The short delay keeps a one-frame stall from flashing a spinner.
-            CircularProgressIndicator(color = PureTvTheme.colors.primary)
         }
 
         // The offer stays until answered: it is the only way back to the saved spot.
@@ -387,17 +386,30 @@ private fun VodPlayerArea(
             }
         }
 
-        if (!isInPip && state.error != null) {
-            VodErrorPanel(message = state.error, permanent = state.errorIsPermanent, onRetry = onRetry, onBack = onBack)
-            VodScrimButton(
-                icon = ExpressiveIcons.Back,
-                contentDescription = "Back",
-                onClick = onBack,
-                modifier = Modifier.align(Alignment.TopStart).then(topInset).padding(6.dp),
-            )
-        } else if (!isInPip) {
+        // The error fades in over the picture and away again on a successful
+        // retry; the text is held so it does not empty while fading out.
+        val error = state.error
+        val lastError = remember { arrayOf("" to false) }
+        if (error != null) lastError[0] = error to state.errorIsPermanent
+        AnimatedVisibility(
+            visible = !isInPip && error != null,
+            enter = PureTvMotion.SwapEnter,
+            exit = PureTvMotion.SwapExit,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                VodErrorPanel(message = lastError[0].first, permanent = lastError[0].second, onRetry = onRetry, onBack = onBack)
+                VodScrimButton(
+                    icon = ExpressiveIcons.Back,
+                    contentDescription = "Back",
+                    onClick = onBack,
+                    modifier = Modifier.align(Alignment.TopStart).then(topInset).padding(6.dp),
+                )
+            }
+        }
+        if (!isInPip) {
             AnimatedVisibility(
-                visible = controlsVisible,
+                visible = controlsVisible && error == null,
                 enter = PureTvMotion.ControlsEnter,
                 exit = PureTvMotion.ControlsExit,
                 modifier = Modifier.fillMaxSize(),
@@ -624,5 +636,7 @@ private fun VodScrimButton(
 }
 
 private const val SKIP_MS = 10_000L
+/** The chat replay's share of the width beside the video. */
+private const val VOD_CHAT_SHARE = 0.38f
 private const val POSITION_POLL_MS = 500L
 private const val CONTROLS_TIMEOUT_MS = 3_000L

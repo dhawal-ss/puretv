@@ -159,6 +159,22 @@ object PureTvMotion {
     /** A skeleton giving way to content, or one empty/error/content state to another. */
     val SwapEnter: EnterTransition = fadeIn(tween(Medium, easing = Standard))
     val SwapExit: ExitTransition = fadeOut(tween(Fast))
+
+    // ---- Video ----
+
+    /**
+     * How long a stall must last before the buffering ring appears. Most seeks
+     * and quality changes settle sooner, and a ring that blinks on and off for
+     * them reads as a fault rather than as feedback.
+     */
+    const val LoadingDelayMs = 300L
+
+    /** The buffering ring fading in once [LoadingDelayMs] has passed, and out as playback resumes. */
+    val LoadingEnter: EnterTransition = fadeIn(tween(Medium, easing = Standard))
+    val LoadingExit: ExitTransition = fadeOut(tween(Fast))
+
+    /** The first frame on a surface fading up out of black, instead of cutting in. */
+    const val FirstFrameFadeMs = Medium
 }
 
 // ---- Lists ----

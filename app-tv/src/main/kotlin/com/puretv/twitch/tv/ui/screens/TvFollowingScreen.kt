@@ -21,6 +21,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -29,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -67,6 +70,8 @@ import com.puretv.twitch.tv.ui.components.TvSectionHeading
 import com.puretv.twitch.tv.ui.components.formatTvViewerCount
 import com.puretv.twitch.tv.ui.components.prewarmStreamOnFocus
 import com.puretv.twitch.tv.ui.components.tvFocusClickable
+import com.puretv.twitch.tv.ui.theme.LocalReducedMotion
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import com.puretv.twitch.tv.ui.theme.PureTvTvType
 import kotlinx.coroutines.delay
@@ -189,54 +194,82 @@ fun TvFollowingScreen(
                 )
             }
 
-            when {
-                !state.isLoggedIn -> SignedOutBlock(onSignIn = onOpenLogin, focusRequester = firstFocusRequester)
+            val phase = when {
+                !state.isLoggedIn -> "signed-out"
+                state.isLoading && noData -> "loading"
+                state.errored && noData -> "error"
+                noData -> "empty"
+                else -> "content"
+            }
+            FadeInOnChange(phase) {
+                when {
+                    !state.isLoggedIn -> SignedOutBlock(onSignIn = onOpenLogin, focusRequester = firstFocusRequester)
 
-                // isLoading is only ever true while there's no data yet (see
-                // TvFollowingViewModel.loadOnce), so this never flashes on a refresh.
-                state.isLoading && noData ->
-                    Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                    // isLoading is only ever true while there's no data yet (see
+                    // TvFollowingViewModel.loadOnce), so this never flashes on a refresh.
+                    state.isLoading && noData ->
+                        Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
 
-                state.errored && noData -> ErrorBlock(
-                    reason = state.errorReason,
-                    onRetry = viewModel::refresh,
-                    focusRequester = firstFocusRequester,
-                )
+                    state.errored && noData -> ErrorBlock(
+                        reason = state.errorReason,
+                        onRetry = viewModel::refresh,
+                        focusRequester = firstFocusRequester,
+                    )
 
-                noData -> TvPanel {
-                    Column {
-                        Text("No follows yet", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Channels you follow, on Twitch or in PureTV, show up here, live ones first.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = c.onSurfaceVariant,
-                        )
+                    noData -> TvPanel {
+                        Column {
+                            Text("No follows yet", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Channels you follow, on Twitch or in PureTV, show up here, live ones first.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = c.onSurfaceVariant,
+                            )
+                        }
                     }
-                }
 
-                else -> {
-                    if (state.live.isNotEmpty()) {
-                        LiveSection(
-                            rows = state.live,
-                            alerts = alertSet,
-                            onToggleAlerts = viewModel::toggleAlerts,
-                            onOpenChannel = onOpenChannel,
-                            firstCardFocusRequester = firstFocusRequester,
-                        )
-                    }
-                    if (state.offline.isNotEmpty()) {
-                        OfflineSection(
-                            rows = state.offline,
-                            alerts = alertSet,
-                            onToggleAlerts = viewModel::toggleAlerts,
-                            onOpenChannel = onOpenChannel,
-                            firstRowFocusRequester = if (state.live.isEmpty()) firstFocusRequester else null,
-                        )
+                    else -> {
+                        if (state.live.isNotEmpty()) {
+                            LiveSection(
+                                rows = state.live,
+                                alerts = alertSet,
+                                onToggleAlerts = viewModel::toggleAlerts,
+                                onOpenChannel = onOpenChannel,
+                                firstCardFocusRequester = firstFocusRequester,
+                            )
+                        }
+                        if (state.offline.isNotEmpty()) {
+                            OfflineSection(
+                                rows = state.offline,
+                                alerts = alertSet,
+                                onToggleAlerts = viewModel::toggleAlerts,
+                                onOpenChannel = onOpenChannel,
+                                firstRowFocusRequester = if (state.live.isEmpty()) firstFocusRequester else null,
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Fades each new state (loading, error, the list) in as it replaces the last,
+ * instead of cutting to it. Fade-in only, never a cross-fade: two states on
+ * screen at once would both hold the screen's first-focus target, and the
+ * remote could land on the one that is leaving.
+ */
+@Composable
+private fun FadeInOnChange(key: Any, content: @Composable () -> Unit) {
+    val reduced = LocalReducedMotion.current
+    val alpha = remember(key) { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(key) { alpha.animateTo(1f, tween(PureTvTvMotion.Medium, easing = PureTvTvMotion.Standard)) }
+    Column(
+        modifier = Modifier.graphicsLayer { this.alpha = alpha.value },
+        verticalArrangement = Arrangement.spacedBy(32.dp),
+    ) {
+        content()
     }
 }
 
