@@ -11,6 +11,37 @@ release notes automatically.
 
 ---
 
+## 1.19.0 - 2026-12-07
+
+The picture stays put when the player controls come up.
+
+### Improved
+- In theater mode and fullscreen, the controls float over the video where your desktop supports it. Showing them no longer shrinks the picture.
+- Click the video to pause or play, and double-click to go fullscreen. In fullscreen, the pointer hides when you stop moving it.
+- A spinner tells you when playback is buffering. Images and loading screens fade in more gently throughout the app.
+
+### Fixed
+- Going fullscreen from a maximized window avoids the brief jump to its old size. Resizing the player no longer leaves a pale strip beside the picture.
+- Thumbnails for past broadcasts load again.
+
+## Android 1.7.0 - 2026-12-07
+
+Turn your phone sideways and keep watching.
+
+### Improved
+- The same video view stays in place when you rotate your phone, go fullscreen, or switch to picture-in-picture.
+- Chat slides into place beside the video in landscape. Streams start from black, and a spinner appears only when buffering lasts more than a moment.
+- Browse, Search, and channel pages fade between loading and content. The app follows your phone's animation settings.
+
+## Android TV 1.7.0 - 2026-12-07
+
+Smoother playback controls and a gentler start to each stream.
+
+### Improved
+- Video fades in from black, with a spinner if buffering lasts more than a moment.
+- Side chat slides in, and the progress bar on past broadcasts moves smoothly between updates.
+- Browse, Following, and category pages ease out of their loading screens. The app follows your TV's animation settings.
+
 ## 1.18.2 - 2026-12-07
 
 See what your follows are playing without leaving the stream you're watching.

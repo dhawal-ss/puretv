@@ -1,6 +1,6 @@
 {
-  "versionCode": 17,
-  "versionName": "1.6.2",
+  "versionCode": 18,
+  "versionName": "1.7.0",
   "apkUrl": "https://github.com/dhawal-ss/puretv/releases/download/android-latest/PureTV-for-Twitch-Android.apk",
-  "notes": "Following updates while it's open, so you can see who just went live and what they're playing.\n\nStill on 1.4 or older? Uninstall PureTV and install 1.6.2 from the GitHub releases page instead."
+  "notes": "The video stays in place as you rotate your phone or go fullscreen. Chat slides into place beside it, and a spinner appears if playback gets stuck buffering.\n\nStill on 1.4 or older? Uninstall PureTV and install 1.7.0 from the GitHub releases page instead."
 }
