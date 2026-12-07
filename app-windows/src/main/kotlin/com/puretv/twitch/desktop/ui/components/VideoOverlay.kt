@@ -54,12 +54,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.window.DialogWindow
-import com.puretv.twitch.desktop.platform.WindowChrome
 import com.puretv.twitch.desktop.platform.WindowsNative
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import kotlinx.coroutines.delay
 import java.awt.Dialog
+import java.awt.GraphicsDevice
+import java.awt.GraphicsEnvironment
 import java.awt.Point
 import java.awt.Rectangle
 import java.awt.Toolkit
@@ -74,24 +75,31 @@ import kotlin.math.floor
 /**
  * Controls that float over the video, the way Twitch's do.
  *
- * The video is a native child window that paints above everything Compose draws in the
+ * The video is a native surface (a child window, or on macOS a heavyweight canvas) that paints above everything Compose draws in the
  * same window, so the player's bars used to live beside the picture: showing them in
  * theater or fullscreen shrank the video and hiding them grew it back, a visible jolt on
  * every mouse move. Here the bars live in a second, see-through window laid exactly over
- * the video. Windows' compositor blends it over the picture, so the bars fade in and out
+ * the video. The desktop's compositor blends it over the picture, so the bars fade in and out
  * on top while the video never changes size.
  *
  * The window never takes keyboard focus (the player's keys stay with the main window)
  * and follows the video box as the main window moves or resizes.
  */
 object VideoOverlay {
+    private val turnedOff = System.getProperty("puretv.videoOverlay") == "false"
+
     /**
-     * Windows only: its frame is PureTV's own and DWM composes a translucent window over
-     * the video's child window. Elsewhere the bars stay beside the video as before.
-     * `-Dpuretv.videoOverlay=false` turns it off, should a driver ever disagree.
+     * Whether the desktop [window] is on can blend a see-through window over the video:
+     * Windows (DWM), macOS, and Linux under a compositor (GNOME, KDE, any Wayland session).
+     * A bare X11 server reports no per-pixel translucency, and there the bars stay beside
+     * the video as before rather than float as a black box. The mini player's glass relies
+     * on the same capability. `-Dpuretv.videoOverlay=false` turns it off everywhere.
      */
-    val supported: Boolean =
-        WindowChrome.customFrame() && System.getProperty("puretv.videoOverlay") != "false"
+    fun supportedOn(window: Window): Boolean = !turnedOff && runCatching {
+        val device = window.graphicsConfiguration?.device
+            ?: GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice
+        device.isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT)
+    }.getOrDefault(false)
 }
 
 /** Where a composable sits on screen, in AWT units: what the overlay window lines up with. */

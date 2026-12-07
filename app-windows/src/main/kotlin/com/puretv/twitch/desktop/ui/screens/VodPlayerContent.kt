@@ -237,9 +237,10 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
     // Compose never hears the mouse over the native video, which in fullscreen is everywhere.
     NativePointerActivity(enabled = mode != PlayerMode.DEFAULT) { resetControls() }
 
-    // Windows: the bars float over the video in a see-through window (see VideoOverlay),
+    // The bars float over the video in a see-through window (see VideoOverlay),
     // so in theater and fullscreen they fade over the picture and the video keeps its size.
-    val overlayWindow = myWindow?.takeIf { VideoOverlay.supported }
+    val overlaySupported = remember(myWindow) { myWindow != null && VideoOverlay.supportedOn(myWindow) }
+    val overlayWindow = myWindow?.takeIf { overlaySupported }
     val floatBars = overlayWindow != null && mode != PlayerMode.DEFAULT
     val videoAnchor = rememberScreenAnchor(overlayWindow)
     LaunchedEffect(settingsMenuOpen) {

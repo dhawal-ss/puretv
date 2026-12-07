@@ -587,10 +587,11 @@ private fun StreamScreen(
     NativePointerActivity(enabled = !mini && (mode != PlayerMode.DEFAULT || sleep.ui.running)) { resetControls() }
     val showControls = (controlsVisible || mode == PlayerMode.DEFAULT) && !mini
 
-    // Windows: the bars float over the video in a see-through window of their own (see
+    // The bars float over the video in a see-through window of their own (see
     // VideoOverlay), so in theater and fullscreen they fade over the picture instead of
     // squeezing it. The column below then holds only the video.
-    val overlayWindow = myWindow?.takeIf { VideoOverlay.supported && !mini }
+    val overlaySupported = remember(myWindow) { myWindow != null && VideoOverlay.supportedOn(myWindow) }
+    val overlayWindow = myWindow?.takeIf { overlaySupported && !mini }
     val floatBars = overlayWindow != null && immersive
     val videoAnchor = rememberScreenAnchor(overlayWindow)
     val holdBars = settingsMenuOpen || helpOpen
