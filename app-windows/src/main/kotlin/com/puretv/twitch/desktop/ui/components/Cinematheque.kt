@@ -1,10 +1,5 @@
 package com.puretv.twitch.desktop.ui.components
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,8 +32,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -77,7 +70,9 @@ import com.puretv.twitch.core.chat.mentionNameFor
 import com.puretv.twitch.desktop.ui.emotes.LocalEmoteAnimation
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.puretv.twitch.desktop.ui.theme.LocalQuietMotion
-import com.puretv.twitch.desktop.ui.theme.PureTvMotion
+import com.puretv.twitch.desktop.ui.theme.AmbientClock
+import com.puretv.twitch.desktop.ui.theme.ambientTime
+import com.puretv.twitch.desktop.ui.theme.livePulseAlpha
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
 import com.puretv.twitch.core.emotes.SevenTvPaint
@@ -126,28 +121,20 @@ fun Kicker(
 // ── Live dot (pulsing) ───────────────────────────────────────────────────────────
 
 /**
- * The pulsing dot of a LIVE badge. The pulse runs in the layer, not in composition, so a
- * grid of badges costs layer updates only. It stands still on a screen that is playing
- * video ([LocalQuietMotion]) and when animation effects are off.
+ * The dot of a LIVE badge. With [pulse] it breathes, on the window's one [AmbientClock]
+ * and in the layer, so it costs a layer update a tick and never a recomposition. Only the
+ * Home hero and the channel header pulse: a grid of breathing badges kept the whole window
+ * redrawing, and Twitch's own card badges are still. It also stands still on a screen that
+ * is playing video ([LocalQuietMotion]) and when animation effects are off.
  */
 @Composable
-fun LiveDot(modifier: Modifier = Modifier, size: Dp = 6.dp, color: Color? = null) {
+fun LiveDot(modifier: Modifier = Modifier, size: Dp = 6.dp, color: Color? = null, pulse: Boolean = false) {
     val c = PureTvTheme.colors
-    val pulse = !LocalQuietMotion.current && !PureTvMotion.reduced
-    val alpha: State<Float> = if (pulse) {
-        rememberInfiniteTransition(label = "liveDot").animateFloat(
-            initialValue = 1f,
-            targetValue = 0.35f,
-            animationSpec = infiniteRepeatable(tween(PureTvMotion.LivePulseMs, easing = PureTvMotion.Standard), RepeatMode.Reverse),
-            label = "liveDotAlpha",
-        )
-    } else {
-        remember { mutableFloatStateOf(1f) }
-    }
+    val time = if (pulse) ambientTime(smooth = false) else null
     Box(
         modifier
             .size(size)
-            .graphicsLayer { this.alpha = alpha.value }
+            .then(if (time != null) Modifier.graphicsLayer { alpha = livePulseAlpha(time.value) } else Modifier)
             .clip(CircleShape)
             .background(color ?: c.live),
     )
@@ -331,7 +318,7 @@ fun CinematicHero(
                 .padding(40.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LivePill()
+                LivePill(pulse = true)
                 Text(kicker.uppercase(), style = PureTvType.kicker, color = Color.White.copy(alpha = 0.72f), maxLines = 1)
             }
             Spacer(Modifier.height(20.dp))

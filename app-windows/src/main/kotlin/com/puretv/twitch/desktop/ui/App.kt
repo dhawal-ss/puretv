@@ -106,6 +106,8 @@ import com.puretv.twitch.desktop.ui.screens.StreamContent
 import com.puretv.twitch.desktop.ui.screens.VodPlayerContent
 import com.puretv.twitch.desktop.ui.theme.PureTvDesktopTheme
 import com.puretv.twitch.desktop.ui.theme.LocalQuietMotion
+import com.puretv.twitch.desktop.ui.theme.LocalAmbientClock
+import com.puretv.twitch.desktop.ui.theme.rememberAmbientClock
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.RouteDepth
 import com.puretv.twitch.desktop.ui.theme.RouteTransition
@@ -251,8 +253,12 @@ fun App(
     }
     PureTvDesktopTheme(variant = themeVariant, shapeIntensity = shapeIntensity) {
         val emoteFrameCache = remember { koin.get<EmoteFrameCache>() }
+        // Nothing on a minimized or hidden window is seen, so its clocks stop (audit D20).
+        val seen = windowVisible && !windowState.isMinimized
         // One clock for every animated emote in this window (see EmoteClock).
-        val emoteClock = rememberEmoteClock()
+        val emoteClock = rememberEmoteClock(running = seen)
+        // One clock for the LIVE pulse and the skeleton shimmer (see AmbientClock).
+        val ambientClock = rememberAmbientClock(running = seen)
         val streamPrewarm = remember {
             val cache = koin.get<PlayableStreamCache>()
             val prewarm: (String) -> Unit = { login -> cache.prewarm(login) }
@@ -265,6 +271,7 @@ fun App(
             LocalEmoteAnimation provides settings.animateEmotes,
             LocalEmoteFrameCache provides emoteFrameCache,
             LocalEmoteClock provides emoteClock,
+            LocalAmbientClock provides ambientClock,
             LocalStreamPrewarm provides streamPrewarm,
             // Decoration that loops (the LIVE pulse) stops while a video is playing.
             LocalQuietMotion provides (route is Route.Stream || route is Route.Multi || route is Route.Vod),

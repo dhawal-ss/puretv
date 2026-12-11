@@ -426,7 +426,7 @@ private fun HomeHero(
                 .padding(40.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LivePill()
+                LivePill(pulse = true)
                 ShieldPill("ADS BLOCKED")
                 Text(
                     (if (hero.followed) "From a channel you follow" else "Live now").uppercase(),

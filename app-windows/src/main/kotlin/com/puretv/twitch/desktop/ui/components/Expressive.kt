@@ -580,14 +580,16 @@ fun <T> SegmentedToggle(
 // ── Status pills ───────────────────────────────────────────────────────────────
 
 /**
- * The LIVE badge. Error-container red with a pulsing dot. It is the one place in the
- * app where colour alone carries meaning, so the dot's motion backs it up.
+ * The LIVE badge. Error-container red with a dot. It is the one place in the app where
+ * colour alone carries meaning, so on the few prominent badges ([pulse]: the Home hero,
+ * the channel header) the dot's motion backs it up. Card badges keep a still dot.
  */
 @Composable
 fun LivePill(
     modifier: Modifier = Modifier,
     trailing: String? = null,
     height: Dp = 28.dp,
+    pulse: Boolean = false,
 ) {
     val c = PureTvTheme.colors
     Row(
@@ -599,7 +601,7 @@ fun LivePill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        LiveDot(size = 7.dp, color = c.onLive)
+        LiveDot(size = 7.dp, color = c.onLive, pulse = pulse)
         Text(
             if (trailing != null) "LIVE · $trailing" else "LIVE",
             style = PureTvType.badge,

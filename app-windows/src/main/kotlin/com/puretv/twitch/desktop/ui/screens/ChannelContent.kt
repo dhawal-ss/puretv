@@ -262,7 +262,7 @@ private fun IdentityRow(
                             exit = fadeOut(PureTvMotion.fade(PureTvMotion.Fast, PureTvMotion.Accelerate)) +
                                 shrinkHorizontally(PureTvMotion.resize(), shrinkTowards = Alignment.Start),
                         ) {
-                            LivePill(Modifier.padding(start = 14.dp))
+                            LivePill(Modifier.padding(start = 14.dp), pulse = true)
                         }
                     }
                     // Metadata line: mono, real ChannelInfo fields only, separated by " · ".

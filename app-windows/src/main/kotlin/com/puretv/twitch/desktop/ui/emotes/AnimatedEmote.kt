@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.RememberObserver
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -17,10 +18,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.IntSize
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.roundToInt
 
@@ -34,48 +37,88 @@ val LocalEmoteFrameCache = staticCompositionLocalOf<EmoteFrameCache?> { null }
 val LocalEmoteClock = staticCompositionLocalOf<EmoteClock?> { null }
 
 /**
- * One clock for every animated emote in a window, ticking [EmoteClock.TICK_MS] apart and
- * only while an animated emote is on screen.
+ * One clock for every animated emote in a window. It moves only when an emote on screen is
+ * due to show its next frame, and only while one is attached and the window can be seen.
  *
- * Each emote used to wait for every display frame itself. On Compose Desktop anything
- * waiting for a frame makes the whole window draw again, so one animated emote in chat
- * redrew the window at the monitor's refresh rate (60 to 240 times a second) and
- * recomposed itself on every frame change. Now the window redraws at most 50 times a
- * second, emotes read the clock only while drawing (no recomposition), and every copy of
- * the same emote shows the same frame.
+ * Each emote used to wait for every display frame itself, which redrew the window at the
+ * monitor's refresh rate. Then a shared 50 Hz timer did, off vsync, whether or not any
+ * emote had a new frame to show, and on through a minimized window. Now the clock works out
+ * when the next frame change of any attached emote falls ([nextFrameChange]), sleeps until
+ * then with nothing waiting for a frame (so the window can idle), and writes the time. The
+ * write schedules the one redraw that shows it, on the window's next vsync; writing inside
+ * a `withFrameMillis` callback instead measured two redraws per tick on Compose Desktop 1.7
+ * (see EmoteRedrawTest). Emotes read the time only while drawing (no recomposition), each
+ * in its own layer, and every copy of the same emote shows the same frame.
  */
 class EmoteClock {
     private val elapsed = mutableLongStateOf(0L)
     private val users = mutableIntStateOf(0)
+    // Attached timelines and how many on-screen copies use each. Touched from composition and
+    // from the clock's loop, which a test can resume on another thread.
+    private val timelines = HashMap<FrameTimeline, Int>()
+    private val attached = Channel<Unit>(Channel.CONFLATED)
+
+    /** False while the window is minimized or hidden: the clock stops (audit D20). */
+    var running by mutableStateOf(true)
 
     /** Milliseconds since the clock first ran; read it in the draw phase. */
     val elapsedMs: State<Long> get() = elapsed
 
-    fun attach() { users.intValue++ }
+    fun attach(timeline: FrameTimeline) {
+        synchronized(timelines) { timelines[timeline] = (timelines[timeline] ?: 0) + 1 }
+        users.intValue++
+        // A newly shown emote may change frame sooner than the one the clock is sleeping for.
+        attached.trySend(Unit)
+    }
 
-    fun detach() { users.intValue-- }
+    fun detach(timeline: FrameTimeline) {
+        synchronized(timelines) {
+            val n = timelines[timeline] ?: return@synchronized
+            if (n <= 1) timelines.remove(timeline) else timelines[timeline] = n - 1
+        }
+        users.intValue--
+    }
 
-    /** Ticks while anything is attached; pauses (no redraws at all) when nothing is. */
+    /** Ticks while anything is attached and [running]; pauses (no redraws at all) otherwise. */
     suspend fun run() {
         val origin = System.nanoTime()
-        snapshotFlow { users.intValue > 0 }.collectLatest { active ->
-            while (active) {
-                elapsed.longValue = (System.nanoTime() - origin) / 1_000_000
-                delay(TICK_MS)
+        fun now() = (System.nanoTime() - origin) / 1_000_000
+        snapshotFlow { running && users.intValue > 0 }.collectLatest { active ->
+            if (!active) return@collectLatest
+            // Time moved on while paused or idle: show where every emote is now.
+            elapsed.longValue = now()
+            while (true) {
+                val shown = elapsed.longValue
+                val next = synchronized(timelines) { nextFrameChange(shown, timelines.keys) }
+                if (next == Long.MAX_VALUE) {
+                    // Only stills attached: nothing to do until another emote arrives.
+                    attached.receive()
+                    continue
+                }
+                val wait = maxOf(next, shown + MIN_TICK_MS) - now()
+                if (wait > 0 && withTimeoutOrNull(wait) { attached.receive() } != null) continue
+                elapsed.longValue = now()
             }
         }
     }
 
     companion object {
-        /** 50 a second: emote frames hold 20 to 100 ms, so finer steps show nothing new. */
-        const val TICK_MS = 20L
+        /**
+         * The clock never moves more often than this. Up to every frame on a 60 Hz display,
+         * and about the old 50 a second on faster ones: emote frames hold 20 to 100 ms.
+         */
+        const val MIN_TICK_MS = 15L
     }
 }
 
-/** The window's [EmoteClock], running for as long as the window's content is composed. */
+/**
+ * The window's [EmoteClock], running for as long as the window's content is composed.
+ * [running] is false while the window is minimized or hidden.
+ */
 @Composable
-fun rememberEmoteClock(): EmoteClock {
+fun rememberEmoteClock(running: Boolean = true): EmoteClock {
     val clock = remember { EmoteClock() }
+    SideEffect { clock.running = running }
     LaunchedEffect(clock) { clock.run() }
     return clock
 }
@@ -128,12 +171,14 @@ fun AnimatedEmote(
         Image(bitmap = current.frames[0], contentDescription = name, modifier = modifier)
         return
     }
-    DisposableEffect(clock) {
-        clock.attach()
-        onDispose { clock.detach() }
+    DisposableEffect(clock, current) {
+        clock.attach(current.timeline)
+        onDispose { clock.detach(current.timeline) }
     }
     val painter = remember(current, clock) { EmoteFramePainter(current, clock.elapsedMs) }
-    Image(painter = painter, contentDescription = name, modifier = modifier)
+    // Its own layer: a clock tick then re-records this emote's drawing alone, where it used
+    // to re-record the whole chat panel the emote sits in.
+    Image(painter = painter, contentDescription = name, modifier = modifier.graphicsLayer())
 }
 
 /** Holds [cache]'s reference on [url] from composition until it leaves, or is abandoned. */
@@ -156,7 +201,7 @@ private class EmoteFramePainter(
     private val frames: AnimatedEmoteFrames,
     private val clockMs: State<Long>,
 ) : Painter() {
-    private val timeline = FrameTimeline(frames.durationsMs)
+    private val timeline = frames.timeline
 
     // The emote's own size, not the scaled-down frames': layout matches the static image.
     override val intrinsicSize: Size = Size(frames.width.toFloat(), frames.height.toFloat())

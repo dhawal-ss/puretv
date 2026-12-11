@@ -27,6 +27,9 @@ class AnimatedEmoteFrames(
     /** Off-heap pixel bytes held by [frames]; the cache budgets by this. */
     val byteSize: Long = frames.sumOf { it.width.toLong() * it.height * 4 }
 
+    /** One timeline per decoded emote, shared by every copy on screen (the clock counts each once). */
+    val timeline: FrameTimeline by lazy { FrameTimeline(durationsMs) }
+
     @Volatile private var closed = false
 
     /** Visible for tests: whether [close] has freed the native handles. */
@@ -84,4 +87,24 @@ class FrameTimeline(durationsMs: List<Int>) {
         }
         return lo
     }
+
+    /**
+     * When the frame shown at [elapsedMs] stops showing, on the same clock: always later than
+     * [elapsedMs], or [Long.MAX_VALUE] for a still (one frame never changes).
+     */
+    fun nextChangeAfter(elapsedMs: Long): Long {
+        if (ends.size <= 1 || total <= 0) return Long.MAX_VALUE
+        val t = Math.floorMod(elapsedMs, total)
+        return elapsedMs - t + ends[indexAt(elapsedMs)]
+    }
+}
+
+/**
+ * The earliest time after [shownMs] at which any of [timelines] shows a different frame, or
+ * [Long.MAX_VALUE] when none of them ever will.
+ */
+fun nextFrameChange(shownMs: Long, timelines: Iterable<FrameTimeline>): Long {
+    var next = Long.MAX_VALUE
+    for (timeline in timelines) next = minOf(next, timeline.nextChangeAfter(shownMs))
+    return next
 }
