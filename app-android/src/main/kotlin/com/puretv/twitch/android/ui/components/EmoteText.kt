@@ -1,14 +1,30 @@
 package com.puretv.twitch.android.ui.components
 
+import android.graphics.Canvas
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import coil3.Image
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.intercept.Interceptor
+import coil3.request.ImageResult
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import coil3.SingletonImageLoader
 import coil3.decode.BitmapFactoryDecoder
+import coil3.decode.DecodeResult
+import coil3.decode.Decoder
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.size.Size
+import coil3.transition.Transition
+import coil3.request.transitionFactory
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.MessagePart
 
@@ -27,21 +43,31 @@ fun twitchEmoteUrl(id: String): String =
 val LocalAnimateEmotes = staticCompositionLocalOf { true }
 
 /**
- * What to hand AsyncImage for an emote. Animating, that is just the URL (the app's
- * ImageLoader has the animated decoders). With animation off it is a request that
- * decodes a still first frame, under its own memory-cache key so an animated
- * drawable cached earlier in the session is never reused for it.
+ * What to hand AsyncImage for an emote. Emotes appear at once rather than fading
+ * in: a busy chat adds lines faster than the app-wide crossfade finishes, which
+ * made every new line shimmer. They load at their own size (the CDN serves them
+ * small), so a request starts without waiting for the row's layout, and every row
+ * showing the same still emote shares one memory-cache entry.
+ *
+ * With animation off, the request decodes a still first frame under its own
+ * memory-cache key, so an animated drawable cached earlier is never reused for it.
  */
 @Composable
 fun emoteModel(url: String): Any {
     val animate = LocalAnimateEmotes.current
-    if (animate) return url
     val context = LocalContext.current
-    return remember(url, context) {
+    return remember(url, animate, context) {
+        val source = emoteImageUrl(url, animate)
         ImageRequest.Builder(context)
-            .data(url)
-            .decoderFactory(BitmapFactoryDecoder.Factory())
-            .memoryCacheKey("$url#still")
+            .data(source)
+            .size(Size.ORIGINAL)
+            .transitionFactory(Transition.Factory.NONE)
+            .apply {
+                if (!animate) {
+                    decoderFactory(BitmapFactoryDecoder.Factory())
+                    memoryCacheKey("$source#still")
+                }
+            }
             .build()
     }
 }
@@ -66,33 +92,155 @@ fun chatEmoteUrls(message: ChatMessage, emotes: Map<String, String>): List<Strin
  * Starts each new emote's download once, outside any chat row.
  *
  * A row's AsyncImage cancels its request when the row leaves composition, and a
- * busy chat scrolls rows away within seconds. Animated 7TV emotes are several
- * hundred KB, so every new row restarted the download from scratch and those
- * emotes could stay blank forever. These requests belong to no row: they finish
- * into the disk cache, and rows then load from disk.
+ * busy chat scrolls rows away within seconds. Animated 7TV emotes reach a couple
+ * of MB, so every new row restarted the download from scratch and those emotes
+ * could stay blank forever. These requests belong to no row: they finish into
+ * the disk cache, and rows then load from disk. They stop there, without
+ * decoding (a decoded copy here was thrown away and decoded again by the row), a
+ * few at a time and newest first, so the lines on screen are served before
+ * older ones and video segments keep some bandwidth.
  */
 @Composable
 fun PrefetchChatEmotes(messages: List<ChatMessage>, emotes: Map<String, String>) {
     val context = LocalContext.current
-    val started = remember { HashSet<String>() }
-    LaunchedEffect(messages.lastOrNull()?.id, emotes) {
+    val animate = LocalAnimateEmotes.current
+    val order = remember { PrefetchOrder() }
+    val wake = remember { Channel<Unit>(Channel.CONFLATED) }
+    LaunchedEffect(Unit) {
         val loader = SingletonImageLoader.get(context)
-        if (started.size > MAX_PREFETCH_MEMORY) started.clear()
-        // Newest first: in a capped list only the last few lines are new.
-        for (i in messages.lastIndex downTo maxOf(0, messages.size - PREFETCH_WINDOW)) {
-            for (url in chatEmoteUrls(messages[i], emotes)) {
-                if (started.add(url)) {
-                    loader.enqueue(
-                        ImageRequest.Builder(context)
-                            .data(url)
-                            .memoryCachePolicy(CachePolicy.DISABLED)
-                            .build(),
-                    )
+        repeat(PREFETCH_PARALLEL) {
+            launch {
+                while (true) {
+                    val url = order.next()
+                    if (url == null) {
+                        wake.receive()
+                        continue
+                    }
+                    // Another worker may as well start on the next one.
+                    if (order.hasPending) wake.trySend(Unit)
+                    downloadEmote(loader, context, url)
                 }
             }
         }
     }
+    LaunchedEffect(messages.lastOrNull()?.id, emotes, animate) {
+        // Oldest of the window first, so the newest lines end up at the front.
+        for (i in maxOf(0, messages.size - PREFETCH_WINDOW)..messages.lastIndex) {
+            for (url in chatEmoteUrls(messages[i], emotes)) order.offer(emoteImageUrl(url, animate))
+        }
+        if (order.hasPending) wake.trySend(Unit)
+    }
 }
 
+private suspend fun downloadEmote(loader: ImageLoader, context: PlatformContext, url: String) {
+    val download = EmoteDownloads.start(url) ?: return
+    try {
+        loader.execute(
+            ImageRequest.Builder(context)
+                .data(url)
+                .memoryCachePolicy(CachePolicy.DISABLED)
+                .decoderFactory(DownloadOnly)
+                .build(),
+        )
+    } finally {
+        EmoteDownloads.finish(url, download)
+    }
+}
+
+/**
+ * Which emote to fetch next: each URL once, newest first, with at most [maxPending]
+ * waiting. The oldest waiting ones are dropped past that (and may be offered again
+ * later), since by then their lines have long scrolled away. Main thread only.
+ */
+internal class PrefetchOrder(private val maxPending: Int = 120, private val maxRemembered: Int = 4_000) {
+    private val seen = HashSet<String>()
+    private val pending = ArrayDeque<String>()
+
+    val hasPending: Boolean get() = pending.isNotEmpty()
+
+    fun offer(url: String) {
+        if (seen.size >= maxRemembered) {
+            seen.clear()
+            seen.addAll(pending)
+        }
+        if (!seen.add(url)) return
+        pending.addLast(url)
+        if (pending.size > maxPending) seen.remove(pending.removeFirst())
+    }
+
+    fun next(): String? = pending.removeLastOrNull()
+}
+
+/**
+ * The prefetcher's downloads under way. A row asking for one of these URLs waits
+ * for it (see [AwaitEmotePrefetch]) and then reads the disk cache, instead of
+ * downloading the same file a second time alongside it.
+ */
+internal object EmoteDownloads {
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
+    /** Marks [url] as downloading; null when it already is. */
+    fun start(url: String): CompletableDeferred<Unit>? {
+        val download = CompletableDeferred<Unit>()
+        return if (inFlight.putIfAbsent(url, download) == null) download else null
+    }
+
+    fun finish(url: String, download: CompletableDeferred<Unit>) {
+        inFlight.remove(url, download)
+        download.complete(Unit)
+    }
+
+    suspend fun awaitDownload(url: String) {
+        inFlight[url]?.await()
+    }
+}
+
+/** Holds an image request back while the emote prefetcher is downloading the same URL. */
+class AwaitEmotePrefetch : Interceptor {
+    override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+        val request = chain.request
+        val url = request.data as? String
+        if (url != null && request.decoderFactory !== DownloadOnly) EmoteDownloads.awaitDownload(url)
+        return chain.proceed()
+    }
+}
+
+/**
+ * Ends a request once its bytes are on disk. Coil's network fetcher has written
+ * the disk cache before any decoder runs, so the empty image this hands back
+ * costs nothing, and the memory cache is off for these requests so no row ever
+ * gets it.
+ */
+private val DownloadOnly = Decoder.Factory { _, _, _ -> Decoder { DecodeResult(EmptyImage, isSampled = false) } }
+
+private object EmptyImage : Image {
+    override val size: Long get() = 0L
+    override val width: Int get() = 1
+    override val height: Int get() = 1
+    override val shareable: Boolean get() = true
+    override fun draw(canvas: Canvas) = Unit
+}
+
+/** 7TV animated emotes as the core lists them: `https://cdn.7tv.app/emote/<id>/<n>x.webp`. */
+private val SevenTvAnimated = Regex("""(https://cdn\.7tv\.app/emote/[^/]+)/(\d)x\.webp""")
+
+/**
+ * The URL to load for an emote. 7TV serves its animated emotes as animated WebP,
+ * which only ImageDecoder (Android 9+) can play; older Android gets 7TV's GIF of
+ * the same emote, which Coil's GIF decoder plays. With animation off, 7TV's own
+ * still frame, which is a fraction of the size. Anything else is left alone.
+ */
+internal fun emoteImageUrl(url: String, animate: Boolean, animatedWebp: Boolean = ANIMATED_WEBP): String {
+    val match = SevenTvAnimated.matchEntire(url) ?: return url
+    val (base, scale) = match.destructured
+    return when {
+        !animate -> "$base/${scale}x_static.png"
+        !animatedWebp -> "$base/${scale}x.gif"
+        else -> url
+    }
+}
+
+private val ANIMATED_WEBP = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+
 private const val PREFETCH_WINDOW = 40
-private const val MAX_PREFETCH_MEMORY = 4000
+private const val PREFETCH_PARALLEL = 6

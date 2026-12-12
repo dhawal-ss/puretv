@@ -10,6 +10,11 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
+import coil3.disk.DiskCache
+import coil3.network.ktor3.KtorNetworkFetcherFactory
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import okio.Path.Companion.toOkioPath
 import coil3.request.transitionFactory
 import com.puretv.twitch.android.data.AppSettingsStore
 import com.puretv.twitch.android.data.TokenRefresher
@@ -20,6 +25,7 @@ import com.puretv.twitch.android.notify.GoLiveScheduler
 import com.puretv.twitch.android.player.BackgroundPlayback
 import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.ui.theme.crossfadeFactory
+import com.puretv.twitch.android.ui.components.AwaitEmotePrefetch
 import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.di.coreModule
 import com.puretv.twitch.core.notify.LiveFollowsMonitor
@@ -72,6 +78,24 @@ class PureTvApp : Application(), SingletonImageLoader.Factory {
                 } else {
                     add(GifDecoder.Factory())
                 }
+                // Coil's own client allows 5 requests per host. Thumbnails, avatars and
+                // Twitch emotes all come from one CDN host, and 7TV's animated emotes
+                // (up to a couple of MB each) from another, so they queued in waves
+                // and busy chats showed blank emotes. No overall timeout: a large
+                // emote on a slow link still finishes rather than failing.
+                add(KtorNetworkFetcherFactory(httpClient = { imageHttpClient() }))
+                // A chat row asking for an emote the prefetcher is already downloading
+                // waits for that download instead of starting a second one.
+                add(AwaitEmotePrefetch())
+            }
+            // Sized on purpose: the default is 2% of free space, which on a nearly
+            // full phone is too little to hold a busy channel's emotes. Same folder
+            // as Coil's default, so the existing cache carries over.
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(applicationContext.cacheDir.resolve("image_cache").toOkioPath())
+                    .maxSizeBytes(IMAGE_DISK_CACHE_BYTES)
+                    .build()
             }
             .build()
 
@@ -190,6 +214,19 @@ class PureTvApp : Application(), SingletonImageLoader.Factory {
 
     private companion object {
         const val TAG = "PureTvApp"
+        const val IMAGE_DISK_CACHE_BYTES = 256L * 1024 * 1024
         const val SESSION_CHECK_INTERVAL_MS = 5 * 60 * 1_000L
+    }
+}
+
+/** Coil's HTTP client: its own (no API-client plugins), with OkHttp's per-host cap raised. */
+private fun imageHttpClient(): HttpClient = HttpClient(OkHttp) {
+    engine {
+        config {
+            dispatcher(okhttp3.Dispatcher().apply {
+                maxRequestsPerHost = 16
+                maxRequests = 64
+            })
+        }
     }
 }

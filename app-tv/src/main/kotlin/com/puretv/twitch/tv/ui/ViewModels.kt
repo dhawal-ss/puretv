@@ -1039,15 +1039,6 @@ class StreamViewModel(
                     }
                 }
 
-                // Live 7TV emote changes for as long as this stream is open. The socket
-                // does not wait for the emote lists below, which can take a moment; changes pushed
-                // meanwhile are replayed over them.
-                channel?.let {
-                    liveEmoteChannelId = it.id
-                    // Behind the launcher it waits for onAppStarted, which connects it.
-                    if (!inBackground) sevenTvEventClient.connect(it.id)
-                }
-
                 // Third-party (7TV/BTTV/FFZ) emotes: the copy cached from the last visit
                 // first, so the first lines already render, then the fresh set.
                 emoteRepository.thirdPartyEmotes(channel?.id, channel?.login).collect { emotes ->
@@ -1055,6 +1046,16 @@ class StreamViewModel(
                     tpGlobalEmotes = emotes.global
                     rebuildEmotes()
                     openTiming.mark("emotes_ready")
+                }
+
+                // Live 7TV emote changes for as long as this stream is open. Connected once
+                // the fresh lists are in, as on desktop: connecting looks up the channel's 7TV
+                // set, a payload of up to a few MB, and doing that alongside the emote lists
+                // fetched the same thing twice at the moment chat needed it most.
+                channel?.let {
+                    liveEmoteChannelId = it.id
+                    // Behind the launcher it waits for onAppStarted, which connects it.
+                    if (!inBackground) sevenTvEventClient.connect(it.id)
                 }
             }
         }

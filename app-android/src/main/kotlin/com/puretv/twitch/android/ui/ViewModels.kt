@@ -746,10 +746,6 @@ class StreamViewModel(
                 }
             }
 
-            // Live 7TV emote changes for as long as this stream is open. Connected before
-            // the emote lists load, so a change pushed meanwhile is replayed over them.
-            channel?.let { sevenTvEventClient.connect(it.id) }
-
             // Third-party emotes: the copy cached from the last visit first, so the
             // first chat lines already render, then the fresh set.
             emoteRepository.thirdPartyEmotes(channel?.id, channel?.login).collect { emotes ->
@@ -758,6 +754,12 @@ class StreamViewModel(
                 rebuildEmotes()
                 openTiming.mark("emotes_ready")
             }
+
+            // Live 7TV emote changes for as long as this stream is open. Connected once the
+            // fresh lists are in, as on desktop: connecting looks up the channel's 7TV set,
+            // a payload of up to a few MB, and doing that alongside the emote lists
+            // fetched the same thing twice at the moment chat needed it most.
+            channel?.let { sevenTvEventClient.connect(it.id) }
 
             // First-party Twitch emotes (Helix; best-effort, empty without a token)
             // then join the picker, autocomplete and self-echo only, never incoming rows.
