@@ -80,7 +80,7 @@ fun BrowseContent(koin: Koin, onOpenCategory: (gameId: String, gameName: String)
     }
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(6),
+        columns = GridCells.Adaptive(minSize = 150.dp),
         state = gridState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 40.dp),

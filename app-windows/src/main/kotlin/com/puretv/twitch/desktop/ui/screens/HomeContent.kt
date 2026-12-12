@@ -97,13 +97,13 @@ import org.koin.core.Koin
  *  3. "From channels you follow": the local follow list has no destination screen
  *     of its own in this app (unlike the mockup, which gives it one), so it keeps
  *     living here, restyled to the same card language as "Live now".
- *  4. "Live now": a 4-column grid of [StreamGridCard]s.
+ *  4. "Live now": a grid of [StreamGridCard]s, as many columns as the window fits.
  *
  * Signed out, the same page fills from the public directory (anonymous GQL in
  * core), with a gentle [SignInPrompt] where follows would come from and a
  * "Popular categories" shelf, since a viewer with no follows needs a way in.
  *
- * Everything lives in ONE [LazyVerticalGrid] (`GridCells.Fixed(4)`) rather than a
+ * Everything lives in ONE [LazyVerticalGrid] (adaptive columns, at least 280dp each) rather than a
  * LazyColumn wrapping a nested LazyVerticalGrid: a full-span `item` carries the
  * hero, each heading and the continue-watching shelf, while the stream cards are
  * ordinary grid cells. That keeps the whole page one scroll container that stays
@@ -128,7 +128,7 @@ fun HomeContent(
 
     val stagger = remember { StaggerLedger() }
     LazyVerticalGrid(
-        columns = GridCells.Fixed(4),
+        columns = GridCells.Adaptive(minSize = STREAM_CARD_MIN_WIDTH),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 40.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),

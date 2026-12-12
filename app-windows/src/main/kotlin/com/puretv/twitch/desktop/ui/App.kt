@@ -588,6 +588,10 @@ fun App(
                                             flipOrigin.record(emptyList()) // flips use the live follows
                                             openChannel(login)
                                         },
+                                        onOpenStream = { login ->
+                                            flipOrigin.record(emptyList()) // flips use the live follows
+                                            openChannel(login)
+                                        },
                                         onSignIn = { destination = Destination.ACCOUNT },
                                     )
                                     Destination.BROWSE -> BrowseContent(koin = koin, onOpenCategory = { gameId, gameName -> openCategory(gameId, gameName) })

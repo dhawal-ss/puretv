@@ -94,7 +94,7 @@ fun CategoryContent(
 
     val stagger = remember { StaggerLedger() }
     LazyVerticalGrid(
-        columns = GridCells.Fixed(4),
+        columns = GridCells.Adaptive(minSize = STREAM_CARD_MIN_WIDTH),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 32.dp, end = 32.dp, bottom = 40.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),

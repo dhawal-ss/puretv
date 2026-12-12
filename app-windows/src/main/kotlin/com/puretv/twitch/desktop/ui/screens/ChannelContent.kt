@@ -30,8 +30,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.rememberUpdatedState
+import com.puretv.twitch.desktop.ui.VodListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,7 +110,14 @@ import org.koin.core.parameter.parametersOf
  * that lives in [ChannelStatsPanel], which polls independently.
  */
 @Composable
-fun ChannelContent(koin: Koin, channelLogin: String, onWatch: () -> Unit, onPlayVod: (VodLaunch) -> Unit, onBack: () -> Unit) {
+fun ChannelContent(
+    koin: Koin,
+    channelLogin: String,
+    onWatch: () -> Unit,
+    onPlayVod: (VodLaunch) -> Unit,
+    onBack: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+) {
     val viewModel = rememberDesktopViewModel(channelLogin) {
         koin.get<ChannelViewModel> { parametersOf(channelLogin) }
     }
@@ -143,52 +155,91 @@ fun ChannelContent(koin: Koin, channelLogin: String, onWatch: () -> Unit, onPlay
     val bannerUrl = channel?.offlineImageUrl?.takeIf { it.isNotBlank() }
         ?: channel?.profileImageUrl?.takeIf { it.isNotBlank() }
 
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    // The channel's videos, once its user id is known; null until then.
+    val vods = channel?.id?.let { userId -> rememberPastBroadcasts(koin, userId, channelLogin, onPlayVod) }
+    val vodState = vods?.state?.collectAsState()?.value
+    // The first videos sit in the column beside the stats panel, as one block, so the
+    // panel keeps its place beside them. Every video past those is its own lazy row:
+    // paging through a long VOD history used to compose every row ever loaded.
+    val inline = vodState?.videos?.take(INLINE_VODS).orEmpty()
+    val lazyVods = vodState?.videos?.drop(INLINE_VODS).orEmpty()
+
+    LazyColumn(modifier = Modifier.fillMaxSize(), state = listState) {
         // The content pane itself is clipped to PureTvTheme.shapes.paneShape, and
         // this banner sits flush at its top edge, so the top corners round for
         // free; the banner's own bottom edge is a plain cut, mid-scroll.
-        Box(modifier = Modifier.fillMaxWidth().height(240.dp)) {
-            CoverImage(imageUrl = bannerUrl, seed = seed, contentDescription = displayName, modifier = Modifier.fillMaxSize())
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(0f to c.surface.copy(alpha = 0f), 0.6f to c.surface.copy(alpha = 0.5f), 1f to c.surface),
-                ),
-            )
-            ExpressiveIconButton(
-                icon = ExpressiveIcons.Back,
-                contentDescription = "Back",
-                onClick = onBack,
-                style = ExpressiveButtonStyle.Tonal,
-                modifier = Modifier.align(Alignment.TopStart).padding(20.dp),
-            )
+        item(key = "banner") {
+            Box(modifier = Modifier.fillMaxWidth().height(240.dp)) {
+                CoverImage(imageUrl = bannerUrl, seed = seed, contentDescription = displayName, modifier = Modifier.fillMaxSize())
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(0f to c.surface.copy(alpha = 0f), 0.6f to c.surface.copy(alpha = 0.5f), 1f to c.surface),
+                    ),
+                )
+                ExpressiveIconButton(
+                    icon = ExpressiveIcons.Back,
+                    contentDescription = "Back",
+                    onClick = onBack,
+                    style = ExpressiveButtonStyle.Tonal,
+                    modifier = Modifier.align(Alignment.TopStart).padding(20.dp),
+                )
+            }
         }
 
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp)) {
-            IdentityRow(
-                displayName = displayName,
-                channel = channel,
-                isLive = state.isLive,
-                follow = follow,
-                bell = bell,
-                onWatch = onWatch,
-                onWatchInNewWindow = { openInNewWindow(WindowDestination.Stream(channelLogin)) },
-            )
+        item(key = "top") {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp)) {
+                IdentityRow(
+                    displayName = displayName,
+                    channel = channel,
+                    isLive = state.isLive,
+                    follow = follow,
+                    bell = bell,
+                    onWatch = onWatch,
+                    onWatchInNewWindow = { openInNewWindow(WindowDestination.Stream(channelLogin)) },
+                )
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(modifier = Modifier.weight(1f)) {
-                    AboutPanel(channel?.description, loading = channel == null && !gaveUpWaiting)
-                    Spacer(Modifier.height(28.dp))
-                    channel?.id?.let { userId ->
-                        PastBroadcastsSection(koin = koin, userId = userId, channelLogin = channelLogin, onPlayVod = onPlayVod)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        AboutPanel(channel?.description, loading = channel == null && !gaveUpWaiting)
+                        Spacer(Modifier.height(28.dp))
+                        if (vods != null && vodState != null) PastBroadcastsHead(vods, vodState, inline)
                     }
+                    ChannelStatsPanel(koin = koin, channelLogin = channelLogin)
                 }
-                ChannelStatsPanel(koin = koin, channelLogin = channelLogin)
             }
+        }
 
-            Spacer(Modifier.height(40.dp))
+        if (vods != null) {
+            items(lazyVods, key = { "vod:${it.id}" }) { v ->
+                // Lined up under the column above: the page gutter plus the stats panel's width and gap.
+                Box(Modifier.padding(start = 32.dp, end = 32.dp + STATS_PANEL_WIDTH + 16.dp, top = 8.dp).fadeInOnEnter()) {
+                    vods.Row(v)
+                }
+            }
+        }
+
+        item(key = "footer") {
+            Column(Modifier.padding(horizontal = 32.dp)) {
+                if (vodState?.cursor != null && vods != null) {
+                    Spacer(Modifier.height(12.dp))
+                    ExpressiveButton(
+                        text = if (vodState.loading) "Loading…" else "Load more",
+                        onClick = vods.vm::loadMore,
+                        style = ExpressiveButtonStyle.Outlined,
+                        enabled = !vodState.loading,
+                    )
+                }
+                Spacer(Modifier.height(40.dp))
+            }
         }
     }
 }
+
+/** How many videos sit beside the stats panel before the rest become lazy rows; enough to outrun the panel. */
+private const val INLINE_VODS = 8
+
+/** The stats panel's fixed width (see [ChannelStatsPanel]). */
+private val STATS_PANEL_WIDTH = 300.dp
 
 /**
  * The 144dp hero avatar, the display name + live pill, the metadata line, and
@@ -373,78 +424,90 @@ private fun AboutPanel(description: String?, loading: Boolean) {
     }
 }
 
-@Composable
-private fun PastBroadcastsSection(koin: Koin, userId: String, channelLogin: String, onPlayVod: (VodLaunch) -> Unit) {
-    val vm = rememberDesktopViewModel(userId) { koin.get<VodListViewModel> { parametersOf(userId) } }
-    val state by vm.state.collectAsState()
-    val c = PureTvTheme.colors
-    val session = remember { koin.get<MultiSession>() }
+/** A channel's past broadcasts: the list's view model and what its rows need. */
+@Stable
+private class PastBroadcasts(
+    val vm: VodListViewModel,
+    val channelLogin: String,
+    val session: MultiSession,
+    val onPlayVod: (VodLaunch) -> Unit,
+) {
+    val state get() = vm.state
+
     // What the add and pop out buttons did, for a few seconds.
-    var note by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(note) {
-        if (note != null) {
+    var note by mutableStateOf<String?>(null)
+
+    @Composable
+    fun Row(v: VideoInfo, modifier: Modifier = Modifier) {
+        val windowInfo = LocalWindowInfo.current
+        VodRow(
+            v,
+            modifier = modifier,
+            // Ctrl held opens the video in a new window instead of here.
+            onClick = {
+                if (ShortcutKey.isHeld(windowInfo.keyboardModifiers)) {
+                    openInNewWindow(WindowDestination.Vod(v.id, channelLogin, v.title, v.thumbnailUrl))
+                } else {
+                    onPlayVod(VodLaunch(v.id, channelLogin, v.title, v.thumbnailUrl))
+                }
+            },
+            channelLogin = channelLogin,
+            onAddToMulti = {
+                val outcome = session.addVod(v.toTileSource(channelLogin))
+                note = outcome.note(popped = false)
+                // A new tile is in the grid, which only shows on the multi-stream screen: go there.
+                if (outcome == AddOutcome.Added) session.requestGrid()
+            },
+            onPopOut = { note = session.popOutVod(v.toTileSource(channelLogin)).note(popped = true) },
+        )
+    }
+}
+
+@Composable
+private fun rememberPastBroadcasts(koin: Koin, userId: String, channelLogin: String, onPlayVod: (VodLaunch) -> Unit): PastBroadcasts {
+    val vm = rememberDesktopViewModel(userId) { koin.get<VodListViewModel> { parametersOf(userId) } }
+    val session = remember { koin.get<MultiSession>() }
+    val latestPlay by rememberUpdatedState(onPlayVod)
+    val list = remember(vm, channelLogin) { PastBroadcasts(vm, channelLogin, session) { latestPlay(it) } }
+    LaunchedEffect(list.note) {
+        if (list.note != null) {
             delay(3_000)
-            note = null
+            list.note = null
         }
     }
+    return list
+}
 
+/** The heading, filters and state line of the videos, then the first [inline] rows. */
+@Composable
+private fun PastBroadcastsHead(list: PastBroadcasts, state: VodListState, inline: List<VideoInfo>) {
+    val c = PureTvTheme.colors
     Column(modifier = Modifier.fillMaxWidth()) {
         Text("Past broadcasts", style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
-        AnimatedReveal(note) { Text(it, style = PureTvType.data, color = c.primary) }
+        AnimatedReveal(list.note) { Text(it, style = PureTvType.data, color = c.primary) }
         Spacer(Modifier.height(14.dp))
         ExpressiveChipRow(
             options = VOD_FILTERS,
             selected = state.filter,
             label = ::vodFilterLabel,
-            onSelect = vm::setFilter,
+            onSelect = list.vm::setFilter,
         )
         Spacer(Modifier.height(16.dp))
-        // The list eases to its new height as pages land or a filter empties it, so the
-        // page below (and the scroll position) never jumps by a whole list at once.
+        // The block eases to its new height as the first page lands or a filter empties it,
+        // so the rows below (and the scroll position) never jump by a whole list at once.
         Column(modifier = Modifier.fillMaxWidth().animateContentSize(PureTvMotion.resize())) {
-        when {
-            state.error != null -> Text("Couldn't load videos.", style = PureTvType.data, color = c.outline, modifier = Modifier.fadeInOnEnter())
-            state.videos.isEmpty() && !state.loading -> Text("No saved videos.", style = PureTvType.data, color = c.outline, modifier = Modifier.fadeInOnEnter())
-            // First page (or a new filter) on its way: rows shaped like the real ones.
-            state.videos.isEmpty() -> VodRowSkeletons()
-        }
-        val windowInfo = LocalWindowInfo.current
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            state.videos.forEach { v ->
-                // Keyed, so only rows that are new (a fresh page, a new filter) fade in.
-                key(v.id) {
-                VodRow(
-                    v,
-                    modifier = Modifier.fadeInOnEnter(),
-                    // Ctrl held opens the video in a new window instead of here.
-                    onClick = {
-                        if (ShortcutKey.isHeld(windowInfo.keyboardModifiers)) {
-                            openInNewWindow(WindowDestination.Vod(v.id, channelLogin, v.title, v.thumbnailUrl))
-                        } else {
-                            onPlayVod(VodLaunch(v.id, channelLogin, v.title, v.thumbnailUrl))
-                        }
-                    },
-                    channelLogin = channelLogin,
-                    onAddToMulti = {
-                        val outcome = session.addVod(v.toTileSource(channelLogin))
-                        note = outcome.note(popped = false)
-                        // A new tile is in the grid, which only shows on the multi-stream screen: go there.
-                        if (outcome == AddOutcome.Added) session.requestGrid()
-                    },
-                    onPopOut = { note = session.popOutVod(v.toTileSource(channelLogin)).note(popped = true) },
-                )
+            when {
+                state.error != null -> Text("Couldn't load videos.", style = PureTvType.data, color = c.outline, modifier = Modifier.fadeInOnEnter())
+                state.videos.isEmpty() && !state.loading -> Text("No saved videos.", style = PureTvType.data, color = c.outline, modifier = Modifier.fadeInOnEnter())
+                // First page (or a new filter) on its way: rows shaped like the real ones.
+                state.videos.isEmpty() -> VodRowSkeletons()
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                inline.forEach { v ->
+                    // Keyed, so only rows that are new (a fresh page, a new filter) fade in.
+                    key(v.id) { list.Row(v, Modifier.fadeInOnEnter()) }
                 }
             }
-        }
-        }
-        if (state.cursor != null) {
-            Spacer(Modifier.height(12.dp))
-            ExpressiveButton(
-                text = if (state.loading) "Loading…" else "Load more",
-                onClick = vm::loadMore,
-                style = ExpressiveButtonStyle.Outlined,
-                enabled = !state.loading,
-            )
         }
     }
 }
