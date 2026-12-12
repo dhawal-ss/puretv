@@ -41,9 +41,12 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.PureTv">
 
+        <!-- adjustResize: before Android 11 the keyboard is only reported to an
+             edge-to-edge app as an inset in this mode, which the chat composer needs. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true"
             android:launchMode="singleTop"
             android:supportsPictureInPicture="true"

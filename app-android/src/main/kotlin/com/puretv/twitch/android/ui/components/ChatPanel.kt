@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -392,7 +393,9 @@ fun ChatPanel(
         )
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    // The app draws edge to edge, so the keyboard is only an inset: without this the
+    // composer sat under it. Only the chat shrinks; the video above stays put.
+    BoxWithConstraints(modifier = modifier.fillMaxSize().imePadding()) {
         // The picker takes about half the chat pane, capped so a tall portrait pane
         // still shows plenty of chat. Derived from this pane's own height, so the
         // same rule fits portrait under the player and the landscape side panel.
