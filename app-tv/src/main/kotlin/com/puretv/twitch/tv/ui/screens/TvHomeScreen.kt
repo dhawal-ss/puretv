@@ -73,6 +73,10 @@ import com.puretv.twitch.tv.update.TvUpdateState
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
+import org.koin.compose.getKoin
+import com.puretv.twitch.tv.player.TvPlayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * SECTION 07.2 / 07.3 [CRITICAL] — landing screen: persistent left
@@ -108,6 +112,7 @@ fun TvHomeScreen(
     val state by viewModel.state.collectAsState()
     val updateManager = koinInject<TvUpdateManager>()
     val updateState by updateManager.state.collectAsState()
+    PrewarmTvPlayer()
     val c = PureTvTvTheme.colors
     val drawerFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -499,3 +504,21 @@ private fun ContentRow(
 /** Twitch thumbnail URLs are templates carrying `{width}`/`{height}`. */
 private fun templatedUrl(url: String, width: Int, height: Int): String =
     url.replace("{width}", width.toString()).replace("{height}", height.toString())
+
+/**
+ * Builds the shared player once Home has been up a moment, so opening the first
+ * stream does not build it on the main thread as the stream screen opens. Once
+ * per process; the player then stays built.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun PrewarmTvPlayer() {
+    val koin = getKoin()
+    LaunchedEffect(Unit) {
+        delay(PLAYER_PREWARM_DELAY_MS)
+        val player = withContext(Dispatchers.IO) { koin.get<TvPlayer>() }
+        if (!player.isBuilt) player.prewarm()
+    }
+}
+
+private const val PLAYER_PREWARM_DELAY_MS = 1_500L

@@ -118,6 +118,17 @@ class TvPlayer(
             networkWatcher.start()
         }
 
+    /** Whether the player has been built. */
+    val isBuilt: Boolean get() = _exoPlayer != null
+
+    /**
+     * Builds the player ahead of the first stream, from an idle moment on Home:
+     * otherwise its construction lands on the main thread as the stream screen opens.
+     */
+    fun prewarm() {
+        exoPlayer
+    }
+
     // "Even out loud and quiet audio". The flag outlives the player; each built
     // player gets its own processor, primed from it.
     @Volatile private var audioNormalizerOn = false

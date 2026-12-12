@@ -69,6 +69,12 @@ import com.puretv.twitch.android.update.AndroidUpdateState
 import com.puretv.twitch.core.model.StreamInfo
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
+import org.koin.compose.getKoin
+import com.puretv.twitch.android.player.TwitchPlayer
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Home in the Material 3 Expressive language, adapted from the desktop's
@@ -108,6 +114,7 @@ fun HomeScreen(
     val updateManager = koinInject<AndroidUpdateManager>()
     val updateState by updateManager.state.collectAsState()
     val c = PureTvTheme.colors
+    PrewarmPlayer()
 
     Scaffold(
         topBar = {
@@ -252,6 +259,24 @@ fun HomeScreen(
 }
 
 private enum class HomePhase { Loading, Error, Empty, Content }
+
+/**
+ * Builds the shared player once Home has been up a moment, so opening the first
+ * stream does not build it on the main thread during the screen's entry, when
+ * every dropped frame shows. Once per process; the player then stays built.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun PrewarmPlayer() {
+    val koin = getKoin()
+    LaunchedEffect(Unit) {
+        delay(PLAYER_PREWARM_DELAY_MS)
+        val player = withContext(Dispatchers.IO) { koin.get<TwitchPlayer>() }
+        if (!player.isBuilt) player.prewarm()
+    }
+}
+
+private const val PLAYER_PREWARM_DELAY_MS = 1_500L
 
 /** The single stream to spotlight in the hero, with its display copy resolved. */
 private data class Featured(

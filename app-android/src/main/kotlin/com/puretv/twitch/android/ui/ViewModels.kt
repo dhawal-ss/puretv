@@ -798,8 +798,11 @@ class StreamViewModel(
             // Sending requires a real OAuth token (see Section 5.1).
             val settings = settingsStore.flow.first()
             val preferred = StreamQuality.fromSetting(settings.preferredQuality)
-            twitchPlayer.setQuality(preferred)
+            // Through the ticket: playback applies it when it claims the player. Set here
+            // only on a player that already exists, so opening the first stream does not
+            // build ExoPlayer on the main thread in the middle of the screen's entry.
             appliedQuality = preferred
+            if (twitchPlayer.isBuilt) twitchPlayer.setQuality(preferred)
             _state.update {
                 it.copy(
                     chatFraction = settings.chatFraction,

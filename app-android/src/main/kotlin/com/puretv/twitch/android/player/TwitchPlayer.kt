@@ -150,6 +150,18 @@ class TwitchPlayer(
             networkWatcher.start()
         }
 
+    /** Whether the player has been built (see [prewarm]). */
+    val isBuilt: Boolean get() = _exoPlayer != null
+
+    /**
+     * Builds the player ahead of the first stream, from an idle moment on Home:
+     * otherwise its construction (renderers, track selector, audio sink) lands on the
+     * main thread during the stream screen's entry animation.
+     */
+    fun prewarm() {
+        exoPlayer
+    }
+
     /** Whether a player exists and is playing. Unlike [exoPlayer], never builds one. */
     val isPlayingIfBuilt: Boolean
         get() = runCatching { _exoPlayer?.isPlaying == true }.getOrDefault(false)
