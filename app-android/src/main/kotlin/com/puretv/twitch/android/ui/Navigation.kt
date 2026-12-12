@@ -15,6 +15,10 @@ import com.puretv.twitch.core.session.SessionState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import org.koin.compose.koinInject
+import org.koin.compose.getKoin
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -141,8 +145,16 @@ fun RootScreen(
     navController: NavHostController = rememberNavController(),
     pendingOpen: MutableStateFlow<String?>? = null,
 ) {
-    val sessionManager = koinInject<SessionManager>()
-    val session by sessionManager.state.collectAsState()
+    // Building the session manager builds the encrypted settings store (a Keystore
+    // key and a decrypt). The app starts that on IO at launch; resolved here in the
+    // first composition, the main thread waited for it. Until it is ready the window
+    // background shows, which is what the first frame looked like while it waited.
+    val koin = getKoin()
+    val sessionManager by produceState<SessionManager?>(null) {
+        value = withContext(Dispatchers.IO) { koin.get<SessionManager>() }
+    }
+    val manager = sessionManager ?: return
+    val session by manager.state.collectAsState()
     val loggedIn = session is SessionState.LoggedIn
     AnimatedContent(
         targetState = loggedIn,

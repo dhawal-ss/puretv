@@ -138,6 +138,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        restoreLastTheme()
         observeTheme()
 
         // A restored Activity (process death, Recents) still holds the intent it was
@@ -201,6 +202,24 @@ class MainActivity : ComponentActivity() {
      * variant arrives as plain Compose state instead, with the standard palette
      * showing until it does.
      */
+    /**
+     * The theme the app last ran with, from a small plain preferences file. The real
+     * setting lives in the encrypted store, which is built off the main thread and
+     * arrives a moment after the first frame, so a viewer on another palette saw the
+     * default one flash first. Reading this file costs about a millisecond.
+     */
+    private fun restoreLastTheme() {
+        val saved = getSharedPreferences(THEME_CACHE, MODE_PRIVATE)
+        saved.getString(THEME_KEY, null)?.let { themeVariant.value = ThemeVariant.fromKey(it) }
+        saved.getString(SHAPE_KEY, null)?.let { shapeIntensity.value = ShapeIntensity.fromKey(it) }
+    }
+
+    private fun rememberTheme(theme: String, shape: String) {
+        val saved = getSharedPreferences(THEME_CACHE, MODE_PRIVATE)
+        if (saved.getString(THEME_KEY, null) == theme && saved.getString(SHAPE_KEY, null) == shape) return
+        saved.edit().putString(THEME_KEY, theme).putString(SHAPE_KEY, shape).apply()
+    }
+
     private fun observeTheme() {
         uiScope.launch {
             val mode = withContext(Dispatchers.IO) { getKoin().get<PowerSaveMode>() }
@@ -213,6 +232,7 @@ class MainActivity : ComponentActivity() {
                 .collect { settings ->
                     themeVariant.value = ThemeVariant.fromKey(settings.theme)
                     shapeIntensity.value = ShapeIntensity.fromKey(settings.shapeIntensity)
+                    rememberTheme(settings.theme, settings.shapeIntensity)
                     animateEmotes.value = settings.animateEmotes
                 }
         }
@@ -348,5 +368,8 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "MainActivity"
+        const val THEME_CACHE = "last_theme"
+        const val THEME_KEY = "theme"
+        const val SHAPE_KEY = "shape"
     }
 }
