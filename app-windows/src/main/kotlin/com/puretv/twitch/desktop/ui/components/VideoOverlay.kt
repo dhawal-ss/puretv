@@ -33,8 +33,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,10 +56,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.window.DialogWindow
+import com.puretv.twitch.desktop.platform.WindowTransitions
 import com.puretv.twitch.desktop.platform.WindowsNative
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.Dialog
 import java.awt.GraphicsDevice
 import java.awt.GraphicsEnvironment
@@ -136,7 +142,12 @@ fun rememberScreenAnchor(window: Window?): ScreenAnchor {
             override fun componentShown(e: ComponentEvent) { anchor.windowMoves++ }
         }
         window.addComponentListener(listener)
-        onDispose { window.removeComponentListener(listener) }
+        // A fullscreen or mini change holds the overlay still until it settles: look again then.
+        val stopWatching = WindowTransitions.onSettled { if (it === window) anchor.windowMoves++ }
+        onDispose {
+            window.removeComponentListener(listener)
+            stopWatching()
+        }
     }
     return anchor
 }
@@ -155,6 +166,8 @@ fun VideoOverlayWindow(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val bounds = anchor.screenBounds(owner)
+    // Set while the overlay is kept cloaked through a change of the window under it.
+    val heldCloaked = remember { BooleanArray(1) }
     DialogWindow(
         visible = bounds != null,
         onPreviewKeyEvent = { false },
@@ -173,17 +186,34 @@ fun VideoOverlayWindow(
             }
         },
         dispose = { it.dispose() },
-        update = { dialog ->
+        update = update@{ dialog ->
+            // Read first, every time: this block runs again when what it read changes, and
+            // the anchor's nudge when a change settles must reach it.
             val b = anchor.screenBounds(owner)
+            // While the window under it goes in or out of fullscreen (or the mini player),
+            // the video box passes through several sizes. Following each would resize this
+            // see-through window, and its GPU surface, as often: stay cloaked at the old
+            // size and take the final bounds once, when the change settles.
+            if (WindowTransitions.isMoving(owner)) {
+                if (dialog.isShowing && !heldCloaked[0]) {
+                    WindowsNative.holdCloaked(dialog)
+                    heldCloaked[0] = true
+                }
+                return@update
+            }
             if (b != null && dialog.bounds != b) {
                 // A resized see-through window shows its new area undrawn for a frame (a
                 // light strip along the video when leaving fullscreen): keep it off screen
                 // until Compose has drawn it at the new size. A plain move needs no cover.
-                if (dialog.isShowing && (dialog.width != b.width || dialog.height != b.height)) {
+                if (heldCloaked[0] || dialog.isShowing && (dialog.width != b.width || dialog.height != b.height)) {
                     WindowsNative.cloakBriefly(dialog)
                 }
                 dialog.bounds = b
+            } else if (heldCloaked[0]) {
+                // Back where it was: only the cloak has to come off.
+                WindowsNative.cloakBriefly(dialog)
             }
+            heldCloaked[0] = false
         },
     ) {
         Box(Modifier.fillMaxSize(), content = content)
@@ -201,10 +231,16 @@ private fun floatEnter(fromTop: Boolean): EnterTransition =
         if (PureTvMotion.reduced) EnterTransition.None
         else slideInVertically(tween(PureTvMotion.Medium, easing = PureTvMotion.Decelerate)) { (if (fromTop) -1 else 1) * it / 6 }
 
+// Leaving is quicker than arriving: bars that linger after the viewer looked away read as lag.
 private fun floatExit(fromTop: Boolean): ExitTransition =
-    fadeOut(tween(PureTvMotion.Slow, easing = PureTvMotion.Standard)) +
+    fadeOut(tween(FLOAT_EXIT_MS, easing = PureTvMotion.Standard)) +
         if (PureTvMotion.reduced) ExitTransition.None
-        else slideOutVertically(tween(PureTvMotion.Slow, easing = PureTvMotion.Accelerate)) { (if (fromTop) -1 else 1) * it / 8 }
+        else slideOutVertically(tween(FLOAT_EXIT_MS, easing = PureTvMotion.Accelerate)) { (if (fromTop) -1 else 1) * it / 8 }
+
+private const val FLOAT_EXIT_MS = 180
+
+/** How long a double click may wait for the first click's play or pause to show before it is undone anyway. */
+private const val UNDO_TOGGLE_WAIT_MS = 400L
 
 /** How long playback must stall before the spinner shows: a blip never flashes one. */
 private const val BUFFERING_SPINNER_DELAY_MS = 450L
@@ -241,6 +277,7 @@ fun BoxScope.PlayerOverlayContent(
     var flashIcon by remember { mutableStateOf<ImageVector?>(null) }
     var flashes by remember { mutableIntStateOf(0) }
     val latestPlaying by rememberUpdatedState(isPlaying)
+    val tapScope = rememberCoroutineScope()
 
     // The picture itself: movement, clicks, double clicks.
     Box(
@@ -260,13 +297,35 @@ fun BoxScope.PlayerOverlayContent(
                 }
             }
             .pointerInput(Unit) {
+                // A click plays or pauses at once. Listening for a double click with
+                // onDoubleTap would hold every single click back by the double-click
+                // timeout, so the second click of a double instead undoes the first one's
+                // play or pause and toggles fullscreen.
+                var lastTapMs = Long.MIN_VALUE
+                var playingBeforeTap = false
                 detectTapGestures(
                     onTap = {
-                        flashIcon = if (latestPlaying) ExpressiveIcons.Pause else ExpressiveIcons.Play
-                        flashes++
-                        latestToggle()
+                        val now = System.currentTimeMillis()
+                        if (lastTapMs != Long.MIN_VALUE && now - lastTapMs <= viewConfiguration.doubleTapTimeoutMillis) {
+                            lastTapMs = Long.MIN_VALUE
+                            val wasPlaying = playingBeforeTap
+                            // The first click's toggle reaches the player on its own thread; wait
+                            // until it shows before toggling back, or both would pause.
+                            tapScope.launch {
+                                withTimeoutOrNull(UNDO_TOGGLE_WAIT_MS) {
+                                    snapshotFlow { latestPlaying }.first { it != wasPlaying }
+                                }
+                                if (latestPlaying != wasPlaying) latestToggle()
+                            }
+                            latestFullscreen()
+                        } else {
+                            lastTapMs = now
+                            playingBeforeTap = latestPlaying
+                            flashIcon = if (latestPlaying) ExpressiveIcons.Pause else ExpressiveIcons.Play
+                            flashes++
+                            latestToggle()
+                        }
                     },
-                    onDoubleTap = { latestFullscreen() },
                 )
             },
     )
