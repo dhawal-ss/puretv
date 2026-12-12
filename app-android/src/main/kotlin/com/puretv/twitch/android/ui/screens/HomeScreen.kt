@@ -178,6 +178,8 @@ fun HomeScreen(
                     subtitle = "We couldn't load any streams. Check your connection and try again.",
                     modifier = Modifier.padding(padding),
                 )
+                // Sections are keyed (logins never contain "-"), so cached top streams showing
+                // first and follows arriving later insert above them without the list jumping.
                 HomePhase.Content -> LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(padding),
                     contentPadding = PaddingValues(16.dp),
@@ -191,16 +193,16 @@ fun HomeScreen(
                         is AndroidUpdateState.NeedsInstallConsent -> u.info.versionName
                         else -> null
                     }?.let { versionName ->
-                        item { UpdateAvailableBanner(versionName = versionName, onClick = onOpenSettings) }
+                        item(key = "home-update", contentType = "banner") { UpdateAvailableBanner(versionName = versionName, onClick = onOpenSettings) }
                     }
 
                     val hero = featuredStream(state.followedLive, state.topStreams)
                     if (hero != null) {
-                        item { HomeHero(hero = hero, onWatch = { onOpenStream(hero.login) }) }
+                        item(key = "home-hero", contentType = "hero") { HomeHero(hero = hero, onWatch = { onOpenStream(hero.login) }) }
                     }
 
                     if (state.continueWatching.isNotEmpty() || state.resumableVods.isNotEmpty()) {
-                        item {
+                        item(key = "home-continue", contentType = "row") {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 SectionHeading(title = "Continue watching")
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -221,7 +223,7 @@ fun HomeScreen(
                     }
 
                     if (state.followedLive.isNotEmpty()) {
-                        item {
+                        item(key = "home-live", contentType = "row") {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 SectionHeading(title = "Live now")
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -234,7 +236,7 @@ fun HomeScreen(
                     }
 
                     if (state.games.isNotEmpty()) {
-                        item {
+                        item(key = "home-categories", contentType = "row") {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 SectionHeading(title = "Browse categories", actionLabel = "See all", onAction = onOpenBrowse)
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -247,8 +249,8 @@ fun HomeScreen(
                     }
 
                     if (state.topStreams.isNotEmpty()) {
-                        item { SectionHeading(title = "Top streams") }
-                        items(state.topStreams, key = { it.userLogin }) { s ->
+                        item(key = "home-top-heading", contentType = "heading") { SectionHeading(title = "Top streams") }
+                        items(state.topStreams, key = { it.userLogin }, contentType = { "stream" }) { s ->
                             StreamCard(stream = s, onClick = { onOpenStream(s.userLogin) }, modifier = Modifier.fillMaxWidth().then(itemFade()))
                         }
                     }
