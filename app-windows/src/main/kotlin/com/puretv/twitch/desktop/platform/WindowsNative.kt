@@ -44,6 +44,7 @@ object WindowsNative {
     private const val GWLP_WNDPROC = -4
     private const val WM_NCCALCSIZE = 0x0083
     private const val WM_NCHITTEST = 0x0084
+    private const val WM_NCDESTROY = 0x0082
 
     // Window styles. AWT undecorated frames are WS_POPUP with no WS_CAPTION — and
     // the DWM snap engine refuses to snap WS_POPUP windows. enableBorderlessSnap
@@ -58,12 +59,21 @@ object WindowsNative {
     private const val WS_MINIMIZEBOX = 0x00020000
     private const val WS_MAXIMIZEBOX = 0x00010000
 
+    private const val WS_MINIMIZE = 0x20000000
+
+    // Extended styles that draw an edge; a fullscreen window has none.
+    private const val WS_EX_DLGMODALFRAME = 0x00000001
+    private const val WS_EX_WINDOWEDGE = 0x00000100
+    private const val WS_EX_CLIENTEDGE = 0x00000200
+    private const val WS_EX_STATICEDGE = 0x00020000
+
     // SetWindowPos flags.
     private const val SWP_NOSIZE = 0x0001
     private const val SWP_NOMOVE = 0x0002
     private const val SWP_NOZORDER = 0x0004
     private const val SWP_NOACTIVATE = 0x0010
     private const val SWP_FRAMECHANGED = 0x0020
+    private const val SWP_NOOWNERZORDER = 0x0200
 
     // GetSystemMetrics indices for the maximized-frame inset.
     private const val SM_CXFRAME = 32
@@ -158,8 +168,9 @@ object WindowsNative {
      *     Everything else is forwarded to the original proc.
      *
      * Idempotent and self-contained: any failure (non-Windows, missing HWND, JNA
-     * fault) leaves the window exactly as it was. Call once, on the EDT, after the
-     * window is realized.
+     * fault) leaves the window exactly as it was. Call on the EDT once the window has
+     * its native handle, ideally before it is first shown: a window that opens maximized
+     * then already has the frame Windows maximizes with.
      *
      * @return true if the native styling was applied (or already had been).
      */
@@ -191,9 +202,16 @@ object WindowsNative {
                         } else {
                             u.CallWindowProc(originalPtr, h, msg, wParam, lParam)
                         }
-                        WM_NCHITTEST -> resizeHitTest(h, lParam)
+                        // No resize edges while fullscreen or maximized: the window fills its
+                        // monitor, and its edges belong to whatever is drawn there.
+                        WM_NCHITTEST -> (if (resizable(h)) resizeHitTest(h, lParam) else null)
                             ?: u.CallWindowProc(originalPtr, h, msg, wParam, lParam)
-                        else -> u.CallWindowProc(originalPtr, h, msg, wParam, lParam)
+                        else -> {
+                            // A window closed while fullscreen: its handle value can come back
+                            // for another window, which must not inherit the fullscreen state.
+                            if (msg == WM_NCDESTROY) fullscreen.remove(Pointer.nativeValue(h.pointer))
+                            u.CallWindowProc(originalPtr, h, msg, wParam, lParam)
+                        }
                     }
                 }.getOrElse {
                     // Never let a bug in our handling crash the EDT — fall back to
@@ -292,40 +310,158 @@ object WindowsNative {
     }
 
     /**
-     * Takes a maximized [window] straight to covering its whole monitor (taskbar included)
-     * in a single step, by rewriting its restore position and restoring to it. AWT's own
-     * route, un-maximize then resize, draws the window at its old floating size for a
-     * frame in between. Returns false when the window was not maximized or the call
-     * failed; the caller then sizes the window itself.
+     * Keeps [window] cloaked until the next [cloakBriefly] brings it back (which then waits
+     * its usual moment): for a see-through window that would otherwise be resized several
+     * times while its owner changes size. No-op off Windows. Call on the EDT.
      */
-    fun restoreOntoMonitor(window: Window): Boolean {
-        if (!isWindows) return false
-        return runCatching {
-            val ptr = Native.getWindowPointer(window) ?: return false
-            val hwnd = WinDef.HWND(ptr)
-            val u = User32.INSTANCE
-            if (u.GetWindowLong(hwnd, WinUser.GWL_STYLE) and WS_MAXIMIZE == 0) return false
-            val monitor = u.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) ?: return false
-            val info = WinUser.MONITORINFO()
-            if (!u.GetMonitorInfo(monitor, info).booleanValue()) return false
-            val placement = WinUser.WINDOWPLACEMENT()
-            if (!u.GetWindowPlacement(hwnd, placement).booleanValue()) return false
-            // WINDOWPLACEMENT is in workspace coordinates: screen coordinates less the
-            // offset of the monitor's work area (a taskbar on the left or top moves it).
-            val dx = info.rcWork.left - info.rcMonitor.left
-            val dy = info.rcWork.top - info.rcMonitor.top
-            placement.rcNormalPosition.left = info.rcMonitor.left - dx
-            placement.rcNormalPosition.top = info.rcMonitor.top - dy
-            placement.rcNormalPosition.right = info.rcMonitor.right - dx
-            placement.rcNormalPosition.bottom = info.rcMonitor.bottom - dy
-            placement.showCmd = SW_SHOWNORMAL
-            placement.flags = 0
-            u.SetWindowPlacement(hwnd, placement).booleanValue()
-        }.getOrDefault(false)
+    fun holdCloaked(window: Window) {
+        val dwm = dwmapi ?: return
+        runCatching {
+            val ptr = Native.getWindowPointer(window) ?: return
+            cloakTimers.remove(Pointer.nativeValue(ptr))?.stop()
+            dwm.DwmSetWindowAttribute(WinDef.HWND(ptr), DWMWA_CLOAK, IntByReference(1), 4)
+        }
     }
 
+    // ── Borderless fullscreen and window placement ──────────────────────────────
+
+    /**
+     * Where a window was, as Windows itself keeps it: the restore (normal) rectangle and
+     * whether it was maximized, together. Handing it back puts both back in one step, so
+     * coming back to a maximized window never loses the size it un-maximizes to.
+     */
+    class SavedPlacement internal constructor(internal val placement: WinUser.WINDOWPLACEMENT) {
+        val maximized: Boolean get() = placement.showCmd == SW_SHOWMAXIMIZED ||
+            (placement.showCmd == SW_SHOWMINIMIZED && placement.flags and WPF_RESTORETOMAXIMIZED != 0)
+    }
+
+    /** What fullscreen took away from a window: its styles and where it was. */
+    private class FullscreenState(val style: Int, val exStyle: Int, val saved: SavedPlacement)
+
+    /** Windows that are borderless fullscreen now, keyed by HWND value. */
+    private val fullscreen = ConcurrentHashMap<Long, FullscreenState>()
+
+    private fun hwndOf(window: Window): WinDef.HWND? =
+        if (!isWindows || !window.isDisplayable) null else Native.getWindowPointer(window)?.let { WinDef.HWND(it) }
+
+    /** [window]'s placement now, or null off Windows or on failure. */
+    fun placementOf(window: Window): SavedPlacement? = runCatching {
+        val hwnd = hwndOf(window) ?: return null
+        val placement = WinUser.WINDOWPLACEMENT()
+        if (!User32.INSTANCE.GetWindowPlacement(hwnd, placement).booleanValue()) return null
+        SavedPlacement(placement)
+    }.getOrNull()
+
+    /**
+     * Puts [window] back where [saved] says, maximized or not, in one native step. A hidden
+     * window stays hidden; it is only moved to its normal place, and the caller marks it
+     * maximized for when it shows. False on failure (the caller falls back).
+     */
+    fun restorePlacement(window: Window, saved: SavedPlacement): Boolean = runCatching {
+        val hwnd = hwndOf(window) ?: return false
+        val u = User32.INSTANCE
+        val from = saved.placement
+        // Copied field by field: assigning the nested structs would tie the saved copy's
+        // memory to this one.
+        val p = WinUser.WINDOWPLACEMENT()
+        p.flags = 0
+        p.ptMinPosition.x = from.ptMinPosition.x
+        p.ptMinPosition.y = from.ptMinPosition.y
+        p.ptMaxPosition.x = from.ptMaxPosition.x
+        p.ptMaxPosition.y = from.ptMaxPosition.y
+        p.rcNormalPosition.left = from.rcNormalPosition.left
+        p.rcNormalPosition.top = from.rcNormalPosition.top
+        p.rcNormalPosition.right = from.rcNormalPosition.right
+        p.rcNormalPosition.bottom = from.rcNormalPosition.bottom
+        // SW_SHOWMAXIMIZED on a hidden window would show it, so a hidden one only moves.
+        p.showCmd = when {
+            !u.IsWindowVisible(hwnd) -> SW_HIDE
+            saved.maximized -> SW_SHOWMAXIMIZED
+            else -> SW_SHOWNORMAL
+        }
+        u.SetWindowPlacement(hwnd, p).booleanValue()
+    }.getOrDefault(false)
+
+    /** True while [window] is in [enterFullscreen]'s borderless fullscreen. */
+    fun isFullscreen(window: Window): Boolean = runCatching {
+        val ptr = if (window.isDisplayable) Native.getWindowPointer(window) else null
+        ptr != null && fullscreen.containsKey(Pointer.nativeValue(ptr))
+    }.getOrDefault(false)
+
+    /**
+     * Makes [window] cover its whole monitor, taskbar included, in a single native step:
+     * saves where it is (maximized or not) and its styles, drops the caption, the resize
+     * frame and the maximize box (so snapping and Win+Up cannot pull it out of fullscreen
+     * behind the app's back, and the taskbar treats it as fullscreen), and sets the monitor
+     * rectangle with one SetWindowPos. A maximized window leaves its maximized state in the
+     * same step, so there is no restore animation and no frame at the old floating size.
+     * Returns where it was, or null when it could not (off Windows, on failure); the
+     * caller then does it the AWT way. Idempotent. Call on the EDT.
+     */
+    fun enterFullscreen(window: Window): SavedPlacement? = runCatching {
+        val hwnd = hwndOf(window) ?: return null
+        val key = Pointer.nativeValue(hwnd.pointer)
+        fullscreen[key]?.let { return it.saved }
+        val u = User32.INSTANCE
+        val saved = placementOf(window) ?: return null
+        val monitor = u.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) ?: return null
+        val info = WinUser.MONITORINFO()
+        if (!u.GetMonitorInfo(monitor, info).booleanValue()) return null
+        val style = u.GetWindowLong(hwnd, WinUser.GWL_STYLE)
+        val exStyle = u.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE)
+        // Recorded first: the frame change below asks the subclassed proc for the client
+        // area and the hit test straight away, and both must already treat it as fullscreen.
+        fullscreen[key] = FullscreenState(style, exStyle, saved)
+        // Clearing WS_MAXIMIZE here is what leaves the maximized state without a restore:
+        // the window is simply no longer zoomed, and the saved placement brings it back.
+        u.SetWindowLong(hwnd, WinUser.GWL_STYLE, style and (WS_CAPTION or WS_THICKFRAME or WS_MAXIMIZEBOX or WS_MAXIMIZE).inv())
+        u.SetWindowLong(
+            hwnd, WinUser.GWL_EXSTYLE,
+            exStyle and (WS_EX_DLGMODALFRAME or WS_EX_WINDOWEDGE or WS_EX_CLIENTEDGE or WS_EX_STATICEDGE).inv(),
+        )
+        val r = info.rcMonitor
+        u.SetWindowPos(
+            hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top,
+            SWP_NOZORDER or SWP_NOACTIVATE or SWP_NOOWNERZORDER or SWP_FRAMECHANGED,
+        )
+        saved
+    }.getOrNull()
+
+    /**
+     * Ends [enterFullscreen]: gives [window] its styles back and, with [restore], puts it
+     * where it was (maximized or not) in one SetWindowPlacement. Without [restore] it is
+     * left covering the monitor as a normal window, for the mini player to take over.
+     * Returns where it was before fullscreen, or null when it was not fullscreen.
+     */
+    fun exitFullscreen(window: Window, restore: Boolean = true): SavedPlacement? = runCatching {
+        val hwnd = hwndOf(window) ?: return null
+        val state = fullscreen.remove(Pointer.nativeValue(hwnd.pointer)) ?: return null
+        val u = User32.INSTANCE
+        // Never WS_MAXIMIZE by hand: the placement below maximizes properly (frame, work
+        // area, restore rectangle), which it would skip for a window already marked zoomed.
+        u.SetWindowLong(hwnd, WinUser.GWL_STYLE, state.style and (WS_MAXIMIZE or WS_MINIMIZE).inv())
+        u.SetWindowLong(hwnd, WinUser.GWL_EXSTYLE, state.exStyle)
+        if (restore) restorePlacement(window, state.saved)
+        // The frame comes back even when the size did not change (a normal window that
+        // was exactly the monitor's size): recompute it once, without moving anything.
+        u.SetWindowPos(
+            hwnd, null, 0, 0, 0, 0,
+            SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE or SWP_NOOWNERZORDER or SWP_FRAMECHANGED,
+        )
+        state.saved
+    }.getOrNull()
+
+    /** Whether the edge bands should resize [hwnd]: not while fullscreen or maximized. */
+    private fun resizable(hwnd: WinDef.HWND): Boolean =
+        !fullscreen.containsKey(Pointer.nativeValue(hwnd.pointer)) &&
+            User32.INSTANCE.GetWindowLong(hwnd, WinUser.GWL_STYLE) and WS_MAXIMIZE == 0
+
     private const val MONITOR_DEFAULTTONEAREST = 2
+    private const val SW_HIDE = 0
     private const val SW_SHOWNORMAL = 1
+    private const val SW_SHOWMINIMIZED = 2
+    private const val SW_SHOWMAXIMIZED = 3
+    private const val WPF_RESTORETOMAXIMIZED = 0x0002
 
     /**
      * When the window is maximized, shrinks the proposed client RECT (rgrc[0] of

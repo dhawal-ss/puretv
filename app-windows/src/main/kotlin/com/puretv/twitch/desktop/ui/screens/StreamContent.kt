@@ -530,7 +530,7 @@ private fun StreamScreen(
             ) ?: return@KeyEventDispatcher false
             if (m == PlayerMode.MINI && !PlayerShortcuts.worksInMini(action)) return@KeyEventDispatcher true
             when (action) {
-                ShortcutAction.ToggleFullscreen -> shell.setPlayerMode(if (m == PlayerMode.FULLSCREEN) PlayerMode.DEFAULT else PlayerMode.FULLSCREEN)
+                ShortcutAction.ToggleFullscreen -> shell.toggleFullscreen()
                 ShortcutAction.ToggleTheater -> shell.setPlayerMode(if (m == PlayerMode.THEATER) PlayerMode.DEFAULT else PlayerMode.THEATER)
                 ShortcutAction.ToggleChat -> shell.toggleChat()
                 ShortcutAction.TogglePlayPause -> latestViewModel.value.togglePlayPause()
@@ -599,7 +599,7 @@ private fun StreamScreen(
         controlsHeld = holdBars
         resetControls()
     }
-    val toggleFullscreen = { shell.setPlayerMode(if (mode == PlayerMode.FULLSCREEN) PlayerMode.DEFAULT else PlayerMode.FULLSCREEN) }
+    val toggleFullscreen = { shell.toggleFullscreen() }
 
     val topBar: @Composable (Boolean) -> Unit = { floating ->
         TopBar(
