@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -166,7 +167,9 @@ class SevenTvEventClient(
     }
 
     private suspend fun fetchEmoteSetId(channelTwitchId: String): String? {
-        val response = httpClient.get("https://7tv.io/v3/users/twitch/$channelTwitchId")
+        val response = httpClient.get("https://7tv.io/v3/users/twitch/$channelTwitchId") {
+            sevenTvUserTimeouts(SEVENTV_USER_REQUEST_TIMEOUT)
+        }
         return parseEmoteSetLookup(response.status.value, response.bodyAsText(), json)
     }
 
@@ -253,15 +256,18 @@ class SevenTvEventClient(
 }
 
 /**
- * Resolves the 7TV user lookup into the channel's emote-set id. A 404 or a body that
- * is not the expected JSON means the channel has no 7TV set (null, settled for good);
- * any other failure status throws so the caller retries.
+ * Resolves the 7TV user lookup into the channel's emote-set id. A 404, an account
+ * with no set (`"emote_set": null`) or a body that is not the expected JSON means
+ * the channel has no 7TV set (null, settled for good); any other failure status
+ * throws so the caller retries.
  */
 internal fun parseEmoteSetLookup(status: Int, body: String, json: Json): String? {
     if (status == 404) return null
     if (status !in 200..299) error("7TV lookup failed with HTTP $status")
     val raw = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
-    return raw["emote_set"]?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+    // `as?`, not `.jsonObject`: the latter throws on JsonNull, which retried a settled answer.
+    val set = raw["emote_set"] as? JsonObject ?: return null
+    return (set["id"] as? JsonPrimitive)?.contentOrNull
 }
 
 /**
