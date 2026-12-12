@@ -62,6 +62,8 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.ktor3.KtorNetworkFetcherFactory
+import com.puretv.twitch.desktop.di.IMAGE_HTTP_CLIENT
+import io.ktor.client.HttpClient
 import coil3.request.crossfade
 import com.puretv.twitch.core.follows.FOLLOWING_REFRESH_INTERVAL_MS
 import com.puretv.twitch.core.follows.FollowStatus
@@ -185,7 +187,8 @@ fun App(
     // factory swap) is the intended usage; it can't be hoisted into remember{}.
     setSingletonImageLoaderFactory { context ->
         ImageLoader.Builder(context)
-            .components { add(KtorNetworkFetcherFactory()) }
+            // Its own client, with room for more than 5 downloads per host (see IMAGE_HTTP_CLIENT).
+            .components { add(KtorNetworkFetcherFactory(httpClient = { koin.get<HttpClient>(IMAGE_HTTP_CLIENT) })) }
             // Bound the on-heap decoded-image cache explicitly. Coil's default is 25% of
             // max heap; on this app's modest heap that competes with playback + chat and
             // feeds GC pauses, so cap it lower and leave the app room.

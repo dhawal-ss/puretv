@@ -56,6 +56,8 @@ import com.puretv.twitch.desktop.ui.TileSource
 import com.puretv.twitch.desktop.ui.SearchViewModel
 import com.puretv.twitch.desktop.ui.WindowRegistry
 import com.puretv.twitch.desktop.ui.SettingsViewModel
+import com.puretv.twitch.desktop.ui.emotes.CoilEmoteDownloader
+import com.puretv.twitch.desktop.ui.emotes.EmoteDownloader
 import com.puretv.twitch.desktop.ui.emotes.EmoteFrameCache
 import com.puretv.twitch.desktop.ui.StreamViewModel
 import com.puretv.twitch.desktop.ui.VodListViewModel
@@ -66,6 +68,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import org.koin.core.parameter.parametersOf
+import org.koin.core.qualifier.named
+import java.util.concurrent.TimeUnit
 import org.koin.dsl.module
 
 /**
@@ -80,6 +84,9 @@ import org.koin.dsl.module
  * pull in). Screens obtain them via `rememberDesktopViewModel { koin.get() }`
  * / `rememberDesktopViewModel(login) { koin.get { parametersOf(login) } }`.
  */
+/** Koin name of the image loader's own [HttpClient] (see desktopModule). */
+val IMAGE_HTTP_CLIENT = named("images")
+
 val desktopModule = module {
     // --- Networking engine (coreModule provides `single { buildKtorClient(get()) }`,
     // which resolves an `HttpClientEngine` - OkHttp here, matching Android/TV). ---
@@ -185,6 +192,25 @@ val desktopModule = module {
             .maxSizeBytes(256L * 1024 * 1024)
             .build()
     }
+    // The image loader's own client (#50). Coil's default one queues anything past 5
+    // requests to one host, and every 7TV emote comes from cdn.7tv.app, so a chat
+    // full of new emotes waited in line behind animated ones of up to 2 MB. A pool of
+    // its own also keeps images from queueing behind API calls, or those behind them.
+    // Connect and between-bytes timeouts only: no fixed total fits a 2 MB emote on a
+    // slow connection.
+    single(IMAGE_HTTP_CLIENT) {
+        HttpClient(
+            OkHttp.create {
+                config {
+                    dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 16; maxRequests = 64 })
+                    connectTimeout(10, TimeUnit.SECONDS)
+                    readTimeout(20, TimeUnit.SECONDS)
+                    callTimeout(0, TimeUnit.SECONDS)
+                }
+            },
+        )
+    }
+    single<EmoteDownloader> { CoilEmoteDownloader }
     single { EmoteFrameCache(get(), get()) }
     // Emote lists survive restarts so chat shows emotes on its first lines.
     single<EmoteCache> {
@@ -274,13 +300,13 @@ val desktopModule = module {
         StreamViewModel(
             params.get<String>(), get(), get(), get(), get(), get(), get(), playback.player, get(), get(), get(), get(), get(),
             playback.playTicket, playback.isolated, playback.claims,
-            userEmotes = get(), chatCommands = get(), userCardLoader = get(),
+            userEmotes = get(), chatCommands = get(), userCardLoader = get(), emoteDownloader = get(),
         )
     }
     factory { (initial: TileSource) ->
         MultiViewViewModel(
             initial, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
-            claims = get(), admit = get<WindowRegistry>()::admitPlayer, userCardLoader = get(),
+            claims = get(), admit = get<WindowRegistry>()::admitPlayer, userCardLoader = get(), emoteDownloader = get(),
         )
     }
     // The multi-stream session outlives the screen: tiles popped out into their own windows keep playing.

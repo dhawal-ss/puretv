@@ -35,12 +35,16 @@ import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.EmoteProvider
 import com.puretv.twitch.core.repository.ChannelRepository
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
+import com.puretv.twitch.desktop.ui.emotes.ChatEmotePrefetcher
+import com.puretv.twitch.desktop.ui.emotes.EmoteDownloader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -81,9 +85,23 @@ class MultiChatSession(
     private val chatCommands: ChatCommandHandler = ChatCommandHandler(apiClient),
     // Fills in the user card (profile, follow date); null leaves it at what chat knows.
     private val userCardLoader: ChatUserCardLoader? = null,
+    // Prefetches chat emotes into the image disk cache; null (tests) skips it.
+    emoteDownloader: EmoteDownloader? = null,
 ) {
     private val _state = MutableStateFlow(MultiChatState())
     val state: StateFlow<MultiChatState> = _state.asStateFlow()
+
+    init {
+        // Emotes of new lines download on the screen's scope, so a row scrolling away
+        // cannot cancel them part way (#50); see StreamViewModel.
+        emoteDownloader?.let { downloader ->
+            val prefetcher = ChatEmotePrefetcher(scope, downloader)
+            scope.launch {
+                state.map { it.messages }.distinctUntilChanged { a, b -> a === b }
+                    .collect { prefetcher.offer(it, settingsStore.settings.value.animateEmotes) }
+            }
+        }
+    }
 
     private var job: Job? = null
     @Volatile private var room: Room? = null

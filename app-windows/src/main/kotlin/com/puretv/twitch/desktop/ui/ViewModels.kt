@@ -37,6 +37,8 @@ import com.puretv.twitch.core.emotes.SevenTvEmoteDelta
 import com.puretv.twitch.core.chat.buildSelfEcho
 import com.puretv.twitch.core.chat.outgoingChatBody
 import com.puretv.twitch.core.emotes.SevenTvEventClient
+import com.puretv.twitch.desktop.ui.emotes.ChatEmotePrefetcher
+import com.puretv.twitch.desktop.ui.emotes.EmoteDownloader
 import com.puretv.twitch.core.emotes.SevenTvPaint
 import com.puretv.twitch.core.emotes.SevenTvPaintStore
 import com.puretv.twitch.core.emotes.applySevenTvDelta
@@ -598,6 +600,8 @@ class StreamViewModel(
     private val chatCommands: ChatCommandHandler = ChatCommandHandler(apiClient),
     // Fills in the chat user card: profile and follow date.
     private val userCardLoader: ChatUserCardLoader,
+    // Prefetches chat emotes into the image disk cache; null (tests) skips it.
+    emoteDownloader: EmoteDownloader? = null,
 ) : DesktopViewModel() {
     private val _state = MutableStateFlow(StreamUiState())
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
@@ -738,6 +742,15 @@ class StreamViewModel(
         // Live 7TV emote updates: fold each delta into the channel set and rebuild.
         scope.launch {
             sevenTvEventClient.updates.collect { applyEmoteDelta(it) }
+        }
+        // Emotes of new chat lines download on this screen's scope, so a row scrolling
+        // away cannot cancel them part way (#50). Rows re-mapped when emotes load count too.
+        emoteDownloader?.let { downloader ->
+            val prefetcher = ChatEmotePrefetcher(scope, downloader)
+            scope.launch {
+                state.map { it.chatMessages }.distinctUntilChanged { a, b -> a === b }
+                    .collect { prefetcher.offer(it, settingsStore.settings.value.animateEmotes) }
+            }
         }
         // 7TV name paints: this one collector owns the store (the scope is
         // multi-threaded), and chat gets an immutable snapshot at most twice a

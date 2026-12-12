@@ -113,6 +113,8 @@ class MultiViewViewModel(
     private val admit: () -> Boolean = { true },
     // Fills in the chat user card (profile and follow date). Null leaves the card at what chat knows.
     userCardLoader: ChatUserCardLoader? = null,
+    // Prefetches chat emotes into the image disk cache; null (tests) skips it.
+    emoteDownloader: com.puretv.twitch.desktop.ui.emotes.EmoteDownloader? = null,
 ) : DesktopViewModel(), MultiTileHost {
 
     // New tiles start at the volume the viewer last had on the normal stream screen, when
@@ -142,7 +144,7 @@ class MultiViewViewModel(
     // One chat connection for the whole screen, following the active tile.
     private val chat = MultiChatSession(
         chatClient, emoteRepository, badgeRepository, channelRepository, apiClient, settingsStore, scope,
-        userCardLoader = userCardLoader,
+        userCardLoader = userCardLoader, emoteDownloader = emoteDownloader,
     )
     val chatState: StateFlow<MultiChatState> = chat.state
     fun startReply(message: ChatMessage) = chat.startReply(message)
