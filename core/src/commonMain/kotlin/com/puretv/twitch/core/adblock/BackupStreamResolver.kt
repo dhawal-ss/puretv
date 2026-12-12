@@ -42,7 +42,7 @@ class BackupStreamResolver(
      * vaft's `BackupPlayerTypes` (minus `autoplay`, which needs
      * `platform=android` and only yields 360p).
      */
-    private val backupPlayerTypes: List<String> = listOf("embed", "site"),
+    private val backupPlayerTypes: List<String> = DEFAULT_BACKUP_PLAYER_TYPES,
     private val cacheTtlMs: Long = 90_000,
     /**
      * How long a failed mint or master fetch is remembered. Without it, an ad
@@ -157,4 +157,9 @@ class BackupStreamResolver(
     }
 
     data class BackupResult(val playerType: String, val mediaPlaylist: String)
+
+    companion object {
+        /** The backup order every app ships with (see the constructor). */
+        val DEFAULT_BACKUP_PLAYER_TYPES: List<String> = listOf("embed", "site")
+    }
 }
