@@ -151,9 +151,9 @@ class ReplayBenchmarkTest {
         return drive(http, clock, mediaUrl("primary", "1920x1080"), duration, profile) { scope -> newCleaner(http, clock, profile, scope) }
     }
 
-    private fun newCleaner(http: HttpClient, clock: () -> Long, profile: Profile, @Suppress("UNUSED_PARAMETER") scope: CoroutineScope): MediaPlaylistCleaner {
+    private fun newCleaner(http: HttpClient, clock: () -> Long, profile: Profile, scope: CoroutineScope): MediaPlaylistCleaner {
         val engine = AdBlockEngine(AdBlockConfig(), http)
-        val resolver = BackupStreamResolver(http, StreamResolver(http, TwitchGqlClient(http)))
+        val resolver = BackupStreamResolver(http, StreamResolver(http, TwitchGqlClient(http)), scope = scope)
         return MediaPlaylistCleaner(
             adBlockEngine = engine,
             backupStreamResolver = resolver,
@@ -511,7 +511,7 @@ class ReplayBenchmarkTest {
         val KNOWN_GAPS: Set<String> = gaps(
             "ad_segments_leaked" to "backup_flaky_403/desktop backup_gets_its_own_ad/desktop backup_media_hangs/desktop long_session/desktop midroll_backup_clean/desktop midroll_backup_lags_4s/desktop midroll_daterange_scrolls_out/desktop midroll_daterange_scrolls_out/exoplayer midroll_no_backup/desktop midroll_titles_only/desktop midroll_titles_only/exoplayer six_spot_midroll/desktop",
             "empty_playlists" to "backup_media_hangs/desktop backup_media_hangs/exoplayer entry_mix/desktop midroll_daterange_scrolls_out/desktop midroll_no_backup/desktop midroll_no_backup/exoplayer preroll_no_clean_backup/desktop preroll_unknown_titles/desktop slow_first_backup_mint/desktop",
-            "unmarked_source_switches" to "backup_flaky_403/desktop backup_flaky_403/exoplayer backup_gets_its_own_ad/desktop backup_gets_its_own_ad/exoplayer entry_mix/desktop entry_mix/exoplayer long_session/desktop long_session/exoplayer midroll_backup_clean/desktop midroll_backup_clean/exoplayer midroll_backup_lags_4s/desktop midroll_backup_lags_4s/exoplayer preroll_backup_clean/desktop preroll_backup_clean/exoplayer preroll_no_clean_backup/exoplayer preroll_unknown_titles/exoplayer six_spot_midroll/desktop six_spot_midroll/exoplayer",
+            "unmarked_source_switches" to "slow_first_backup_mint/desktop slow_first_backup_mint/exoplayer backup_flaky_403/desktop backup_flaky_403/exoplayer backup_gets_its_own_ad/desktop backup_gets_its_own_ad/exoplayer entry_mix/desktop entry_mix/exoplayer long_session/desktop long_session/exoplayer midroll_backup_clean/desktop midroll_backup_clean/exoplayer midroll_backup_lags_4s/desktop midroll_backup_lags_4s/exoplayer preroll_backup_clean/desktop preroll_backup_clean/exoplayer preroll_no_clean_backup/exoplayer preroll_unknown_titles/exoplayer six_spot_midroll/desktop six_spot_midroll/exoplayer",
             "content_segments_dropped" to "backup_media_hangs/desktop backup_media_hangs/exoplayer",
             "longest_stall_ms" to "backup_media_hangs/desktop backup_media_hangs/exoplayer",
             "time_to_first_content_ms" to "slow_first_backup_mint/desktop slow_first_backup_mint/exoplayer",

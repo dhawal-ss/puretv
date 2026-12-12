@@ -5,16 +5,25 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * SECTION 4.1 [CRITICAL — the actual ad remover] — backup player-type swap.
  *
- * Server-side port of the primary technique in pixeltris/TwitchAdSolutions
- * (vaft). Twitch fingerprints the GQL `playerType` for ad targeting: the web
- * player (`site`) gets the most ads, while `embed`/`popout` frequently get an
- * ad-free manifest for the *same* live stream at the *same* instant.
+ * Twitch targets ads by the GQL `playerType`: the web player (`site`) gets the
+ * most, while other player types often get an ad-free manifest for the *same*
+ * live stream at the *same* instant.
  *
  * So when the primary stream's media playlist contains a stitched ad, instead
  * of stalling through it (the [ManifestRewriter] fallback), we:
@@ -28,6 +37,12 @@ import kotlinx.coroutines.sync.withLock
  * segment stripping. Master playlists per player type are cached briefly
  * (the token is valid for minutes) so an active ad break doesn't mint a new
  * token on every ~2s playlist refresh.
+ *
+ * A mint runs once per `channel|playerType` at a time, in [scope], and the
+ * refresh that asked for it only waits on it. The refresh is bounded (the
+ * player is waiting on it) but the mint is not cut short with it: a mint that
+ * takes longer than one refresh's budget still lands in the cache for the next
+ * refresh, instead of being abandoned and recorded as a failure.
  */
 class BackupStreamResolver(
     private val httpClient: HttpClient,
@@ -38,9 +53,8 @@ class BackupStreamResolver(
      * (`popout`), so trying `popout` again here would only re-ask the session
      * that just served the ad. `embed` is the usual clean alternative; `site`
      * (the web player) is a last try. Both deliver Source quality on the default
-     * `web` platform, so they need no GQL hash or variable changes. Adapted from
-     * vaft's `BackupPlayerTypes` (minus `autoplay`, which needs
-     * `platform=android` and only yields 360p).
+     * `web` platform, so they need no GQL hash or variable changes. `autoplay` is
+     * left out: it needs `platform=android` and only yields 360p.
      */
     private val backupPlayerTypes: List<String> = DEFAULT_BACKUP_PLAYER_TYPES,
     private val cacheTtlMs: Long = 90_000,
@@ -59,12 +73,15 @@ class BackupStreamResolver(
      * session.
      */
     private val maxEntries: Int = 32,
+    /** Where mints run, so they can outlive the refresh that started them. */
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     private data class CachedMaster(val master: String, val fetchedAtMs: Long)
 
     // key = "channel|playerType"
     private val masterCache = HashMap<String, CachedMaster>()
     private val failedAtMs = HashMap<String, Long>()
+    private val inFlight = HashMap<String, Deferred<String?>>()
     private val cacheLock = Mutex()
 
     /**
@@ -88,10 +105,10 @@ class BackupStreamResolver(
 
             // An error answer (a 403 from an expired session, a 404 after a restart) has
             // no ad markers either, so it must not pass for an ad-free playlist.
-            val media = runCatching {
+            val media = attempt {
                 val response = httpClient.get(variantUrl)
                 response.bodyAsText().takeIf { response.status.isSuccess() && it.trimStart().startsWith("#EXTM3U") }
-            }.getOrNull()
+            }
             if (media == null) {
                 // The cached master/token is probably stale (stream restarted or
                 // token expired) — drop it so the next attempt re-mints.
@@ -112,7 +129,7 @@ class BackupStreamResolver(
         nowMs: Long,
     ): String? {
         val key = "$channelLogin|$playerType"
-        cacheLock.withLock {
+        val pending = cacheLock.withLock {
             val cached = masterCache[key]
             if (cached != null) {
                 if (nowMs - cached.fetchedAtMs < cacheTtlMs) return cached.master
@@ -124,18 +141,39 @@ class BackupStreamResolver(
                 if (nowMs - failedAt < failureBackoffMs) return null
                 failedAtMs.remove(key)
             }
+            inFlight[key] ?: scope.async { mint(key, channelLogin, playerType, oauthToken, nowMs) }
+                .also { inFlight[key] = it }
         }
-        val master = runCatching {
-            streamResolver.resolveMasterPlaylist(channelLogin, oauthToken, playerType).rawContent
-        }.getOrNull()
-        cacheLock.withLock {
-            if (master == null) {
-                failedAtMs[key] = nowMs
-                // Same bound as the master cache, and for the same reason.
-                if (failedAtMs.size > maxEntries) failedAtMs.entries.removeAll { nowMs - it.value >= failureBackoffMs }
-            } else {
-                masterCache[key] = CachedMaster(master, nowMs)
-                pruneLocked(nowMs)
+        return try {
+            pending.await()
+        } catch (e: CancellationException) {
+            // Either this refresh gave up (rethrown by ensureActive) or the mint's
+            // scope was shut down, which says nothing about the player type.
+            currentCoroutineContext().ensureActive()
+            null
+        }
+    }
+
+    private suspend fun mint(key: String, channelLogin: String, playerType: String, oauthToken: String?, nowMs: Long): String? {
+        var master: String? = null
+        var failed = false
+        try {
+            master = attempt { streamResolver.resolveMasterPlaylist(channelLogin, oauthToken, playerType).rawContent }
+            failed = master == null
+        } finally {
+            // Also on cancellation, so a shut-down mint is not waited on forever.
+            withContext(NonCancellable) {
+                cacheLock.withLock {
+                    inFlight.remove(key)
+                    if (failed) {
+                        failedAtMs[key] = nowMs
+                        // Same bound as the master cache, and for the same reason.
+                        if (failedAtMs.size > maxEntries) failedAtMs.entries.removeAll { nowMs - it.value >= failureBackoffMs }
+                    } else if (master != null) {
+                        masterCache[key] = CachedMaster(master!!, nowMs)
+                        pruneLocked(nowMs)
+                    }
+                }
             }
         }
         return master
@@ -163,3 +201,19 @@ class BackupStreamResolver(
         val DEFAULT_BACKUP_PLAYER_TYPES: List<String> = listOf("embed", "site")
     }
 }
+
+/**
+ * [runCatching] for the ad blocker's network calls, except that cancellation
+ * goes through. A refresh that ran out of time, or a player that closed the
+ * request, is not a failed fetch: swallowing it made the caller record a
+ * failure for a player type that was merely slow, and carry on as if it were
+ * still allowed to run.
+ */
+internal inline fun <T> attempt(block: () -> T): T? =
+    try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }

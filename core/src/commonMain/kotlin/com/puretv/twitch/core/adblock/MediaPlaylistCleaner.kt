@@ -111,15 +111,19 @@ class MediaPlaylistCleaner(
         }
 
         if (!channelLogin.isNullOrBlank() && quality != null) {
+            // The timeout has to reach withTimeoutOrNull as a cancellation. Caught
+            // as an error it ended the wait but not the resolution, which went on
+            // to try each remaining backup on a cancelled coroutine and recorded
+            // every one of them as failed: one slow mint put them all in backoff.
             val backup = withTimeoutOrNull(backupTimeoutMs) {
-                runCatching {
+                attempt {
                     backupStreamResolver.resolveAdFreeMediaPlaylist(
                         channelLogin = channelLogin,
                         targetResolution = quality.resolution,
                         targetFrameRate = quality.frameRate,
                         nowMs = nowMs(),
                     )
-                }.getOrNull()
+                }
             }
             if (backup != null) {
                 adBlockEngine.reportAdBlocked(channelLogin)
@@ -161,11 +165,11 @@ class MediaPlaylistCleaner(
         while (nowMs() - startedAt < holdMaxMs && !isCancelled()) {
             pause(holdPollMs)
             if (isCancelled()) break
-            val response = runCatching { httpClient.get(variantUrl) }.getOrNull() ?: continue
+            val response = attempt { httpClient.get(variantUrl) } ?: continue
             // The variant is gone (stream ended or the session expired): stop
             // holding and let the player's own error handling take over.
             if (!response.status.isSuccess()) break
-            val fresh = runCatching { response.bodyAsText() }.getOrNull() ?: continue
+            val fresh = attempt { response.bodyAsText() } ?: continue
             latest = cleanOnce(fresh, channelLogin, quality, forceAd, singleRendition)
             if (segmentCount(latest.content) > 0) break
         }

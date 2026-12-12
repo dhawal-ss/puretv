@@ -283,13 +283,11 @@ class AdBlockEngine(
     private suspend fun fetchViaProxy(playlistUrl: String): String? = withContext(Dispatchers.IO) {
         val endpoint = config.customProxyEndpoint?.takeIf { it.isNotBlank() } ?: config.proxyEndpoint
         val encoded = playlistUrl.encodeToByteArray().encodeBase64()
-        val body = try {
+        val body = attempt {
             httpClient.get("$endpoint/$encoded") {
                 header("X-Donate-To", "https://ttv.lol/donate")
             }.bodyAsText()
-        } catch (e: Exception) {
-            return@withContext null
-        }
+        } ?: return@withContext null
         // Public proxies (ttv.lol etc.) sometimes return Cloudflare challenge
         // pages, 503 HTML, or maintenance pages with a 200 status — VLC then
         // tries to parse HTML as HLS and shows a silent black pane forever.
@@ -300,11 +298,7 @@ class AdBlockEngine(
     }
 
     private suspend fun fetchRaw(url: String): String? = withContext(Dispatchers.IO) {
-        try {
-            httpClient.get(url).bodyAsText()
-        } catch (e: Exception) {
-            null
-        }
+        attempt { httpClient.get(url).bodyAsText() }
     }
 
     private fun passthrough(url: String, strategy: AdBlockStrategyResult): CleanStreamResult.Success =
