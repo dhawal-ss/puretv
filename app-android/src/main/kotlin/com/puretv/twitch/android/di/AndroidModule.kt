@@ -172,6 +172,7 @@ val androidModule = module {
     // Background play (issue #27): the media session service's on/off switch and
     // the leave/return pause rules, shared by the stream screen and MainActivity.
     single { BackgroundPlayback(get(), get()) }
+    single { com.puretv.twitch.android.player.PowerSaveMode(androidContext()) }
     single { AndroidUpdateManager(get()) }
     // Chat image sharing (i.nuuls.com).
     single { com.puretv.twitch.android.data.ImageUploader(androidContext(), get()) }

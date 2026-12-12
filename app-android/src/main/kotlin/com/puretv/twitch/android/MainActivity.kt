@@ -22,6 +22,7 @@ import com.puretv.twitch.android.notify.GoLiveMonitor
 import com.puretv.twitch.android.notify.GoLiveNotifications
 import com.puretv.twitch.android.player.BackgroundPlayback
 import com.puretv.twitch.android.player.TwitchPlayer
+import com.puretv.twitch.android.player.PowerSaveMode
 import com.puretv.twitch.android.update.AndroidUpdateManager
 import com.puretv.twitch.android.ui.RootScreen
 import com.puretv.twitch.android.ui.Routes
@@ -83,6 +84,8 @@ class MainActivity : ComponentActivity() {
     private val themeVariant = mutableStateOf(ThemeVariant.VIOLET_DUSK)
     private val shapeIntensity = mutableStateOf(ShapeIntensity.EXPRESSIVE)
     private val animateEmotes = mutableStateOf(true)
+    // Battery saver keeps emotes still, whatever the setting says.
+    private val powerSave = mutableStateOf(false)
 
     // A settings read is never worth losing the Activity for, so failures land
     // in the log and the default theme stays.
@@ -169,7 +172,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(
                 LocalIsInPip provides isInPipState.value,
                 LocalSkipPipForNextLeave provides { openingOwnScreen = true },
-                LocalAnimateEmotes provides animateEmotes.value,
+                LocalAnimateEmotes provides (animateEmotes.value && !powerSave.value),
             ) {
                 PureTvTheme(
                     variant = themeVariant.value,
@@ -199,6 +202,10 @@ class MainActivity : ComponentActivity() {
      * showing until it does.
      */
     private fun observeTheme() {
+        uiScope.launch {
+            val mode = withContext(Dispatchers.IO) { getKoin().get<PowerSaveMode>() }
+            mode.on.collect { powerSave.value = it }
+        }
         uiScope.launch {
             val store = withContext(Dispatchers.IO) { getKoin().get<AppSettingsStore>() }
             store.flow

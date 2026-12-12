@@ -443,14 +443,31 @@ class TwitchPlayer(
             .setForceHighestSupportedBitrate(quality == StreamQuality.SOURCE)
         pickedSource = quality == StreamQuality.SOURCE
         when (quality) {
-            StreamQuality.SOURCE, StreamQuality.AUTO, StreamQuality.AUDIO_ONLY -> builder.clearVideoSizeConstraints()
+            StreamQuality.SOURCE, StreamQuality.AUDIO_ONLY -> builder.clearVideoSizeConstraints()
+            StreamQuality.AUTO -> autoQualityCap(powerSave)
+                ?.let { (w, h) -> builder.setMaxVideoSize(w, h) }
+                ?: builder.clearVideoSizeConstraints()
             StreamQuality.P1080P60 -> builder.setMaxVideoSize(1920, 1080)
             StreamQuality.P720P60 -> builder.setMaxVideoSize(1280, 720)
             StreamQuality.P480P -> builder.setMaxVideoSize(854, 480)
             StreamQuality.P360P -> builder.setMaxVideoSize(640, 360)
         }
+        lastQuality = quality
         exoPlayer.trackSelectionParameters = builder.build()
         updateAudioOnly { pickedAudioOnly = quality == StreamQuality.AUDIO_ONLY }
+    }
+
+    private var lastQuality = StreamQuality.AUTO
+    private var powerSave = false
+
+    /**
+     * Battery saver on or off (see [PowerSaveMode]). Auto quality stops at 720p while it
+     * is on, applied at once to a stream on Auto. Never builds the player.
+     */
+    fun setPowerSave(on: Boolean) {
+        if (on == powerSave) return
+        powerSave = on
+        if (_exoPlayer != null && lastQuality == StreamQuality.AUTO) setQuality(StreamQuality.AUTO)
     }
 
     /**

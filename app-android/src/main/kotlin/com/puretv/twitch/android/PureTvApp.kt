@@ -24,6 +24,7 @@ import com.puretv.twitch.android.notify.GoLiveNotifications
 import com.puretv.twitch.android.notify.GoLiveScheduler
 import com.puretv.twitch.android.player.BackgroundPlayback
 import com.puretv.twitch.android.player.TwitchPlayer
+import com.puretv.twitch.android.player.PowerSaveMode
 import com.puretv.twitch.android.ui.theme.crossfadeFactory
 import com.puretv.twitch.android.ui.components.AwaitEmotePrefetch
 import com.puretv.twitch.core.adblock.AdBlockEngine
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.startKoin
@@ -209,6 +211,13 @@ class PureTvApp : Application(), SingletonImageLoader.Factory {
                     player.setAudioLevelling(level)
                     player.setAudioNormalizer(on)
                 }
+        }
+
+        // Battery saver caps Auto quality at 720p, live. The player is main-thread only.
+        appScope.launch {
+            val player = koinApp.koin.get<TwitchPlayer>()
+            val mode = koinApp.koin.get<PowerSaveMode>()
+            withContext(Dispatchers.Main) { mode.on.collect { player.setPowerSave(it) } }
         }
     }
 
