@@ -181,7 +181,6 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
     val chatPanel: @Composable (Modifier) -> Unit = { chatModifier ->
         StreamChatPanel(viewModel = viewModel, state = state, modifier = chatModifier)
     }
-    var draggingDivider by remember { mutableStateOf(false) }
 
     // Side by side, hidden system bars report a zero inset, so the padding costs
     // nothing in fullscreen and keeps the video and chat clear of the buttons in
@@ -194,7 +193,12 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
         isInPip = isInPip,
         sideShare = chatFraction,
         sideOpen = showChat,
-        instant = draggingDivider,
+        onShareChange = { share ->
+            chatFraction = share
+            viewModel.setChatFraction(share)
+        },
+        minShare = MIN_CHAT_SHARE,
+        maxShare = MAX_CHAT_SHARE,
         modifier = Modifier
             .fillMaxSize()
             .background(c.surfaceLowest)
@@ -228,26 +232,11 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                 modifier = playerModifier,
             )
         },
-        side = { widthPx ->
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(6.dp)
-                    .background(c.outlineVariant)
-                    .pointerInput(widthPx) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { draggingDivider = true },
-                            onDragEnd = {
-                                draggingDivider = false
-                                viewModel.setChatFraction(chatFraction)
-                            },
-                            onDragCancel = { draggingDivider = false },
-                        ) { _, dragAmount ->
-                            chatFraction = (chatFraction - dragAmount / widthPx).coerceIn(MIN_CHAT_SHARE, MAX_CHAT_SHARE)
-                        }
-                    },
-            )
-            chatPanel(Modifier.weight(1f).fillMaxHeight())
+        side = {
+            // Drawn only: PlayerLayout puts a wider drag handle over it.
+            Box(modifier = Modifier.fillMaxHeight().width(6.dp).background(c.outlineVariant))
+            // Opaque, because the pane slides in over the video before it narrows.
+            chatPanel(Modifier.weight(1f).fillMaxHeight().background(c.surfaceLowest))
         },
         below = {
             // The header arrives with the channel a moment after the stream opens:
