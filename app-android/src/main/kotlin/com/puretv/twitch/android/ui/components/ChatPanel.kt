@@ -5,7 +5,13 @@ import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -13,7 +19,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -122,9 +127,9 @@ import com.puretv.twitch.core.emotes.EmoteSource
 import com.puretv.twitch.core.emotes.PickableEmote
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.MessagePart
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -258,6 +263,15 @@ fun ChatPanel(
     }
     val scope = rememberCoroutineScope()
 
+    // What the list draws. While the viewer reads older lines, the 200-row cap
+    // would drop the very rows they are looking at, and the list jumped when it
+    // did, so those rows stay until they follow the live feed again.
+    val readingRows = remember { arrayOf<List<ChatMessage>>(emptyList()) }
+    val shown = remember(messages, following) {
+        if (following) messages else keepReadRows(readingRows[0], messages)
+    }
+    readingRows[0] = shown
+
     // Trimmed like desktop's submit(): a completion leaves a trailing space.
     val send: () -> Unit = {
         val trimmed = draft.text.trim()
@@ -283,7 +297,7 @@ fun ChatPanel(
 
     // Where history ends and live chat starts. One pass over at most 200 rows,
     // and only when the rows change.
-    val lastHistoryId = remember(messages) { messages.lastOrNull { it.isHistory }?.id }
+    val lastHistoryId = remember(shown) { shown.lastOrNull { it.isHistory }?.id }
 
     // ---- Message actions ----
     fun notify(text: String) {
@@ -393,7 +407,7 @@ fun ChatPanel(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        items(messages, key = { it.id }) { message ->
+                        items(shown, key = { it.id }, contentType = { if (it.isSystem) 1 else 0 }) { message ->
                             val row = @Composable {
                                 ChatMessageRow(
                                     message = message,
@@ -712,16 +726,11 @@ private fun ChatMessageRow(
     }
     val shapes = PureTvTheme.shapes
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val fill by animateColorAsState(
-        targetValue = when {
-            message.mentionsSelf -> c.primaryContainer
-            pressed -> c.surfaceHigh
-            else -> Color.Transparent
-        },
-        animationSpec = tween(PureTvMotion.Fast),
-        label = "chatRowFill",
-    )
+    // A mention keeps its fill; any other row lights up while pressed. The press fill
+    // is an indication node, not per-row state and animation, which every row in a
+    // busy chat paid for whether or not it was ever touched.
+    val fill = if (message.mentionsSelf) c.primaryContainer else Color.Transparent
+    val pressFill = if (message.mentionsSelf) null else PressFill(c.surfaceHigh)
     val nameColor = remember(message.color) { parseChatColor(message.color, c.primary) }
     val timestamp = remember(message.timestamp) { formatClock(message.timestamp) }
     // Keyed on the whole message, not its id: a moderator's delete arrives as a
@@ -740,7 +749,7 @@ private fun ChatMessageRow(
             // the message rather than catching taps of their own.
             .combinedClickable(
                 interactionSource = interaction,
-                indication = null,
+                indication = pressFill,
                 onLongClickLabel = "Copy message",
                 onLongClick = { actions.onLongPress(message) },
                 onDoubleClick = actions.onDoubleTap?.let { reply -> { reply(message) } },
@@ -1079,7 +1088,10 @@ internal fun parseChatColor(hex: String, fallback: Color): Color =
 
 /** "HH:mm" in the device's time zone, for chat rows and the user card. */
 internal fun formatClock(epochMs: Long): String =
-    runCatching { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochMs)) }.getOrDefault("")
+    runCatching { Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(ClockFormatter) }.getOrDefault("")
+
+// One shared formatter: a SimpleDateFormat per row was built on every chat line.
+private val ClockFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 /** New lines closer together than this snap into view instead of gliding. */
 private const val GLIDE_MIN_GAP_MS = 500L
@@ -1089,3 +1101,62 @@ private const val FAR_JUMP_ROWS = 20
 
 /** Rows from before the viewer joined are drawn this faint. */
 private const val HISTORY_ALPHA = 0.6f
+
+/** The most rows kept on screen while the viewer reads back (see [keepReadRows]). */
+private const val MAX_READING_ROWS = 1_000
+
+/**
+ * The rows to draw while the viewer is scrolled up reading: the [live] rows, with
+ * any row [shown] had above them put back on top, so nothing the viewer is looking
+ * at disappears when the live list drops its oldest rows. Live rows win, so a
+ * moderator's delete still shows. History landing on top, or a list with nothing
+ * in common with what was shown, simply gives [live].
+ */
+internal fun keepReadRows(shown: List<ChatMessage>, live: List<ChatMessage>, max: Int = MAX_READING_ROWS): List<ChatMessage> {
+    if (shown.isEmpty() || live.isEmpty()) return live
+    val firstLive = live[0].id
+    val dropped = shown.indexOfFirst { it.id == firstLive }
+    if (dropped <= 0) return live
+    val out = ArrayList<ChatMessage>(dropped + live.size)
+    out.addAll(shown.subList(0, dropped))
+    out.addAll(live)
+    return if (out.size > max) ArrayList(out.subList(out.size - max, out.size)) else out
+}
+
+/**
+ * Fills a chat row with [color] while it is pressed, fading in and out. One node
+ * per row that only does work when a press arrives.
+ */
+private class PressFill(private val color: Color) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = PressFillNode(interactionSource, color)
+    override fun equals(other: Any?): Boolean = other is PressFill && other.color == color
+    override fun hashCode(): Int = color.hashCode()
+}
+
+private class PressFillNode(
+    private val interactions: InteractionSource,
+    private val color: Color,
+) : Modifier.Node(), DrawModifierNode {
+    private val shown = Animatable(0f)
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            var presses = 0
+            interactions.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> presses++
+                    is PressInteraction.Release, is PressInteraction.Cancel -> presses = (presses - 1).coerceAtLeast(0)
+                    else -> return@collect
+                }
+                val target = if (presses > 0) 1f else 0f
+                launch { shown.animateTo(target, tween(PureTvMotion.Fast)) }
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val alpha = shown.value
+        if (alpha > 0f) drawRect(color.copy(alpha = color.alpha * alpha))
+        drawContent()
+    }
+}
