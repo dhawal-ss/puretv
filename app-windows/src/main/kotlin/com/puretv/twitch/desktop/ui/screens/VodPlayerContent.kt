@@ -64,6 +64,9 @@ import com.puretv.twitch.desktop.ui.MultiSession
 import com.puretv.twitch.desktop.ui.note
 import com.puretv.twitch.desktop.ui.toTileSource
 import com.puretv.twitch.desktop.ui.PlayerMode
+import com.puretv.twitch.desktop.ui.HeldKey
+import com.puretv.twitch.desktop.ui.PlayerShortcuts
+import com.puretv.twitch.desktop.ui.ShortcutAction
 import com.puretv.twitch.desktop.ui.AppWindows
 import com.puretv.twitch.desktop.ui.LocalAwtWindow
 import com.puretv.twitch.desktop.ui.NativePointerActivity
@@ -122,7 +125,7 @@ private const val SeekStepLargeMs = 30_000L
  * and the shortcuts below. Preserves resume prompt, scrub preview, transport,
  * quality, and the synced chat-replay panel.
  *
- *   F      toggle fullscreen      T          toggle theater
+ *   F, F11 toggle fullscreen      T          toggle theater
  *   C      toggle chat            Space      play/pause
  *   Esc    exit immersive         Left/Right skip 10s (Shift: 30s)
  */
@@ -189,45 +192,53 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
     val latestMode = rememberUpdatedState(mode)
     val myWindow = LocalAwtWindow.current
     DisposableEffect(Unit) {
-        // A held A sends a KEY_PRESSED per auto-repeat; only the first one toggles.
-        var audioKeyHeld = false
+        // A held key sends a KEY_PRESSED per auto-repeat. Through the live player's table,
+        // toggles fire once per press (a held F used to flip fullscreen about 30 times a
+        // second) and Ctrl or Alt combinations are left to the system.
+        val held = HeldKey()
         val dispatcher = KeyEventDispatcher { e ->
             // A key pressed in another PureTV window (a popped-out tile, a second window) is that window's.
-            if (!AppWindows.handlesKeys(myWindow)) return@KeyEventDispatcher false
-            if (e.id == KeyEvent.KEY_RELEASED && e.keyCode == KeyEvent.VK_A) audioKeyHeld = false
+            if (!AppWindows.handlesKeys(myWindow)) {
+                held.clear()
+                return@KeyEventDispatcher false
+            }
+            if (e.id == KeyEvent.KEY_RELEASED) held.released(e.keyCode)
             if (e.id != KeyEvent.KEY_PRESSED) return@KeyEventDispatcher false
+            val isRepeat = held.pressed(e.keyCode)
             val m = latestMode.value
+            val ctrlOrAlt = e.isControlDown || e.isMetaDown || e.isAltDown
             // Any key brings hidden controls back; the key itself still does its own job below.
             if (m != PlayerMode.DEFAULT) resetControls()
-            when (e.keyCode) {
-                KeyEvent.VK_F -> { shell.setPlayerMode(if (m == PlayerMode.FULLSCREEN) PlayerMode.DEFAULT else PlayerMode.FULLSCREEN); true }
-                KeyEvent.VK_T -> { shell.setPlayerMode(if (m == PlayerMode.THEATER) PlayerMode.DEFAULT else PlayerMode.THEATER); true }
-                KeyEvent.VK_C -> { shell.toggleChat(); true }
-                KeyEvent.VK_SPACE -> { viewModel.togglePlayPause(); true }
-                KeyEvent.VK_ESCAPE -> if (m != PlayerMode.DEFAULT) { shell.exitImmersive(); true } else false
-                // A: even out loud and quiet audio, as on the live player. Not with Ctrl or
-                // Alt, so system shortcuts (select all) keep working.
-                KeyEvent.VK_A -> if (!e.isControlDown && !e.isAltDown && !e.isMetaDown) {
-                    if (!audioKeyHeld) viewModel.toggleAudioNormalizer()
-                    audioKeyHeld = true
-                    true
-                } else {
-                    false
-                }
-                // Skip back / forward. Auto-repeat scrubs, since AWT sends a fresh
-                // KEY_PRESSED per repeat. resetControls() rides along so a seek in
-                // an immersive mode brings the timecode back rather than leaving
-                // the viewer jumping around behind hidden chrome; the mouse-move
-                // handler above already drives it far harder than key repeat does.
-                KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT -> {
-                    val step = if (e.isShiftDown) SeekStepLargeMs else SeekStepMs
-                    val delta = if (e.keyCode == KeyEvent.VK_RIGHT) step else -step
-                    // Unconsumed when the media cannot seek yet, so a still-resolving
-                    // VOD leaves the arrows to normal focus traversal.
-                    if (viewModel.seekBy(delta)) { resetControls(); true } else false
-                }
-                else -> false
+            // Skip back / forward: the one thing here that repeats, so holding an arrow
+            // scrubs. resetControls() rides along so a seek in an immersive mode brings
+            // the timecode back rather than leaving the viewer jumping around behind
+            // hidden chrome.
+            if ((e.keyCode == KeyEvent.VK_LEFT || e.keyCode == KeyEvent.VK_RIGHT) && !ctrlOrAlt) {
+                val step = if (e.isShiftDown) SeekStepLargeMs else SeekStepMs
+                val delta = if (e.keyCode == KeyEvent.VK_RIGHT) step else -step
+                // Unconsumed when the media cannot seek yet, so a still-resolving
+                // VOD leaves the arrows to normal focus traversal.
+                return@KeyEventDispatcher if (viewModel.seekBy(delta)) { resetControls(); true } else false
             }
+            val action = PlayerShortcuts.actionFor(
+                keyCode = e.keyCode,
+                keyChar = e.keyChar,
+                ctrlOrAlt = ctrlOrAlt,
+                immersive = m != PlayerMode.DEFAULT,
+                isRepeat = isRepeat,
+            ) ?: return@KeyEventDispatcher false
+            when (action) {
+                ShortcutAction.ToggleFullscreen -> shell.toggleFullscreen()
+                ShortcutAction.ToggleTheater -> shell.setPlayerMode(if (m == PlayerMode.THEATER) PlayerMode.DEFAULT else PlayerMode.THEATER)
+                ShortcutAction.ToggleChat -> shell.toggleChat()
+                ShortcutAction.TogglePlayPause -> viewModel.togglePlayPause()
+                ShortcutAction.ExitImmersive -> shell.exitImmersive()
+                // A: even out loud and quiet audio, as on the live player.
+                ShortcutAction.ToggleAudioNormalizer -> viewModel.toggleAudioNormalizer()
+                // The rest belong to the live player only; leave the key alone here.
+                else -> return@KeyEventDispatcher false
+            }
+            true
         }
         val kfm = KeyboardFocusManager.getCurrentKeyboardFocusManager()
         kfm.addKeyEventDispatcher(dispatcher)
@@ -247,7 +258,7 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
         controlsHeld = settingsMenuOpen
         resetControls()
     }
-    val toggleFullscreen = { shell.setPlayerMode(if (mode == PlayerMode.FULLSCREEN) PlayerMode.DEFAULT else PlayerMode.FULLSCREEN) }
+    val toggleFullscreen = { shell.toggleFullscreen() }
     val topBar: @Composable (Boolean) -> Unit = { floating ->
         VodTopBar(
             mode = mode,

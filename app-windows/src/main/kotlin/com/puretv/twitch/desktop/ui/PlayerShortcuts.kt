@@ -30,7 +30,7 @@ enum class ShortcutAction {
  * (the video surface is a native window that can take focus from Compose) and asks
  * this table what to do.
  *
- * F fullscreen, T theater, C chat, Space play/pause, Esc leaves fullscreen or theater
+ * F (or F11) fullscreen, T theater, C chat, Space play/pause, Esc leaves fullscreen or theater
  * (and closes the shortcuts sheet), F3 upscaling stats (mpv), PageUp/PageDown change
  * channel, Up/Down volume, M mute, A evens out loud and quiet audio, Z sleep timer,
  * I mini player (Esc leaves it too), ? (Shift+/) or F1 this list.
@@ -79,7 +79,8 @@ object PlayerShortcuts {
         if (ctrlOrAlt) return null
         if (keyChar == '?') return ShortcutAction.ToggleHelp
         return when (keyCode) {
-            KeyEvent.VK_F -> ShortcutAction.ToggleFullscreen
+            // F11 too: the key most people reach for to go fullscreen on Windows.
+            KeyEvent.VK_F, KeyEvent.VK_F11 -> ShortcutAction.ToggleFullscreen
             KeyEvent.VK_T -> ShortcutAction.ToggleTheater
             KeyEvent.VK_C -> ShortcutAction.ToggleChat
             KeyEvent.VK_SPACE -> ShortcutAction.TogglePlayPause
@@ -128,7 +129,7 @@ object PlayerShortcuts {
 
     val help: List<Help> = listOf(
         Help("Space", "Play or pause"),
-        Help("F", "Fullscreen"),
+        Help("F or F11", "Fullscreen"),
         Help("T", "Theater mode"),
         Help("C", "Show or hide chat"),
         Help("I", "Mini player"),
@@ -293,7 +294,7 @@ object PopoutShortcuts {
                 KeyEvent.VK_UP -> PopoutShortcutAction.VolumeUp
                 KeyEvent.VK_DOWN -> PopoutShortcutAction.VolumeDown
                 KeyEvent.VK_M -> PopoutShortcutAction.ToggleMute
-                KeyEvent.VK_F -> PopoutShortcutAction.ToggleFullscreen
+                KeyEvent.VK_F, KeyEvent.VK_F11 -> PopoutShortcutAction.ToggleFullscreen
                 KeyEvent.VK_ESCAPE -> if (fullscreen) PopoutShortcutAction.ExitFullscreen else null
                 KeyEvent.VK_D -> PopoutShortcutAction.Dock
                 KeyEvent.VK_SPACE -> if (vod) PopoutShortcutAction.TogglePlayPause else null
@@ -310,10 +311,10 @@ object PopoutShortcuts {
     }
 
     /** The one-line hint in a popped-out window, from the same table the keys use. */
-    val HINT = "Up / Down volume   M mute   F fullscreen   Esc leave fullscreen   D dock back   ${ShortcutKey.label()} + W close"
+    val HINT = "Up / Down volume   M mute   F or F11 fullscreen   Esc leave fullscreen   D dock back   ${ShortcutKey.label()} + W close"
 
     /** The hint in the window of a past video. */
-    val VOD_HINT = "Space play or pause   Left / Right skip 5 s (Shift 30 s)   J / L skip 10 s   Up / Down volume   M mute   F fullscreen   D dock back   ${ShortcutKey.label()} + W close"
+    val VOD_HINT = "Space play or pause   Left / Right skip 5 s (Shift 30 s)   J / L skip 10 s   Up / Down volume   M mute   F or F11 fullscreen   D dock back   ${ShortcutKey.label()} + W close"
 }
 
 /**

@@ -269,6 +269,8 @@ class PopoutShortcutsTest {
         assertEquals(PopoutShortcutAction.VolumeDown, action(KeyEvent.VK_DOWN))
         assertEquals(PopoutShortcutAction.ToggleMute, action(KeyEvent.VK_M))
         assertEquals(PopoutShortcutAction.ToggleFullscreen, action(KeyEvent.VK_F))
+        assertEquals(PopoutShortcutAction.ToggleFullscreen, action(KeyEvent.VK_F11))
+        assertNull(action(KeyEvent.VK_F11, repeat = true))
         assertEquals(PopoutShortcutAction.Dock, action(KeyEvent.VK_D))
         assertEquals(PopoutShortcutAction.CloseTile, action(KeyEvent.VK_W, ctrl = true))
     }

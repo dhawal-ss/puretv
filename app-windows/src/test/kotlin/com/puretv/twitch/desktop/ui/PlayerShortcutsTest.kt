@@ -12,6 +12,7 @@ class PlayerShortcutsTest {
 
     @Test fun existingShortcutsStillWork() {
         assertEquals(ShortcutAction.ToggleFullscreen, action(KeyEvent.VK_F))
+        assertEquals(ShortcutAction.ToggleFullscreen, action(KeyEvent.VK_F11))
         assertEquals(ShortcutAction.ToggleTheater, action(KeyEvent.VK_T))
         assertEquals(ShortcutAction.ToggleChat, action(KeyEvent.VK_C))
         assertEquals(ShortcutAction.TogglePlayPause, action(KeyEvent.VK_SPACE))
@@ -125,6 +126,12 @@ class PlayerShortcutsTest {
 
     @Test fun theSheetListsTheMiniPlayerKey() {
         assertTrue(PlayerShortcuts.help.any { it.keys == "I" })
+    }
+
+    @Test fun f11IsFullscreenTooAndNeverRepeats() {
+        assertTrue(PlayerShortcuts.help.any { "F11" in it.keys && it.what == "Fullscreen" })
+        assertNull(PlayerShortcuts.actionFor(KeyEvent.VK_F11, KeyEvent.CHAR_UNDEFINED, ctrlOrAlt = false, immersive = true, isRepeat = true))
+        assertNull(PlayerShortcuts.actionFor(KeyEvent.VK_F, 'f', ctrlOrAlt = false, immersive = false, isRepeat = true))
     }
 
     @Test fun everyActionHasARowInTheSheet() {
