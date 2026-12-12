@@ -3,6 +3,7 @@ package com.puretv.twitch.desktop.player
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.perf.TimingLog
 import com.puretv.twitch.desktop.platform.DisplayHdr
+import com.puretv.twitch.desktop.platform.WindowTransitions
 import com.puretv.twitch.core.stream.LiveLatency
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,6 +74,7 @@ class VlcPlayer(
         object : MediaPlayerEventAdapter() {
             override fun playing(mediaPlayer: MediaPlayer) {
                 _status.update { it.copy(isPlaying = true, isBuffering = false, error = null) }
+                if (rtx != null) RtxCrashSentinel.shared.playing(this@VlcPlayer, rtxChoice)
                 if (pauseAfterStart) {
                     // A reload of a video the viewer had paused: show it again, paused.
                     pauseAfterStart = false
@@ -108,6 +110,11 @@ class VlcPlayer(
 
             override fun stopped(mediaPlayer: MediaPlayer) {
                 _status.update { it.copy(isPlaying = false, isBuffering = false) }
+                if (rtx != null) RtxCrashSentinel.shared.stopped(this@VlcPlayer)
+            }
+
+            override fun finished(mediaPlayer: MediaPlayer) {
+                if (rtx != null) RtxCrashSentinel.shared.stopped(this@VlcPlayer)
             }
 
             override fun buffering(mediaPlayer: MediaPlayer, newCache: Float) {
@@ -115,6 +122,7 @@ class VlcPlayer(
             }
 
             override fun error(mediaPlayer: MediaPlayer) {
+                if (rtx != null) RtxCrashSentinel.shared.stopped(this@VlcPlayer)
                 pausedByUser = false
                 _status.update { it.copy(isPlaying = false, isBuffering = false, error = "Playback error — VLC reported a fault") }
             }
@@ -220,14 +228,34 @@ class VlcPlayer(
     // Every two seconds while RTX Video is on: refresh the status (the stream's own size
     // changes with quality and ad breaks, and nothing else would say so), and, while HDR
     // is asked for, check the display, because Windows HDR is per display, can be switched
-    // at any time, and the window can move (one cheap user32 query). Moves to the right
-    // instance when the answer changes.
+    // at any time, and the window can move. Moves to the right instance when the answer
+    // changes. The display query (QueryDisplayConfig) runs on [hdrProbe], never the UI
+    // thread, and not at all while a window is going in or out of fullscreen: its answer
+    // would describe a window halfway there, and an instance switch then is the last thing
+    // the GPU needs.
     private val hdrWatch = Timer(2_000) {
         val support = rtx ?: return@Timer
-        if (released || attachedComponent == null || !support.wanted().any && !rtxChoice.any) return@Timer
+        val component = attachedComponent
+        if (released || component == null || !support.wanted().any && !rtxChoice.any) return@Timer
+        if (WindowTransitions.anyMoving) return@Timer
         refreshRtxStatus()
-        if ((support.wanted().hdr || rtxChoice.hdr) && !switchPending && desiredKey() != key) moveToWantedEngine()
+        if (!(support.wanted().hdr || rtxChoice.hdr) || switchPending || !hdrProbing.compareAndSet(false, true)) return@Timer
+        runCatching {
+            hdrProbe.execute {
+                try {
+                    val want = desiredKey(component)
+                    // moveToWantedEngine asks again (off the UI thread) before it moves.
+                    if (want != key) SwingUtilities.invokeLater {
+                        if (!released && !switchPending && !WindowTransitions.anyMoving) moveToWantedEngine()
+                    }
+                } finally {
+                    hdrProbing.set(false)
+                }
+            }
+        }.onFailure { hdrProbing.set(false) }
     }
+
+    private val hdrProbing = java.util.concurrent.atomic.AtomicBoolean(false)
 
     // Set by release(): an instance switch still on its way must not make a new player.
     @Volatile private var released = false
@@ -498,6 +526,7 @@ class VlcPlayer(
             mp.controls().stop()
             // libVLC's stop waits for the stream's threads (on this worker, not the UI thread).
             TimingLog.log("player.stop", (System.nanoTime() - started) / 1_000_000, if (rtxChoice.any) "rtx" else "standard")
+            if (rtx != null) RtxCrashSentinel.shared.stopped(this)
         }
     }
 
@@ -530,7 +559,8 @@ class VlcPlayer(
     override fun release() {
         released = true
         engines.unfollow(normalizerFollower)
-        SwingUtilities.invokeLater { hdrWatch.stop(); remeasureTimer.stop() }
+        if (rtx != null) RtxCrashSentinel.shared.stopped(this)
+        SwingUtilities.invokeLater { hdrWatch.stop(); remeasureTimer.stop(); stopFollowingTransitions() }
         val mp = mediaPlayer
         // Only this player's own media player; libVLC belongs to the engine. Queued behind
         // anything still pending for it, then the worker ends (see awaitAllReleased).
@@ -614,6 +644,9 @@ class VlcPlayer(
             return
         }
         val old = mediaPlayer
+        // The old player is stopped below without telling its listener; the new one notes
+        // RTX Video again when it plays.
+        if (rtx != null) RtxCrashSentinel.shared.stopped(this)
         key = wanted
         engine = next
         mediaPlayer = fresh
@@ -692,14 +725,42 @@ class VlcPlayer(
 
     // The drawn size changes the Super Resolution verdict (it only works when enlarging),
     // and VLC's RTX output needs a nudge once the size settles (see [remeasureVideo]).
+    // A fullscreen change resizes the video several times within a frame or two; each
+    // remeasure rebuilds RTX Video's upscaler, so while a window is changing they are only
+    // noted, and one runs after it settles (see [settledListener]).
     private val resizeListener = object : ComponentAdapter() {
         override fun componentResized(e: ComponentEvent) {
+            val c = e.component
+            if (c.width != remeasuredSize?.width || c.height != remeasuredSize?.height) resizedSinceRemeasure = true
+            if (WindowTransitions.anyMoving) {
+                resizedWhileMoving = true
+                remeasureTimer.stop()
+                return
+            }
             refreshRtxStatus()
             if (rtxChoice.any) remeasureTimer.restart()
         }
     }
 
+    private var resizedWhileMoving = false
+
+    private val settledListener: (java.awt.Window) -> Unit = {
+        if (resizedWhileMoving && !WindowTransitions.anyMoving && !released) {
+            resizedWhileMoving = false
+            refreshRtxStatus()
+            if (rtxChoice.any) remeasureTimer.restart()
+        }
+    }
+    private val stopFollowingTransitions: () -> Unit =
+        if (rtx != null) WindowTransitions.onSettled(settledListener) else ({})
+
     private val remeasureTimer = Timer(300) { remeasureVideo() }.apply { isRepeats = false }
+
+    // The area the last remeasure was for and the media player it was on, and whether the
+    // area has been any other size since (VLC may have followed it there).
+    private var remeasuredSize: java.awt.Dimension? = null
+    private var remeasuredOn: EmbeddedMediaPlayer? = null
+    private var resizedSinceRemeasure = false
 
     /**
      * Makes VLC measure its window again. With Super Resolution or RTX HDR, VLC 3.0.24
@@ -712,8 +773,15 @@ class VlcPlayer(
      * screen changes shape, and the frame is redrawn at the window's real size. UI thread.
      */
     private fun remeasureVideo() {
-        if (released || !rtxChoice.any) return
+        if (released || !rtxChoice.any || WindowTransitions.anyMoving) return
         val mp = mediaPlayer ?: return
+        // Only when the area was some other size since the last remeasure on this player:
+        // resize events that never changed it need no rebuilt upscaler.
+        val component = attachedComponent ?: return
+        if (mp === remeasuredOn && !resizedSinceRemeasure) return
+        remeasuredOn = mp
+        remeasuredSize = java.awt.Dimension(component.width, component.height)
+        resizedSinceRemeasure = false
         vlc {
             if (mp !== mediaPlayer) return@vlc
             val size = mp.video().videoDimension() ?: return@vlc
@@ -869,6 +937,11 @@ class VlcPlayer(
     companion object {
         // Every player's worker, so shutdown can wait for them before libVLC itself goes.
         private val workers: MutableSet<ExecutorService> = ConcurrentHashMap.newKeySet()
+
+        // Where the HDR watcher asks Windows about the displays (see hdrWatch).
+        private val hdrProbe: ExecutorService = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "vlc-hdr-probe").apply { isDaemon = true }
+        }
 
         /**
          * Waits up to [timeoutMs] for every released player's queued libVLC work (its last
