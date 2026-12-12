@@ -729,8 +729,11 @@ class StreamViewModel(
             userEmotesRequested = true
             loadUserEmotes()
             // Subscribe to live 7TV emote add/remove for this channel (EventAPI),
-            // plus name paints (receive only, no 7TV presence is ever sent).
-            channel?.let { sevenTvEventClient.connect(it.id, cosmetics = true) }
+            // plus name paints (receive only, no 7TV presence is ever sent). The set id
+            // comes from the emote load above, so 7TV's user payload is fetched once.
+            channel?.let {
+                sevenTvEventClient.connect(it.id, cosmetics = true, knownSet = emoteRepository.sevenTvEmoteSet(it.id))
+            }
         }
         // Live 7TV emote updates: fold each delta into the channel set and rebuild.
         scope.launch {

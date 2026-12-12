@@ -56,6 +56,8 @@ class EmoteRepository(
     private var globalsLoadedThisSession = false
     private val channelFetchLock = Mutex()
     private val channelFetchedAt = HashMap<String, TimeMark>()
+    // Each channel's 7TV set id from its last fetch, guarded by [channelFetchLock].
+    private val sevenTvSets = HashMap<String, SevenTvEmoteSetRef>()
 
     /**
      * Everyone's globals plus [channelId]'s own emotes: the copy cached on disk
@@ -184,9 +186,29 @@ class EmoteRepository(
         // mean no emotes; only other statuses are failures.
         val text = httpClient.providerText("https://7tv.io/v3/users/twitch/$channelId", notFoundIsEmpty = true) {
             sevenTvUserTimeouts(sevenTvChannelTimeout)
-        } ?: return emptyList()
-        return sevenTvEmotes(json.decodeFromString(SevenTvUserDto.serializer(), text).emoteSet)
+        }
+        if (text == null) {
+            rememberSevenTvSet(channelId, SevenTvEmoteSetRef(null))
+            return emptyList()
+        }
+        val set = json.decodeFromString(SevenTvUserDto.serializer(), text).emoteSet
+        when {
+            set == null -> rememberSevenTvSet(channelId, SevenTvEmoteSetRef(null))
+            set.id != null -> rememberSevenTvSet(channelId, SevenTvEmoteSetRef(set.id))
+        }
+        return sevenTvEmotes(set)
     }
+
+    private suspend fun rememberSevenTvSet(channelId: String, set: SevenTvEmoteSetRef) =
+        channelFetchLock.withLock { sevenTvSets[channelId] = set }
+
+    /**
+     * The 7TV emote set [channelId]'s last successful channel fetch this session
+     * found, or null when there has been none. Hand it to [SevenTvEventClient.connect]
+     * so the live-update socket does not download the user payload a second time.
+     */
+    suspend fun sevenTvEmoteSet(channelId: String): SevenTvEmoteSetRef? =
+        channelFetchLock.withLock { sevenTvSets[channelId] }
 }
 
 internal fun JsonObject.toFfzEmote(): ChannelEmote {
