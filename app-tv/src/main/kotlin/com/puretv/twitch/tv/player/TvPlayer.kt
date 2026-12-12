@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
@@ -295,9 +296,17 @@ class TvPlayer(
         }
     }
 
+    /**
+     * Play or pause, as the button shows it (see [showsPause]). Not by isPlaying, which
+     * is false while buffering: pressing then called play(), which did nothing.
+     * An idle player (stopped, or after an error) is prepared again.
+     */
     fun togglePlayPause() {
-        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+        Util.handlePlayPauseButtonAction(exoPlayer)
     }
+
+    /** Whether a play/pause button should offer Pause: playing or buffering towards it. */
+    fun showsPause(player: Player = exoPlayer): Boolean = !Util.shouldShowPlayButton(player)
 
     /**
      * Read by the playlist interceptor on OkHttp threads: while true it hands

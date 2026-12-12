@@ -197,8 +197,20 @@ fun TvVodScreen(
     DisposableEffect(player) {
         val window = context.findActivity()?.window
         val listener = object : Player.Listener {
+            // The button offers Pause while playing or buffering towards it (not by
+            // isPlaying, which is false while buffering: the button showed Play then).
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED,
+                        Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED,
+                    )
+                ) {
+                    isPlaying = tvPlayer.showsPause(player)
+                }
+            }
+
             override fun onIsPlayingChanged(nowPlaying: Boolean) {
-                isPlaying = nowPlaying
                 // Screen-on only while actually playing, so a paused video lets
                 // the TV's screensaver in, as on the live screen.
                 if (nowPlaying) {
@@ -210,6 +222,7 @@ fun TvVodScreen(
         }
         player.addListener(listener)
         listener.onIsPlayingChanged(player.isPlaying)
+        isPlaying = tvPlayer.showsPause(player)
         // No stop here: the view model stops the player after reading where the
         // viewer got to.
         onDispose {
@@ -270,7 +283,7 @@ fun TvVodScreen(
                             pendingMs = null
                         } else {
                             tvPlayer.togglePlayPause()
-                            isPlaying = player.isPlaying
+                            isPlaying = tvPlayer.showsPause()
                         }
                         true
                     }

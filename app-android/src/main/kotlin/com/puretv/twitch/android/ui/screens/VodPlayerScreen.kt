@@ -64,6 +64,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import com.puretv.twitch.android.LocalIsInPip
 import com.puretv.twitch.android.player.PlayerSurface
 import com.puretv.twitch.android.player.SeekBurst
@@ -279,7 +280,9 @@ private fun VodPlayerArea(
     val topInset = if (fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars)
 
     var controlsVisible by remember { mutableStateOf(true) }
-    var isPlaying by remember { mutableStateOf(player.isPlaying) }
+    // Whether the button offers Pause. Not player.isPlaying, which is false while
+    // buffering: the button showed Play then, and pressing it did nothing.
+    var isPlaying by remember { mutableStateOf(!Util.shouldShowPlayButton(player)) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     // Where the scrubber thumb is while a finger drags it; null when not dragging.
@@ -290,7 +293,16 @@ private fun VodPlayerArea(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(nowPlaying: Boolean) { isPlaying = nowPlaying }
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED,
+                        Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED,
+                    )
+                ) {
+                    isPlaying = !Util.shouldShowPlayButton(player)
+                }
+            }
         }
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
@@ -455,14 +467,9 @@ private fun VodPlayerArea(
                             contentDescription = if (isPlaying) "Pause" else "Play",
                             morphIcon = true,
                             onClick = {
-                                if (player.isPlaying) {
-                                    player.pause()
-                                } else {
-                                    // After the notification's Stop the player is idle: it has to be
-                                    // prepared again, or Play does nothing.
-                                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
-                                    player.play()
-                                }
+                                // Pauses while buffering too, and after the notification's Stop
+                                // (an idle player) prepares again so Play does something.
+                                Util.handlePlayPauseButtonAction(player)
                                 lastTouchAt = System.currentTimeMillis()
                             },
                             boxSize = 64,

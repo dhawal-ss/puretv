@@ -243,8 +243,20 @@ fun TvStreamScreen(
         val player = tvPlayer.exoPlayer
         val window = context.findActivity()?.window
         val playbackListener = object : Player.Listener {
+            // The button offers Pause while playing or buffering towards it (not by
+            // isPlaying, which is false while buffering: the button showed Play then).
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED,
+                        Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED,
+                    )
+                ) {
+                    isPlaying = tvPlayer.showsPause(player)
+                }
+            }
+
             override fun onIsPlayingChanged(nowPlaying: Boolean) {
-                isPlaying = nowPlaying
                 if (nowPlaying) {
                     window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 } else {
@@ -255,6 +267,7 @@ fun TvStreamScreen(
 
         player.addListener(playbackListener)
         playbackListener.onIsPlayingChanged(player.isPlaying)
+        isPlaying = tvPlayer.showsPause(player)
 
         // TvPlayer is an app-wide Koin singleton with playWhenReady=true, so
         // leaving this screen must STOP it, otherwise audio keeps playing after
@@ -317,7 +330,7 @@ fun TvStreamScreen(
                     RemoteAction.ToggleChat -> { chatVisible = !chatVisible; true }
                     RemoteAction.TogglePlayPause -> {
                         tvPlayer.togglePlayPause()
-                        isPlaying = tvPlayer.exoPlayer.isPlaying
+                        isPlaying = tvPlayer.showsPause()
                         true
                     }
                     // With no playable URL there is nothing to pause, so OK becomes the
@@ -356,7 +369,7 @@ fun TvStreamScreen(
                             viewModel.retry()
                         } else {
                             tvPlayer.togglePlayPause()
-                            isPlaying = tvPlayer.exoPlayer.isPlaying
+                            isPlaying = tvPlayer.showsPause()
                         }
                     },
                     onSelectQuality = viewModel::setQuality,
