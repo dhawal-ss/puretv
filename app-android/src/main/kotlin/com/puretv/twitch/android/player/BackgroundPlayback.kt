@@ -2,6 +2,8 @@ package com.puretv.twitch.android.player
 
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
@@ -38,6 +40,15 @@ class BackgroundPlayback(
      * the viewer made from the lock screen the moment they unlock.
      */
     private var resumeOnReturn = false
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Switching to audio only reloads the stream, and coming back reloads it again,
+    // so a glance at another app or a quick screen-off cost two rebuffers and a black
+    // picture on return. The switch now waits out a short absence.
+    private val dropVideo = Runnable {
+        if (twitchPlayer.exoPlayer.playWhenReady) twitchPlayer.setBackgroundAudioOnly(true)
+    }
 
     /**
      * Mirrors the "Picture-in-picture on leave" setting; fed by `PureTvApp`. Off
@@ -88,6 +99,8 @@ class BackgroundPlayback(
     /** In-app Back left the stream: no notification, and nothing to resume later. */
     fun onStreamClosed() {
         resumeOnReturn = false
+        mainHandler.removeCallbacks(dropVideo)
+        twitchPlayer.setBackgroundWakeLocks(false)
         twitchPlayer.setBackgroundAudioOnly(false)
         stopService()
     }
@@ -103,6 +116,9 @@ class BackgroundPlayback(
      * [inPip] keeps today's rule that a visible PiP window is never paused.
      */
     fun onAppStopped(inPip: Boolean, changingConfigurations: Boolean = false) {
+        // Playing on with the screen off needs the wake and Wi-Fi locks; paused, the
+        // player holds none anyway.
+        if (!changingConfigurations) twitchPlayer.setBackgroundWakeLocks(enabled)
         if (shouldPauseOnLeave(backgroundPlay = enabled, inPip = inPip)) {
             pauseForLeave()
         } else if (
@@ -129,6 +145,7 @@ class BackgroundPlayback(
      * away from recents, whatever this setting says.
      */
     fun onPipDismissed() {
+        twitchPlayer.setBackgroundWakeLocks(enabled)
         if (shouldPauseOnLeave(backgroundPlay = enabled, inPip = false)) {
             pauseForLeave()
         } else if (shouldDropVideo(backgroundPlay = enabled, audioOnlyInBackground = audioOnlyInBackground, inPip = false)) {
@@ -138,6 +155,8 @@ class BackgroundPlayback(
 
     /** The Activity is back in front: undo our own pause, then (re)start the session. */
     fun onAppResumed() {
+        mainHandler.removeCallbacks(dropVideo)
+        twitchPlayer.setBackgroundWakeLocks(false)
         twitchPlayer.setBackgroundAudioOnly(false)
         val player = twitchPlayer.exoPlayer
         if (resumeOnReturn) {
@@ -147,9 +166,13 @@ class BackgroundPlayback(
         startService()
     }
 
-    /** A paused stream is left alone: reloading it as audio would only spend data. */
+    /**
+     * Audio only after [AUDIO_ONLY_GRACE_MS] away, if the stream is still playing then.
+     * A paused stream is left alone: reloading it as audio would only spend data.
+     */
     private fun dropVideoWhilePlaying() {
-        if (twitchPlayer.exoPlayer.playWhenReady) twitchPlayer.setBackgroundAudioOnly(true)
+        mainHandler.removeCallbacks(dropVideo)
+        if (twitchPlayer.exoPlayer.playWhenReady) mainHandler.postDelayed(dropVideo, AUDIO_ONLY_GRACE_MS)
     }
 
     private fun pauseForLeave() {
@@ -162,6 +185,9 @@ class BackgroundPlayback(
 
     internal companion object {
         private const val TAG = "BackgroundPlayback"
+
+        /** How long the app can be away before background play drops to audio only. */
+        const val AUDIO_ONLY_GRACE_MS = 45_000L
 
         /** Leaving pauses only when background play is off and no PiP window shows the video. */
         fun shouldPauseOnLeave(backgroundPlay: Boolean, inPip: Boolean): Boolean = !backgroundPlay && !inPip

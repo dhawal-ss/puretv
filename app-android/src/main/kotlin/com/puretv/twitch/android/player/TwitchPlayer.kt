@@ -201,11 +201,9 @@ class TwitchPlayer(
             /* handleAudioFocus = */ true,
         )
         .setHandleAudioBecomingNoisy(true)
-        // Background play (issue #27) keeps streaming with the screen off. A
-        // foreground service alone holds no wake or Wi-Fi lock, so without this
-        // the CPU or radio dozes and the stream stalls a few minutes in. ExoPlayer
-        // only holds the locks while actually playing.
-        .setWakeMode(C.WAKE_MODE_NETWORK)
+        // No wake or Wi-Fi locks while the app is on screen, which keeps itself
+        // awake; background play turns them on (see setBackgroundWakeLocks).
+        .setWakeMode(if (backgroundWakeLocks) C.WAKE_MODE_NETWORK else C.WAKE_MODE_NONE)
         .setLoadControl(
             DefaultLoadControl.Builder()
                 // Deeper buffer than the old (2s/15s/0.5s/1s) thresholds: mobile
