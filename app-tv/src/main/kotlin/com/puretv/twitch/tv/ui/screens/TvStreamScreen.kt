@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,7 +104,7 @@ fun TvStreamScreen(
     onSleepExpired: () -> Unit = onBack,
     viewModel: StreamViewModel = koinViewModel(parameters = { parametersOf(channelLogin) }),
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val bellLogin = state.channelLogin.ifBlank { channelLogin }
     val bell = rememberTvAlertBell(bellLogin, state.channel?.displayName ?: bellLogin)
     val context = LocalContext.current
@@ -142,6 +142,9 @@ fun TvStreamScreen(
             runCatching { rootFocusRequester.requestFocus() }
         }
     }
+
+    // Chat rows are only sent to an open rail.
+    LaunchedEffect(chatVisible) { viewModel.setChatVisible(chatVisible) }
 
     // The go-live banner skips the channel being watched, which changes with a flip.
     LaunchedEffect(state.channelLogin) {
@@ -206,9 +209,10 @@ fun TvStreamScreen(
 
     // Home (or any other app) only stops the Activity; it doesn't leave this
     // screen, so the onDispose stop below never ran and the stream kept decoding
-    // and downloading behind the launcher. Stop it with the Activity, and on the
-    // way back ask Twitch for a fresh session (the old signed URL may have expired)
-    // so it starts again at the live edge.
+    // and downloading behind the launcher. Stop it with the Activity, along with
+    // chat, the 7TV feed and the watch-time count, and on the way back ask Twitch
+    // for a fresh session (the old signed URL may have expired) so it starts again
+    // at the live edge.
     val lifecycleOwner = LocalLifecycleOwner.current
     // stop() drops the player's audio-only mode (a new stream must not open as
     // audio only), and the quality effect won't run again for an unchanged
@@ -221,11 +225,12 @@ fun TvStreamScreen(
                 Lifecycle.Event.ON_STOP -> {
                     stoppedInBackground = true
                     tvPlayer.stop()
+                    viewModel.onAppStopped()
                 }
                 Lifecycle.Event.ON_START -> if (stoppedInBackground) {
                     stoppedInBackground = false
                     pickedQuality?.let { runCatching { tvPlayer.setQuality(it) } }
-                    viewModel.retry()
+                    viewModel.onAppStarted()
                 }
                 else -> Unit
             }
@@ -367,11 +372,11 @@ fun TvStreamScreen(
                     playPauseFocusRequester = playPauseFocusRequester,
                 )
                 if (!state.chatBesideVideo) {
-                    StreamChat(state = state, visible = chatVisible, beside = false, modifier = Modifier.fillMaxSize())
+                    StreamChat(viewModel, state = state, visible = chatVisible, beside = false, modifier = Modifier.fillMaxSize())
                 }
             }
             if (state.chatBesideVideo) {
-                StreamChat(state = state, visible = chatVisible, beside = true, modifier = Modifier.fillMaxHeight())
+                StreamChat(viewModel, state = state, visible = chatVisible, beside = true, modifier = Modifier.fillMaxHeight())
             }
         }
 
@@ -407,15 +412,20 @@ private fun Key.toRemoteKey(): RemoteKey = when (this) {
     else -> RemoteKey.Other
 }
 
-/** The stream's chat, in either position, wired to the screen state. */
+/**
+ * The stream's chat, in either position. It collects the chat rows itself, so a
+ * batch (about ten a second in a busy channel) recomposes the rail and not the
+ * screen around the video.
+ */
 @Composable
-private fun StreamChat(state: StreamUiState, visible: Boolean, beside: Boolean, modifier: Modifier) {
+private fun StreamChat(viewModel: StreamViewModel, state: StreamUiState, visible: Boolean, beside: Boolean, modifier: Modifier) {
+    val chat by viewModel.chat.collectAsStateWithLifecycle()
     TvChatOverlay(
         visible = visible,
-        messages = state.chatMessages,
+        messages = chat.messages,
         modifier = modifier,
         textScale = state.chatTextScale,
-        roomModes = state.roomModes,
+        roomModes = chat.modes,
         badges = state.badges,
         showBadges = state.showBadges,
         emotes = state.emotes,

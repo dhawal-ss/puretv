@@ -92,6 +92,8 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.flowOn
 
 /**
  * SECTION 11 / 07: ViewModels backing the TV screens. Functionally
@@ -760,9 +762,8 @@ data class StreamUiState(
     val streamInfo: StreamInfo? = null,
     val playableUrl: String? = null,
     val adBlockStatus: AdBlockStatus = AdBlockStatus.UNKNOWN,
-    val chatMessages: List<ChatMessage> = emptyList(),
-    /** Slow, emote-only, followers-only and sub-only, shown in the chat header. */
-    val roomModes: ChatRoomModes = ChatRoomModes(),
+    // The chat rows and room modes live in StreamViewModel.chat, not here: they
+    // change about ten times a second, and the whole screen reads this state.
     /** Third-party (7TV/BTTV/FFZ) name-to-url map the chat rows word-match against.
      *  Third-party only: Twitch's own emotes arrive tagged in each message. */
     val emotes: Map<String, String> = emptyMap(),
@@ -842,6 +843,19 @@ class StreamViewModel(
     private val _state = MutableStateFlow(StreamUiState(channelLogin = channelLogin))
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
 
+    // Chat rows and room modes, apart from [state] so a batch only recomposes the
+    // chat rail. Published only while the rail is open (see setChatVisible): chat
+    // starts hidden on TV, and a hidden rail has nothing to redraw.
+    private val _chat = MutableStateFlow(ChatTimelineState())
+    val chat: StateFlow<ChatTimelineState> = _chat.asStateFlow()
+    private var chatRows = ChatTimelineState()
+    private var chatShown = false
+
+    // The chat connection, apart from the channel's other work so it can be closed
+    // while the app is behind the launcher and opened again on the way back.
+    private var chatJob: Job? = null
+    private var inBackground = false
+
     // The channel on screen. It starts as the route's and changes in place on a flip:
     // the screen stays, and so does the shared player, because leaving the screen is
     // what stops that player.
@@ -867,6 +881,8 @@ class StreamViewModel(
     /** The channel whose 7TV feed is open; a delta buffered from another channel is ignored. */
     private var liveEmoteChannelId: String? = null
     private var tpGlobalEmotes: List<ChannelEmote> = emptyList()
+    // Counts emote rebuilds, so one finishing after a newer one is dropped.
+    private var emoteGeneration = 0
 
     // Flipping: a burst of presses becomes one change (see PendingFlip), and a
     // channel is prewarmed only when the viewer shows intent (see PrewarmGate).
@@ -934,10 +950,17 @@ class StreamViewModel(
         }
         viewModelScope.launch {
             // Settings the whole screen shares, whichever channel is on.
+            var followsFor: Pair<String, String>? = null
             settingsStore.flow.collect { settings ->
                 signedIn = settings.accessToken.isNotBlank()
                 viewerUserId = settings.userId
-                refreshFollows()
+                // Only for a new sign-in: any other setting changing (the chat
+                // opacity, a quality pick) is no reason to ask Twitch again.
+                val account = settings.accessToken to settings.userId
+                if (account != followsFor) {
+                    followsFor = account
+                    refreshFollows()
+                }
                 _state.update {
                     it.copy(
                         chatTextScale = ChatTextSize.from(settings.chatFontSize).scale,
@@ -966,6 +989,7 @@ class StreamViewModel(
      */
     private fun openChannel(login: String) {
         channelJob?.cancel()
+        chatJob?.cancel()
         endWatchHistory()
         currentLogin = login
         openTiming = StreamOpenTiming(login)
@@ -985,15 +1009,15 @@ class StreamViewModel(
                 channelLogin = login,
                 channel = null,
                 streamInfo = null,
-                chatMessages = emptyList(),
-                roomModes = ChatRoomModes(),
                 emotes = emptyMap(),
                 badges = BadgeIndex.EMPTY,
                 isLoading = true,
                 playbackError = null,
             )
         }
-        rebuildEmotes()
+        chatRows = ChatTimelineState()
+        _chat.value = chatRows
+        viewModelScope.launch { rebuildEmotes() }
         channelJob = viewModelScope.launch {
             // Playback first: resolving the stream does not need the channel info
             // below, so the picture starts while the metadata loads.
@@ -1020,7 +1044,8 @@ class StreamViewModel(
                 // meanwhile are replayed over them.
                 channel?.let {
                     liveEmoteChannelId = it.id
-                    sevenTvEventClient.connect(it.id)
+                    // Behind the launcher it waits for onAppStarted, which connects it.
+                    if (!inBackground) sevenTvEventClient.connect(it.id)
                 }
 
                 // Third-party (7TV/BTTV/FFZ) emotes: the copy cached from the last visit
@@ -1032,27 +1057,68 @@ class StreamViewModel(
                     openTiming.mark("emotes_ready")
                 }
             }
-            launch {
-                // Section 7.4: TV viewers are overwhelmingly unauthenticated/lean-back;
-                // fall back to the anonymous `justinfanNNNN` IRC identity exactly like
-                // the phone app when no OAuth session is present (Section 5.1).
-                val settings = settingsStore.flow.first()
-                val token = settings.accessToken.takeIf { it.isNotBlank() }
-                val username = settings.username.takeIf { it.isNotBlank() }
-                selfLogin = username
-                chatClient.connect(login, token, username, loadHistory = settings.chatHistory)
-                // A busy chat arrives in batches (about ten a second), each applied in
-                // one state update instead of one per message. Core's ChatTimeline holds
-                // the chat rules every app shares (moderation tombstones, sub and raid
-                // rows, mentions, room modes); the batch is prepared out here because
-                // the update lambda may run more than once.
-                val timeline = chatTimeline
-                chatClient.events.batchedEvery().collect { batch ->
-                    val changes = timeline.changesFor(batch)
-                    if (changes.isNotEmpty()) _state.update { it.withChat(changes) }
-                }
-            }
         }
+        if (!inBackground) startChat(login)
+    }
+
+    private fun startChat(login: String) {
+        chatJob?.cancel()
+        chatJob = viewModelScope.launch {
+            // Section 7.4: TV viewers are overwhelmingly unauthenticated/lean-back;
+            // fall back to the anonymous `justinfanNNNN` IRC identity exactly like
+            // the phone app when no OAuth session is present (Section 5.1).
+            val settings = settingsStore.flow.first()
+            val token = settings.accessToken.takeIf { it.isNotBlank() }
+            val username = settings.username.takeIf { it.isNotBlank() }
+            selfLogin = username
+            chatClient.connect(login, token, username, loadHistory = settings.chatHistory)
+            // A busy chat arrives in batches (about ten a second), each applied in
+            // one step instead of one per message. Core's ChatTimeline holds the chat
+            // rules every app shares (moderation tombstones, sub and raid rows,
+            // mentions, room modes). Preparing a batch runs on Default; applying it
+            // stays here on Main, the only writer of the rows.
+            val timeline = chatTimeline
+            chatClient.events.batchedEvery()
+                .map { batch -> timeline.changesFor(batch) }
+                .flowOn(Dispatchers.Default)
+                .collect { changes ->
+                    if (changes.isEmpty()) return@collect
+                    chatRows = chatRows.applying(changes)
+                    if (chatShown) _chat.value = chatRows
+                }
+        }
+    }
+
+    /**
+     * The chat rail opened or closed. Chat keeps arriving either way, so the rows
+     * are current the moment it opens, but only an open rail is sent them.
+     */
+    fun setChatVisible(visible: Boolean) {
+        chatShown = visible
+        if (visible) _chat.value = chatRows
+    }
+
+    /**
+     * The app went behind the launcher (the screen has stopped the player). Chat
+     * and the 7TV feed close too, and the time away is not counted as watched.
+     */
+    fun onAppStopped() {
+        if (inBackground) return
+        inBackground = true
+        endWatchHistory()
+        chatJob?.cancel()
+        chatJob = null
+        chatClient.disconnect()
+        sevenTvEventClient.disconnect()
+    }
+
+    /** Back from the launcher: chat and the 7TV feed reconnect, and the stream restarts fresh. */
+    fun onAppStarted() {
+        if (!inBackground) return
+        inBackground = false
+        liveEmoteChannelId?.let { sevenTvEventClient.connect(it) }
+        startChat(currentLogin)
+        retry()
     }
 
     /**
@@ -1180,19 +1246,22 @@ class StreamViewModel(
      * settings, so every provider is on; collisions resolve 7TV > BTTV > FFZ and
      * channel before global, as on the other apps.
      */
-    private fun rebuildEmotes() {
-        val map = buildEmoteIndex(
-            prioritizeThirdParty(tpChannelEmotes, ALL_THIRD_PARTY),
-            prioritizeThirdParty(tpGlobalEmotes, ALL_THIRD_PARTY),
-        ).mapValues { it.value.url }
+    private suspend fun rebuildEmotes() {
+        // Thousands of emotes in a big channel, rebuilt on every live 7TV change: the
+        // work runs on Default. A rebuild overtaken by a newer one (a flip, another
+        // change) is dropped rather than published late.
+        val generation = ++emoteGeneration
+        val channelIn = tpChannelEmotes
+        val globalIn = tpGlobalEmotes
+        val shown = _state.value.emotes
+        val map = withContext(Dispatchers.Default) {
+            buildEmoteIndex(
+                prioritizeThirdParty(channelIn, ALL_THIRD_PARTY),
+                prioritizeThirdParty(globalIn, ALL_THIRD_PARTY),
+            ).mapValues { it.value.url }.let { if (it == shown) shown else it }
+        }
+        if (generation != emoteGeneration) return
         _state.update { it.copy(emotes = map) }
-    }
-
-    /** [changes] applied to the chat rows and room modes (see [applying]). */
-    private fun StreamUiState.withChat(changes: List<ChatChange>): StreamUiState {
-        val before = ChatTimelineState(messages = chatMessages, modes = roomModes)
-        val after = before.applying(changes)
-        return if (after === before) this else copy(chatMessages = after.messages, roomModes = after.modes)
     }
 
     /**

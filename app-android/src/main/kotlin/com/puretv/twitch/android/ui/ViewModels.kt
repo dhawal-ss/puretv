@@ -108,6 +108,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import com.puretv.twitch.core.model.ChatEvent
 
 /**
  * SECTION 11: ViewModels backing the phone/tablet screens. Each pulls
@@ -560,9 +564,9 @@ data class StreamUiState(
     val streamInfo: StreamInfo? = null,
     val playableUrl: String? = null,
     val adBlockStatus: AdBlockStatus = AdBlockStatus.UNKNOWN,
-    val chatMessages: List<ChatMessage> = emptyList(),
-    /** Slow, emote-only, followers-only and sub-only, shown above the composer. */
-    val roomModes: ChatRoomModes = ChatRoomModes(),
+    // The chat rows and room modes live in StreamViewModel.chat, not here: they
+    // change about ten times a second, and everything reading this state (the
+    // player chrome included) would recompose with them.
     val chatFraction: Float = 0.5f,
     val chatEnabled: Boolean = true,
     /** Third-party (7TV/BTTV/FFZ) name-to-url map the chat rows word-match against.
@@ -629,6 +633,11 @@ class StreamViewModel(
     private val _state = MutableStateFlow(StreamUiState())
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
 
+    // Chat rows and room modes (slow, emote-only, ...). Separate from [state] so a
+    // chat batch only recomposes the chat panel that collects it.
+    private val _chat = MutableStateFlow(ChatTimelineState())
+    val chat: StateFlow<ChatTimelineState> = _chat.asStateFlow()
+
     // Buffered, so a result that lands while the panel is being recreated (rotation)
     // waits for it instead of being lost.
     private val _imageUploads = Channel<ImageUploadResult>(Channel.BUFFERED)
@@ -661,6 +670,8 @@ class StreamViewModel(
     /** Live 7TV changes this stream, replayed over each third-party list that finishes loading. */
     private val liveEmoteDeltas = ArrayList<SevenTvEmoteDelta>()
     private var tpGlobalEmotes: List<ChannelEmote> = emptyList()
+    // Counts emote rebuilds, so one finishing after a newer one is dropped.
+    private var emoteGeneration = 0
     private var twitchChannelEmotes: List<ChannelEmote> = emptyList()
     private var twitchGlobalEmotes: List<ChannelEmote> = emptyList()
     /** The viewer's own Twitch emotes from any channel (subs, bits, this channel's follower ones). */
@@ -805,25 +816,33 @@ class StreamViewModel(
             // one state update instead of one per message. Core's ChatTimeline holds
             // the chat rules every app shares (moderation tombstones, sub and raid
             // rows, mentions, room modes); the batch is prepared out here because
-            // the update lambda may run more than once.
-            chatClient.events.batchedEvery().collect { batch ->
-                val changes = chatTimeline.changesFor(
-                    batch,
-                    // Our own name/color/badges, used to dress the self-echo.
-                    onSelfState = { self ->
-                        self.displayName.ifBlank { null }?.let { selfDisplayName = it }
-                        selfColor = self.color
-                        selfBadges = self.badges
-                        // Older sign-ins cannot list their emotes; chat's emote sets can.
-                        if (self.emoteSets.isNotEmpty() && self.emoteSets != selfEmoteSets) {
-                            selfEmoteSets = self.emoteSets
-                            // Before the channel's emotes are in, that load picks the sets up.
-                            if (userEmotesRequested) viewModelScope.launch { loadUserEmotes() }
-                        }
-                    },
-                )
-                if (changes.isNotEmpty()) _state.update { it.withChat(changes) }
-            }
+            // the update lambda may run more than once. Preparing it (emote and
+            // mention matching) runs on Default; the self-state it hands over is
+            // applied back here on Main, where the fields it writes are read.
+            chatClient.events.batchedEvery()
+                .map { batch ->
+                    val selves = ArrayList<ChatEvent.SelfState>(0)
+                    val changes = chatTimeline.changesFor(batch, onSelfState = { selves += it })
+                    changes to selves
+                }
+                .flowOn(Dispatchers.Default)
+                .collect { (changes, selves) ->
+                    selves.forEach(::applySelfState)
+                    if (changes.isNotEmpty()) _chat.update { it.applying(changes) }
+                }
+        }
+    }
+
+    /** Our own name, colour and badges from chat, used to dress the self-echo. */
+    private fun applySelfState(self: ChatEvent.SelfState) {
+        self.displayName.ifBlank { null }?.let { selfDisplayName = it }
+        selfColor = self.color
+        selfBadges = self.badges
+        // Older sign-ins cannot list their emotes; chat's emote sets can.
+        if (self.emoteSets.isNotEmpty() && self.emoteSets != selfEmoteSets) {
+            selfEmoteSets = self.emoteSets
+            // Before the channel's emotes are in, that load picks the sets up.
+            if (userEmotesRequested) viewModelScope.launch { loadUserEmotes() }
         }
     }
 
@@ -945,14 +964,14 @@ class StreamViewModel(
             is ChatSendOutcome.SendMessage -> sendAndEcho(outcome.wireText, outcome.echoText)
             is ChatSendOutcome.Notice -> showNotice(outcome.text)
             // `/user name`: their card, dressed from their latest line here if they have one.
-            is ChatSendOutcome.ShowUser -> openUserCard(ChatUserCard.forLogin(outcome.login, _state.value.chatMessages))
+            is ChatSendOutcome.ShowUser -> openUserCard(ChatUserCard.forLogin(outcome.login, _chat.value.messages))
             ChatSendOutcome.Done -> {}
         }
     }
 
     private fun showNotice(text: String) {
         val row = localNoticeRow("cmd-" + (noticeCounter++).toString(), channelLogin, text, System.currentTimeMillis())
-        _state.update { it.withChat(listOf(ChatChange.Add(row))) }
+        _chat.update { it.applying(listOf(ChatChange.Add(row))) }
     }
 
     /**
@@ -990,8 +1009,8 @@ class StreamViewModel(
             replyParent = replyParent,
             emoteIndex = selfEchoIndex,
         )
-        val echoed = listOf(ChatChange.Add(echo))
-        _state.update { it.withChat(echoed).copy(replyingTo = null) }
+        _chat.update { it.applying(listOf(ChatChange.Add(echo))) }
+        _state.update { it.copy(replyingTo = null) }
     }
 
     /**
@@ -1001,23 +1020,31 @@ class StreamViewModel(
      * prioritizeThirdParty still applies the 7TV > BTTV > FFZ collision order the
      * desktop uses, and the row map follows the same order (channel before global).
      */
-    private fun rebuildEmotes() {
-        val tpChannel = prioritizeThirdParty(tpChannelEmotes, ALL_THIRD_PARTY)
-        val tpGlobal = prioritizeThirdParty(tpGlobalEmotes, ALL_THIRD_PARTY)
-        selfEchoIndex = buildEmoteIndex(tpChannel, tpGlobal, ownTwitchEmotes(twitchChannelEmotes, userTwitchEmotes), twitchGlobalEmotes)
-        val rowEmotes = buildEmoteIndex(tpChannel, tpGlobal).mapValues { it.value.url }
-        val picks = buildPickableEmotes(twitchChannelEmotes, tpChannel, twitchGlobalEmotes, tpGlobal, twitchUser = userTwitchEmotes)
-        _state.update { it.copy(emotes = rowEmotes, pickableEmotes = picks) }
-    }
-
-    /**
-     * [changes] applied to the chat rows and room modes (see [applying]). The phone
-     * has no Mentions tab, so a ping is only highlighted in place.
-     */
-    private fun StreamUiState.withChat(changes: List<ChatChange>): StreamUiState {
-        val before = ChatTimelineState(messages = chatMessages, modes = roomModes)
-        val after = before.applying(changes)
-        return if (after === before) this else copy(chatMessages = after.messages, roomModes = after.modes)
+    private suspend fun rebuildEmotes() {
+        // A big channel's sets run to thousands of emotes, and a live 7TV change
+        // rebuilds all of it, so the work runs on Default. The inputs are read here
+        // on Main; a rebuild overtaken by a newer one is dropped, never published late.
+        val generation = ++emoteGeneration
+        val tpChannelIn = tpChannelEmotes
+        val tpGlobalIn = tpGlobalEmotes
+        val twitchChannel = twitchChannelEmotes
+        val twitchGlobal = twitchGlobalEmotes
+        val twitchUser = userTwitchEmotes
+        val shown = _state.value
+        val built = withContext(Dispatchers.Default) {
+            val tpChannel = prioritizeThirdParty(tpChannelIn, ALL_THIRD_PARTY)
+            val tpGlobal = prioritizeThirdParty(tpGlobalIn, ALL_THIRD_PARTY)
+            val echoIndex = buildEmoteIndex(tpChannel, tpGlobal, ownTwitchEmotes(twitchChannel, twitchUser), twitchGlobal)
+            // Unchanged maps keep their instance, so chat rows keyed on them are not rebuilt.
+            val rowEmotes = buildEmoteIndex(tpChannel, tpGlobal).mapValues { it.value.url }
+                .let { if (it == shown.emotes) shown.emotes else it }
+            val picks = buildPickableEmotes(twitchChannel, tpChannel, twitchGlobal, tpGlobal, twitchUser = twitchUser)
+                .let { if (it == shown.pickableEmotes) shown.pickableEmotes else it }
+            Triple(echoIndex, rowEmotes, picks)
+        }
+        if (generation != emoteGeneration) return
+        selfEchoIndex = built.first
+        _state.update { it.copy(emotes = built.second, pickableEmotes = built.third) }
     }
 
     /** A quality picked in the player: applied now and kept for next time (see [StreamQuality.preferenceFor]). */

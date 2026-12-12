@@ -44,7 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,7 +111,7 @@ import org.koin.core.parameter.parametersOf
 @Composable
 fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
     val viewModel: StreamViewModel = koinViewModel(parameters = { parametersOf(channelLogin) })
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isInPip = LocalIsInPip.current
     val c = PureTvTheme.colors
@@ -140,7 +140,7 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
     val swipe = rememberPlayerSwipeState(isInPip)
     val swipeEnabled = rememberPlayerSwipeGesturesEnabled()
     var chatVisible by remember(state.chatEnabled) { mutableStateOf(state.chatEnabled) }
-    var chatFraction by remember(state.chatFraction) { mutableStateOf(state.chatFraction.coerceIn(0.2f, 0.7f)) }
+    var chatFraction by remember(state.chatFraction) { mutableStateOf(state.chatFraction.coerceIn(MIN_CHAT_SHARE, MAX_CHAT_SHARE)) }
 
     // Immersive fullscreen: hide the system bars so the video fills the screen
     // (including under the camera cutout, which the Activity already opts into via
@@ -176,32 +176,10 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
         viewModel.setChatEnabled(next)
     }
 
-    // One chat panel for both arrangements; only its modifier differs.
+    // One chat panel for both arrangements; only its modifier differs. The rows are
+    // collected inside it, so a chat batch recomposes the panel and nothing else.
     val chatPanel: @Composable (Modifier) -> Unit = { chatModifier ->
-        ChatPanel(
-            messages = state.chatMessages,
-            onSend = viewModel::sendChatMessage,
-            emotes = state.emotes,
-            pickableEmotes = state.pickableEmotes,
-            selfLogin = state.selfLogin,
-            canSend = state.isLoggedIn,
-            textScale = state.chatTextScale,
-            roomModes = state.roomModes,
-            badges = state.badges,
-            showBadges = state.showBadges,
-            replyingTo = state.replyingTo,
-            onReply = viewModel::startReply,
-            onCancelReply = viewModel::cancelReply,
-            userCard = state.userCard,
-            onOpenUserCard = viewModel::openUserCard,
-            onDismissUserCard = viewModel::dismissUserCard,
-            onUploadImage = viewModel::uploadImage,
-            imageUploadProgress = state.imageUploadProgress,
-            imageUploadNoticeSeen = state.imageUploadNoticeSeen,
-            onAcceptImageUploadNotice = viewModel::acceptImageUploadNotice,
-            imageUploads = viewModel.imageUploads,
-            modifier = chatModifier,
-        )
+        StreamChatPanel(viewModel = viewModel, state = state, modifier = chatModifier)
     }
     var draggingDivider by remember { mutableStateOf(false) }
 
@@ -224,7 +202,13 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
             .navigationBarsPadding(),
         player = { playerModifier ->
             PlayerArea(
-                state = state,
+                playableUrl = state.playableUrl,
+                lowLatency = state.lowLatency,
+                playbackError = state.playbackError,
+                quality = state.quality,
+                audioNormalizer = state.audioNormalizer,
+                adBlockStatus = state.adBlockStatus,
+                viewerCount = state.streamInfo?.viewerCount?.toLong(),
                 fullscreen = fullscreen,
                 chatVisible = chatVisible,
                 resizeMode = resizeMode,
@@ -259,7 +243,7 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                             },
                             onDragCancel = { draggingDivider = false },
                         ) { _, dragAmount ->
-                            chatFraction = (chatFraction - dragAmount / widthPx).coerceIn(0.2f, 0.7f)
+                            chatFraction = (chatFraction - dragAmount / widthPx).coerceIn(MIN_CHAT_SHARE, MAX_CHAT_SHARE)
                         }
                     },
             )
@@ -287,6 +271,44 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                 chatPanel(Modifier.fillMaxSize())
             }
         },
+    )
+}
+
+/** The landscape chat pane's share of the width, as far as the divider goes. */
+private const val MIN_CHAT_SHARE = 0.2f
+private const val MAX_CHAT_SHARE = 0.7f
+
+/**
+ * The stream's chat panel. It collects the chat rows itself: they change about
+ * ten times a second in a busy channel, and collected at the screen they
+ * recomposed the player and its chrome with every batch.
+ */
+@Composable
+private fun StreamChatPanel(viewModel: StreamViewModel, state: StreamUiState, modifier: Modifier) {
+    val chat by viewModel.chat.collectAsStateWithLifecycle()
+    ChatPanel(
+        messages = chat.messages,
+        onSend = viewModel::sendChatMessage,
+        emotes = state.emotes,
+        pickableEmotes = state.pickableEmotes,
+        selfLogin = state.selfLogin,
+        canSend = state.isLoggedIn,
+        textScale = state.chatTextScale,
+        roomModes = chat.modes,
+        badges = state.badges,
+        showBadges = state.showBadges,
+        replyingTo = state.replyingTo,
+        onReply = viewModel::startReply,
+        onCancelReply = viewModel::cancelReply,
+        userCard = state.userCard,
+        onOpenUserCard = viewModel::openUserCard,
+        onDismissUserCard = viewModel::dismissUserCard,
+        onUploadImage = viewModel::uploadImage,
+        imageUploadProgress = state.imageUploadProgress,
+        imageUploadNoticeSeen = state.imageUploadNoticeSeen,
+        onAcceptImageUploadNotice = viewModel::acceptImageUploadNotice,
+        imageUploads = viewModel.imageUploads,
+        modifier = modifier,
     )
 }
 
@@ -365,7 +387,13 @@ private fun ChannelHeaderRow(channel: com.puretv.twitch.core.model.ChannelInfo, 
 
 @Composable
 private fun PlayerArea(
-    state: StreamUiState,
+    playableUrl: String?,
+    lowLatency: Boolean,
+    playbackError: String?,
+    quality: StreamQuality,
+    audioNormalizer: Boolean,
+    adBlockStatus: com.puretv.twitch.core.adblock.AdBlockStatus,
+    viewerCount: Long?,
     fullscreen: Boolean,
     chatVisible: Boolean,
     resizeMode: Int,
@@ -399,7 +427,7 @@ private fun PlayerArea(
     Box(modifier = modifier.background(Color.Black).playerSwipeGestures(swipe, enabled = swipeEnabled && !isInPip)) {
         // In PiP the controller is hidden too: the small window is video only.
         PlayerSurface(
-            playableUrl = state.playableUrl,
+            playableUrl = playableUrl,
             useController = !isInPip,
             resizeMode = resizeMode,
             // Double-tap the video to toggle fill/fit, but only in fullscreen where
@@ -407,9 +435,9 @@ private fun PlayerArea(
             onDoubleTap = { if (fullscreen) onToggleFill() },
             onControlsVisibilityChanged = { controlsVisible = it },
             metadata = metadata,
-            lowLatency = state.lowLatency,
+            lowLatency = lowLatency,
             ticket = playTicket,
-            showBuffering = state.playbackError == null,
+            showBuffering = playbackError == null,
             bufferingSize = if (isInPip) 36.dp else 80.dp,
             modifier = Modifier.fillMaxSize(),
         )
@@ -419,7 +447,7 @@ private fun PlayerArea(
             // Resolution failed: keep the error + Retry + Back visible always (do
             // NOT auto-hide) so the user can recover. It fades in over the video
             // and out again on a successful retry, rather than cutting.
-            val error = state.playbackError
+            val error = playbackError
             val lastError = remember { arrayOf("") }
             if (error != null) lastError[0] = error
             AnimatedVisibility(
@@ -462,13 +490,13 @@ private fun PlayerArea(
                         PlayerBackButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).then(topInset).padding(6.dp))
 
                         PlayerControlsGroup(
-                            quality = state.quality,
+                            quality = quality,
                             onSelectQuality = onSelectQuality,
                             chatVisible = chatVisible,
                             fullscreen = fullscreen,
                             fillScreen = fillScreen,
                             onToggleChat = onToggleChat,
-                            audioNormalizer = state.audioNormalizer,
+                            audioNormalizer = audioNormalizer,
                             onToggleAudioNormalizer = onToggleAudioNormalizer,
                             onToggleFill = onToggleFill,
                             onToggleFullscreen = onToggleFullscreen,
@@ -476,15 +504,15 @@ private fun PlayerArea(
                         )
 
                         AdBlockPill(
-                            status = state.adBlockStatus,
+                            status = adBlockStatus,
                             onClick = {},
                             modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
                         )
 
                         // The only viewer count on the watch screen (see ChannelHeaderRow).
-                        state.streamInfo?.let { info ->
+                        viewerCount?.let { count ->
                             LivePill(
-                                trailing = formatViewerCount(info.viewerCount.toLong()),
+                                trailing = formatViewerCount(count),
                                 pulse = false,
                                 rollCount = true,
                                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
