@@ -147,10 +147,16 @@ class HomeViewModel(
     private val followedLiveFor: (suspend (userId: String) -> List<StreamInfo>)? = null,
     /** Bumped when a follow changes, here or on twitch.tv (FollowStatus.changes). */
     private val followChanges: Flow<Int> = emptyFlow(),
+    /** Wall-clock millis, for deciding when the page is stale. */
+    private val now: () -> Long = System::currentTimeMillis,
 ) : DesktopViewModel() {
     // Seeded from the in-memory session flag so a signed-in cold start never
-    // flashes the signed-out layout before the first emission.
-    private val _state = MutableStateFlow(HomeUiState(isLoggedIn = settingsStore.isLoggedIn))
+    // flashes the signed-out layout before the first emission, and with any directory
+    // already fetched, so a cached Home shows its cards from the first frame (and an
+    // uncached one its skeleton, never an empty page).
+    private val _state = streamRepository.topStreams.value.let { cached ->
+        MutableStateFlow(HomeUiState(isLoggedIn = settingsStore.isLoggedIn, topStreams = cached, isLoading = cached.isEmpty()))
+    }
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
 
     // Live status of followed channels: PureTV follows, plus Twitch follows while
@@ -162,8 +168,14 @@ class HomeViewModel(
     // the load in flight instead of racing it.
     private var loadJob: Job? = null
 
+    // When the last load finished, or null before the first one has.
+    @Volatile private var loadedAt: Long? = null
+
     init {
-        load(showSkeleton = true)
+        // The repository keeps the last directory it fetched. With streams already in hand
+        // (Home opened again, or another window loaded them) the page shows them at once and
+        // refreshes underneath, instead of putting skeletons over cards it could show.
+        load(showSkeleton = streamRepository.topStreams.value.isEmpty())
         scope.launch {
             combine(
                 streamRepository.topStreams,
@@ -262,12 +274,23 @@ class HomeViewModel(
 
     fun refresh() = load(showSkeleton = false)
 
+    /**
+     * Home was shown again. The view model lives as long as the window (App holds it), so
+     * coming back is instant; it refreshes quietly, with no skeleton, only once what it
+     * shows is older than [STALE_MS].
+     */
+    fun refreshIfStale() {
+        val at = loadedAt ?: return // the first load is still in flight
+        if (now() - at >= STALE_MS && loadJob?.isActive != true) refresh()
+    }
+
     private fun load(showSkeleton: Boolean) {
         loadJob?.cancel()
         loadJob = scope.launch {
             if (showSkeleton) _state.update { it.copy(isLoading = true) }
             loadDirectory()
             refreshFollowedLive()
+            loadedAt = now()
             _state.update { it.copy(isLoading = false) }
         }
     }
@@ -301,6 +324,9 @@ class HomeViewModel(
     private companion object {
         // Enough to fill the shelf on a wide window; Browse has the full list.
         const val HOME_CATEGORY_COUNT = 12
+
+        /** Older than this, returning to Home refreshes the directory underneath it. */
+        const val STALE_MS = 60_000L
     }
 }
 

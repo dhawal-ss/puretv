@@ -21,6 +21,7 @@ import com.puretv.twitch.desktop.ui.components.Skeleton
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -66,10 +67,15 @@ import org.koin.core.Koin
  * there is nothing real to put in either.
  */
 @Composable
-fun BrowseContent(koin: Koin, onOpenCategory: (gameId: String, gameName: String) -> Unit) {
-    val viewModel = rememberDesktopViewModel { koin.get<BrowseViewModel>() }
+fun BrowseContent(
+    koin: Koin,
+    onOpenCategory: (gameId: String, gameName: String) -> Unit,
+    // App holds both for the window, so coming back from a category keeps the loaded pages
+    // and the scroll position instead of starting over at the top.
+    viewModel: BrowseViewModel = rememberDesktopViewModel { koin.get<BrowseViewModel>() },
+    gridState: LazyGridState = rememberLazyGridState(),
+) {
     val state by viewModel.state.collectAsState()
-    val gridState = rememberLazyGridState()
     // Two rows from the end, ask for the next page (signed in; see BrowseViewModel).
     LaunchedEffect(gridState) {
         snapshotFlow {

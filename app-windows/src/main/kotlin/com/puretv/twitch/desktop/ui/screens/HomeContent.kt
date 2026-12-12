@@ -76,7 +76,8 @@ import com.puretv.twitch.desktop.ui.components.expressiveClickable
 import com.puretv.twitch.desktop.ui.components.formatViewerCount
 import com.puretv.twitch.desktop.ui.components.prewarmStreamOnHover
 import com.puretv.twitch.desktop.ui.components.rememberFollowControl
-import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.LaunchedEffect
 import com.puretv.twitch.desktop.ui.components.channelWindowMenu
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
@@ -112,23 +113,29 @@ import org.koin.core.Koin
 @Composable
 fun HomeContent(
     koin: Koin,
+    // Held by App for the window's lifetime, with the grid's scroll and the entrance ledger, so
+    // coming back to Home is instant: same cards, same scroll position, no second cascade.
+    viewModel: HomeViewModel,
+    gridState: LazyGridState,
+    stagger: StaggerLedger,
     onOpenChannel: (String) -> Unit,
     onResumeVod: (VodLaunch) -> Unit,
     onOpenCategory: (gameId: String, gameName: String) -> Unit,
     onOpenBrowse: () -> Unit,
     onSignIn: () -> Unit,
 ) {
-    val viewModel = rememberDesktopViewModel { koin.get<HomeViewModel>() }
     val state by viewModel.state.collectAsState()
+    // Each visit: refresh underneath if what is shown is over a minute old.
+    LaunchedEffect(viewModel) { viewModel.refreshIfStale() }
 
     val flipOrigin = remember { koin.get<FlipOrigin>() }
     val watchStore = remember { koin.get<WatchProgressStore>() }
     val progressMap by watchStore.progress.collectAsState()
     val continueItems = remember(progressMap) { watchStore.continueWatching() }
 
-    val stagger = remember { StaggerLedger() }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = STREAM_CARD_MIN_WIDTH),
+        state = gridState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 40.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),

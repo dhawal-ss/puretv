@@ -209,6 +209,7 @@ fun App(
     val settingsStore = remember { koin.get<DesktopSettingsStore>() }
     val settings by settingsStore.settings.collectAsState()
     val railVm = rememberDesktopViewModel { koin.get<FollowedRailViewModel>() }
+    val retained = rememberRetainedScreens(koin)
     val followChanges = remember { koin.get<FollowStatus>().changes }
     LaunchedEffect(railVm, windowVisible) {
         if (!windowVisible) return@LaunchedEffect
@@ -576,6 +577,9 @@ fun App(
                                 Route.Top -> RouteTransition(routeKey, direction) { when (destination) {
                                     Destination.HOME -> HomeContent(
                                         koin = koin,
+                                        viewModel = retained.home(),
+                                        gridState = retained.homeGrid,
+                                        stagger = retained.homeStagger,
                                         onOpenChannel = { login -> openChannel(login) },
                                         onResumeVod = { launch -> route = Route.Vod(launch) },
                                         onOpenCategory = { gameId, gameName -> openCategory(gameId, gameName) },
@@ -593,8 +597,14 @@ fun App(
                                             openChannel(login)
                                         },
                                         onSignIn = { destination = Destination.ACCOUNT },
+                                        gridState = retained.followingGrid,
                                     )
-                                    Destination.BROWSE -> BrowseContent(koin = koin, onOpenCategory = { gameId, gameName -> openCategory(gameId, gameName) })
+                                    Destination.BROWSE -> BrowseContent(
+                                        koin = koin,
+                                        onOpenCategory = { gameId, gameName -> openCategory(gameId, gameName) },
+                                        viewModel = retained.browse(),
+                                        gridState = retained.browseGrid,
+                                    )
                                     Destination.SEARCH -> SearchContent(
                                         koin = koin,
                                         onOpenChannel = { login ->

@@ -170,3 +170,77 @@ class HomeSignedOutTest {
         s.vm.dispose()
     }
 }
+
+/** Coming back to Home: cached cards at once, and a quiet refresh only once they are stale. */
+class HomeReturnTest {
+    private val tmp: File = Files.createTempDirectory("home-return-test").toFile()
+
+    @AfterTest fun cleanup() { tmp.deleteRecursively() }
+
+    private val gqlStreams =
+        """{"data":{"streams":{"edges":[{"cursor":"c1","node":{"id":"1","type":"live","viewersCount":5,""" +
+            """"broadcaster":{"id":"10","login":"caseoh_","displayName":"caseoh_"}}}],"pageInfo":{"hasNextPage":false}}}}"""
+
+    private class Built(val vm: HomeViewModel, val streamCalls: () -> Int)
+
+    private fun build(now: () -> Long, preload: Boolean): Built {
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val engine = MockEngine { request ->
+            val body = (request.body as? io.ktor.http.content.TextContent)?.text.orEmpty()
+            if (request.url.host == "gql.twitch.tv" && !body.contains("games(")) calls.incrementAndGet()
+            respond(if (request.url.host == "gql.twitch.tv" && !body.contains("games(")) gqlStreams else """{"data":{}}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+        val client = buildKtorClient(engine)
+        val tokenHolder = TokenHolder()
+        val settings = DesktopSettingsStore(tokenHolder, File(tmp, "settings").apply { mkdirs() })
+        val api = TwitchApiClient(client) { tokenHolder.current() }
+        val directory = TwitchGqlDirectoryClient(client)
+        val streams = StreamRepository(api, StreamResolver(client, TwitchGqlClient(client)), directory)
+        if (preload) runBlocking { streams.refreshTopStreams() }
+        val vm = HomeViewModel(
+            streamRepository = streams,
+            channelRepository = ChannelRepository(api, directory),
+            followStore = FollowStore(File(tmp, "follows").apply { mkdirs() }),
+            settingsStore = settings,
+            now = now,
+        )
+        return Built(vm, calls::get)
+    }
+
+    private fun <T> StateFlow<T>.awaitMatching(predicate: (T) -> Boolean): T =
+        runBlocking { withTimeout(5_000) { first(predicate) } }
+
+    @Test fun aCachedDirectoryShowsAtOnceWithNoSkeleton() {
+        val b = build(now = { 0L }, preload = true)
+        val first = b.vm.state.value
+        assertFalse(first.isLoading, "skeletons over cards it already has")
+        assertEquals(listOf("caseoh_"), first.topStreams.map { it.userLogin })
+        b.vm.dispose()
+    }
+
+    @Test fun anEmptyCacheStartsOnTheSkeleton() {
+        val b = build(now = { 0L }, preload = false)
+        assertTrue(b.vm.state.value.isLoading)
+        b.vm.state.awaitMatching { !it.isLoading && it.topStreams.isNotEmpty() }
+        b.vm.dispose()
+    }
+
+    @Test fun returningRefreshesOnlyOnceStale() {
+        var clock = 1_000_000L
+        val b = build(now = { clock }, preload = false)
+        b.vm.state.awaitMatching { !it.isLoading && it.topStreams.isNotEmpty() }
+        val loads = b.streamCalls()
+
+        clock += 30_000
+        b.vm.refreshIfStale()
+        Thread.sleep(200)
+        assertEquals(loads, b.streamCalls(), "half a minute old: nothing to do")
+
+        clock += 31_000
+        b.vm.refreshIfStale()
+        runBlocking { withTimeout(5_000) { while (b.streamCalls() == loads) kotlinx.coroutines.delay(10) } }
+        // Quietly: the cards stay up, no skeleton.
+        assertFalse(b.vm.state.value.isLoading)
+        b.vm.dispose()
+    }
+}
