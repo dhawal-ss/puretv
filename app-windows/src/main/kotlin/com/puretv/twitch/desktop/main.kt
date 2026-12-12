@@ -48,6 +48,14 @@ import com.puretv.twitch.desktop.platform.Diagnostics
 import com.puretv.twitch.desktop.platform.SingleInstance
 import com.puretv.twitch.desktop.platform.TimingFileSink
 import com.puretv.twitch.desktop.platform.WindowsNative
+import com.puretv.twitch.desktop.platform.WindowTransitions
+import com.puretv.twitch.desktop.platform.HostOs
+import com.puretv.twitch.desktop.player.RtxCrashSentinel
+import com.puretv.twitch.desktop.ui.MainWindowPlacement
+import com.puretv.twitch.desktop.ui.MainWindowState
+import com.puretv.twitch.desktop.ui.MainWindowStore
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.window.WindowPlacement
 import com.puretv.twitch.desktop.platform.LoginStartup
 import com.puretv.twitch.desktop.player.LocalStreamProxy
 import com.puretv.twitch.desktop.player.DesktopPlayerProvider
@@ -166,6 +174,21 @@ fun main(args: Array<String>) {
         }
     }
 
+    // The last session ended while VLC played through RTX Video and never got to stop it:
+    // most likely the GPU driver fault this guards against (see RtxCrashSentinel). Turn off
+    // what was in use before any player is built, and say so once.
+    val rtxNotice = RtxCrashSentinel.shared.takeLeftover()?.let { left ->
+        val now = settingsStore.settings.value
+        val srOff = left.superResolution && now.rtxSuperResolution
+        val hdrOff = left.hdr && now.rtxHdr
+        if (!srOff && !hdrOff) return@let null
+        settingsStore.updateSettings { it.copy(rtxSuperResolution = it.rtxSuperResolution && !srOff, rtxHdr = it.rtxHdr && !hdrOff) }
+        TimingLog.log("player.rtx_sentinel", 0, "sr_off=$srOff hdr_off=$hdrOff")
+        rtxOffNotice(srOff, hdrOff)
+    }
+    // Where the main window was left (see MainWindowState).
+    val mainWindowStore = MainWindowStore()
+
     val playerProvider = koinApp.koin.get<DesktopPlayerProvider>()
     // Lazy for the same reason as the monitor: the proxy needs the HTTP stack. It is
     // first touched once the window is up (its start below); every way to a stream
@@ -200,10 +223,14 @@ fun main(args: Array<String>) {
         runCatching { koinApp.koin.get<ViewerHistoryStore>().flush() }
         // A lost write here would announce the same streams again on the next start.
         runCatching { koinApp.koin.get<LiveNotifyFileStore>().flush() }
+        runCatching { mainWindowStore.flush() }
         if (localStreamProxyLazy.isInitialized()) runCatching { runBlocking { localStreamProxy.stop() } }
         runCatching { playerProvider.releaseIfCreated() }
         runCatching { VlcPlayer.awaitAllReleased(3_000) }
         runCatching { vlcEngines.releaseIfBuilt() }
+        // A normal quit: whatever played through RTX Video was stopped, not cut off.
+        runCatching { RtxCrashSentinel.shared.clear() }
+        runCatching { TimingFileSink.drain(1_000) }
     })
 
     // Create icon once before the Compose application loop so it isn't
@@ -217,7 +244,20 @@ fun main(args: Array<String>) {
     val startHidden = LoginStartup.BACKGROUND_ARG in args && isTraySupported
 
     application {
-        val windowState: WindowState = rememberWindowState(width = 1280.dp, height = 720.dp)
+        // Opens as it was left: maximized the first time, then where and how the viewer left
+        // it. Size and place are applied while the window is still hidden, so a maximized
+        // start shows no smaller frame first, and un-maximizing returns to the saved size.
+        val launch = remember {
+            val primary = runCatching {
+                PopoutLayout.workArea(java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration)
+            }.getOrNull()
+            MainWindowPlacement.resolve(mainWindowStore.load(), PopoutLayout.screenWorkAreas(), primary, HostOs.current)
+        }
+        val windowState: WindowState = rememberWindowState(
+            placement = if (launch.maximized) WindowPlacement.Maximized else WindowPlacement.Floating,
+            position = WindowPosition(launch.bounds.x.dp, launch.bounds.y.dp),
+            size = DpSize(launch.bounds.width.dp, launch.bounds.height.dp),
+        )
         val settings by settingsStore.settings.collectAsState()
         var windowVisible by remember { mutableStateOf(!startHidden) }
         var frontRequests by remember { mutableIntStateOf(0) }
@@ -313,7 +353,10 @@ fun main(args: Array<String>) {
         if (isTraySupported) {
             // The icon is added to the system tray as Tray enters composition; this runs
             // right after, so a go-live toast that had nowhere to go yet appears now.
-            LaunchedEffect(Unit) { notifier.flushPending() }
+            LaunchedEffect(Unit) {
+                notifier.flushPending()
+                rtxNotice?.let { trayState.sendNotification(Notification("RTX Video turned off", it)) }
+            }
             Tray(
                 icon = trayIcon,
                 state = trayState,
@@ -348,6 +391,54 @@ fun main(args: Array<String>) {
             remember(window) {
                 WindowChrome.styleNativeFrame(window)
                 WindowChrome.darkGround(window)
+                // Before the first show: a window that opens maximized must already have the
+                // frame Windows maximizes with, or it shows a frame-wide gap round it until
+                // the style change below catches up. The call after the show stays as a retry.
+                if (WindowChrome.customFrame() && windowVisible) {
+                    runCatching { if (!window.isDisplayable) window.addNotify() }
+                    WindowsNative.enableBorderlessSnap(window)
+                }
+            }
+            // Without a tray there is nowhere for a toast: the title bar says it instead.
+            LaunchedEffect(windowVisible) {
+                if (windowVisible && rtxNotice != null && !isTraySupported) registry.postNotice("RTX Video was turned off after an unexpected shutdown")
+            }
+            DisposableEffect(window) {
+                var current = MainWindowState.of(launch.normal, launch.maximized)
+                mainWindowStore.remember(current)
+                val writeSoon = javax.swing.Timer(MAIN_WINDOW_SAVE_DELAY_MS) { mainWindowStore.save() }.apply { isRepeats = false }
+                fun record() {
+                    // Fullscreen and the mini player are not places: what was noted before them stays.
+                    if (WindowTransitions.takenOver(window)) return
+                    val state = window.extendedState
+                    if (state and Frame.ICONIFIED != 0) return
+                    val next = when {
+                        state and Frame.MAXIMIZED_BOTH == Frame.MAXIMIZED_BOTH -> current.copy(maximized = true)
+                        WindowBoundsGate.shouldSave(state, window.x, window.y) ->
+                            MainWindowState(window.x, window.y, window.width, window.height, maximized = false)
+                        else -> return
+                    }
+                    if (next == current) return
+                    current = next
+                    mainWindowStore.remember(next)
+                    writeSoon.restart()
+                }
+                val track = object : ComponentAdapter() {
+                    override fun componentMoved(e: ComponentEvent) = record()
+                    override fun componentResized(e: ComponentEvent) = record()
+                }
+                val states = java.awt.event.WindowStateListener { record() }
+                window.addComponentListener(track)
+                window.addWindowStateListener(states)
+                // The place a fullscreen or mini change settles back into is noted once it is there.
+                val stopWatching = WindowTransitions.onSettled { if (it === window) record() }
+                onDispose {
+                    window.removeComponentListener(track)
+                    window.removeWindowStateListener(states)
+                    stopWatching()
+                    writeSoon.stop()
+                    mainWindowStore.save()
+                }
             }
             DisposableEffect(window) {
                 AppWindows.add(window)
@@ -356,7 +447,7 @@ fun main(args: Array<String>) {
             DisposableEffect(window) {
                 // Parked (-32000) or iconified positions are ignored, so this is always a real spot.
                 fun note() {
-                    if (WindowBoundsGate.shouldSave(window.extendedState, window.x, window.y)) {
+                    if (WindowBoundsGate.shouldSave(window.extendedState, window.x, window.y) && !WindowTransitions.takenOver(window)) {
                         lastNormalPosition[0] = java.awt.Point(window.x, window.y)
                     }
                 }
@@ -461,6 +552,22 @@ fun main(args: Array<String>) {
 }
 
 private const val WINDOW_TITLE = PRIMARY_WINDOW_TITLE
+
+/** How long after the last move or resize the main window's place is written. */
+private const val MAIN_WINDOW_SAVE_DELAY_MS = 500
+
+/** The toast after the RTX Video sentinel turned something off (see main). */
+private fun rtxOffNotice(superResolution: Boolean, hdr: Boolean): String {
+    val both = superResolution && hdr
+    val what = when {
+        both -> "RTX Video Super Resolution and HDR were"
+        superResolution -> "RTX Video Super Resolution was"
+        else -> "RTX Video HDR was"
+    }
+    val it = if (both) "they are" else "it is"
+    val them = if (both) "them" else "it"
+    return "PureTV did not close normally last time while $what on, so $it off for now. You can turn $them back on in Settings."
+}
 
 /** Windows reports a minimized window at about -32000; anything at or below this is parked, not a place. */
 private const val PARKED_BELOW = -30_000
