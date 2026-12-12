@@ -241,6 +241,7 @@ private fun CategoryBoxArt(gameId: String, displayName: String) {
                 color = c.surfaceHigh,
                 borderWidth = 3.dp,
                 borderColor = c.surface,
+                bouncy = false,
             ),
     ) {
         CoverImage(imageUrl = null, seed = gameId, contentDescription = displayName, modifier = Modifier.fillMaxSize())

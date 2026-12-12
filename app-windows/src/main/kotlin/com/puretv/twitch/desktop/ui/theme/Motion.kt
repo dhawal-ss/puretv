@@ -184,6 +184,16 @@ object PureTvMotion {
     fun morphFloat(): FiniteAnimationSpec<Float> = if (reduced) snap() else MorphSpringFloat
 
     /**
+     * The morph spring's speed without its overshoot (critically damped), for corners on
+     * large surfaces: on a card the bounce reads as a wobble rather than as elastic.
+     */
+    val SettleSpringFloat: SpringSpec<Float> =
+        spring(dampingRatio = 1f, stiffness = SpatialFastStiffness, visibilityThreshold = ScaleThreshold)
+
+    /** [SettleSpringFloat] as a spec that respects [reduced]. */
+    fun settleFloat(): FiniteAnimationSpec<Float> = if (reduced) snap() else SettleSpringFloat
+
+    /**
      * Fast effects spring for hover colour and focus. Interruptible, so sweeping the
      * pointer across a grid never leaves a trail of cards finishing a fixed-length tween.
      * Not snapped when [reduced]: like [fade], it carries no motion.

@@ -200,6 +200,7 @@ internal fun GameTile(
                     interaction = interaction,
                     restRadius = shapes.card,
                     hoverRadius = shapes.cardMorph,
+                    bouncy = false,
                 ),
         ) {
             CoverImage(
