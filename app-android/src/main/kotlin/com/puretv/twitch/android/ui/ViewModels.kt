@@ -697,6 +697,7 @@ class StreamViewModel(
         onFirstFrame = { openTiming.mark("first_frame") },
         onGaveUp = { onPlaybackGaveUp() },
         quality = { appliedQuality },
+        onNetworkBack = { newSession -> onNetworkBack(newSession) },
     )
     private var freshSessionRetries = 0
 
@@ -887,6 +888,15 @@ class StreamViewModel(
                 _state.update { it.copy(playbackError = STOPPED_PLAYING) }
             }
         }
+    }
+
+    /**
+     * The network came back. A stream that failed during the drop starts again with a
+     * fresh session, and chat redials now instead of waiting out its backoff.
+     */
+    private fun onNetworkBack(newSession: Boolean) {
+        if (newSession) retry()
+        chatClient.redialNow()
     }
 
     /** Starts a reply to [message] (a double-tap, or Reply on the user card). */

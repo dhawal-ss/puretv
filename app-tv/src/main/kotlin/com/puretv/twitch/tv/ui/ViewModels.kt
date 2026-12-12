@@ -1347,6 +1347,16 @@ class StreamViewModel(
         }
     }
 
+    /**
+     * The network came back. A stream that failed during the drop starts again with a
+     * fresh session, and chat redials now instead of waiting out its backoff.
+     */
+    fun onNetworkBack(newSession: Boolean) {
+        if (inBackground) return
+        if (newSession) retry()
+        chatClient.redialNow()
+    }
+
     /** The player put this stream's first frame on screen (local timing only). */
     fun onFirstFrame(generation: Int) {
         // Only the stream of the channel on screen counts: the previous channel's picture

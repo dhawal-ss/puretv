@@ -44,6 +44,18 @@ class TwitchChatClient(
     val events: Flow<ChatEvent> = _events.asSharedFlow()
 
     private val outbox = Channel<String>(capacity = Channel.UNLIMITED)
+
+    // Wakes a connection that is waiting out its reconnect backoff (see redialNow).
+    private val redial = Channel<Unit>(Channel.CONFLATED)
+
+    /**
+     * The device's network came back. A connection waiting out its reconnect
+     * backoff dials now, starting the backoff over, rather than sleeping up to a
+     * minute with the network already back. A connected socket is left alone.
+     */
+    fun redialNow() {
+        redial.trySend(Unit)
+    }
     private val rateLimiter = ChatRateLimiter()
     private var connectionJob: kotlinx.coroutines.Job? = null
     private var currentChannel: String? = null
@@ -94,6 +106,8 @@ class TwitchChatClient(
             while (isActive) {
                 val (latestToken, latestUser) = credentials?.let { ask -> runCatching { ask() }.getOrNull() } ?: (token to username)
                 val login = ChatLogin.choose(latestToken, latestUser, rejectedToken)
+                // A redial asked for while connected is old news by the next drop.
+                redial.tryReceive()
                 var welcomed = false
                 var loginRejected = false
                 try {
@@ -179,8 +193,8 @@ class TwitchChatClient(
                 if (welcomed) backoffMs = INITIAL_BACKOFF_MS
                 // Socket dropped (clean close, RECONNECT, idle, or error) — back off and redial.
                 _events.emit(ChatEvent.ConnectionState(connected = false, reason = "reconnecting"))
-                delay(backoffMs + Random.nextLong(0, BACKOFF_JITTER_MS))
-                backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
+                val woken = withTimeoutOrNull(backoffMs + Random.nextLong(0, BACKOFF_JITTER_MS)) { redial.receive() } != null
+                backoffMs = if (woken) INITIAL_BACKOFF_MS else (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
             }
         }
     }

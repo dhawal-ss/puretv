@@ -104,6 +104,8 @@ class TwitchPlayer(
         val onFirstFrame: () -> Unit,
         val onGaveUp: (PlaybackException) -> Unit,
         val quality: () -> StreamQuality?,
+        /** The network came back; with true, the stream had failed and wants a fresh session. */
+        val onNetworkBack: (newSession: Boolean) -> Unit = {},
     )
 
     // Stream tickets and VOD owners share one claim, so a stream stacked on a VOD
@@ -120,6 +122,7 @@ class TwitchPlayer(
         stop()
         onFirstFrame = null
         onGaveUp = null
+        onNetworkBack = null
         return true
     }
 
@@ -142,7 +145,10 @@ class TwitchPlayer(
     private var _exoPlayer: ExoPlayer? = null
 
     val exoPlayer: ExoPlayer
-        get() = _exoPlayer ?: buildPlayer().also { _exoPlayer = it }
+        get() = _exoPlayer ?: buildPlayer().also {
+            _exoPlayer = it
+            networkWatcher.start()
+        }
 
     /** Whether a player exists and is playing. Unlike [exoPlayer], never builds one. */
     val isPlayingIfBuilt: Boolean
@@ -236,6 +242,50 @@ class TwitchPlayer(
      */
     @Volatile var onGaveUp: ((PlaybackException) -> Unit)? = null
 
+    /** Set from the playing stream's ticket: the network came back (see [onNetworkReturn]). */
+    @Volatile var onNetworkBack: ((newSession: Boolean) -> Unit)? = null
+
+    private val networkWatcher = NetworkReturnWatcher(context, ::onNetworkReturn)
+
+    /**
+     * The network came back or changed. A stream that failed meanwhile starts again
+     * rather than sitting on its error (a live one through its screen, for a fresh
+     * session, since its signed URL may have expired), and the screen is told so chat
+     * can redial too. A healthy player is left to ExoPlayer.
+     */
+    private fun onNetworkReturn(firstReport: Boolean) {
+        val player = _exoPlayer ?: return
+        val action = networkBackAction(
+            firstReport = firstReport,
+            hasMedia = player.mediaItemCount > 0,
+            failed = player.playerError != null,
+            isVod = isVod,
+        )
+        val callback = onNetworkBack
+        if (action.player != PlayerOnNetworkBack.NOTHING) {
+            mainHandler.removeCallbacks(retryRunnable)
+            errorRetries = 0
+            if (action.player == PlayerOnNetworkBack.PREPARE || callback == null) player.prepare()
+        }
+        if (action.player == PlayerOnNetworkBack.NEW_SESSION || action.redialChat) {
+            callback?.invoke(action.player == PlayerOnNetworkBack.NEW_SESSION)
+        }
+    }
+
+    /**
+     * Background play keeps streaming with the screen off (issue #27). A foreground
+     * service alone holds no wake or Wi-Fi lock, so without them the CPU or radio
+     * dozes and the stream stalls a few minutes in. On screen they only cost
+     * battery, so they are held while the app is in the background, and ExoPlayer
+     * holds them only while actually playing.
+     */
+    @Volatile private var backgroundWakeLocks = false
+
+    fun setBackgroundWakeLocks(enabled: Boolean) {
+        backgroundWakeLocks = enabled
+        _exoPlayer?.setWakeMode(if (enabled) C.WAKE_MODE_NETWORK else C.WAKE_MODE_NONE)
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val retryRunnable = Runnable { _exoPlayer?.prepare() }
 
@@ -308,6 +358,7 @@ class TwitchPlayer(
         if (ticket != null) {
             onFirstFrame = ticket.onFirstFrame
             onGaveUp = ticket.onGaveUp
+            onNetworkBack = ticket.onNetworkBack
             // The shared player carries the last stream's quality and audio-only flags;
             // a stream taking it back from another one restores its own.
             if (ownership.claim(ticket)) ticket.quality()?.let(::setQuality)
@@ -342,6 +393,8 @@ class TwitchPlayer(
         owner: Any? = null,
     ) {
         owner?.let(ownership::claim)
+        // A failed VOD is prepared again by the player itself; the stream screen below is not told.
+        onNetworkBack = null
         errorRetries = 0
         mainHandler.removeCallbacks(retryRunnable)
         mainHandler.removeCallbacks(latencySample)
@@ -474,6 +527,7 @@ class TwitchPlayer(
      * never touches a released player.
      */
     fun release() {
+        networkWatcher.stop()
         mainHandler.removeCallbacks(retryRunnable)
         mainHandler.removeCallbacks(latencySample)
         _exoPlayer?.release()

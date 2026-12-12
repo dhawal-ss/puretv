@@ -113,7 +113,10 @@ class TvPlayer(
     private var _exoPlayer: ExoPlayer? = null
 
     val exoPlayer: ExoPlayer
-        get() = _exoPlayer ?: buildPlayer().also { _exoPlayer = it }
+        get() = _exoPlayer ?: buildPlayer().also {
+            _exoPlayer = it
+            networkWatcher.start()
+        }
 
     // "Even out loud and quiet audio". The flag outlives the player; each built
     // player gets its own processor, primed from it.
@@ -201,6 +204,36 @@ class TvPlayer(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val retryRunnable = Runnable { _exoPlayer?.prepare() }
+
+    /** Set by the stream screen: the network came back (see [onNetworkReturn]). */
+    @Volatile var onNetworkBack: ((newSession: Boolean) -> Unit)? = null
+
+    private val networkWatcher = NetworkReturnWatcher(context, ::onNetworkReturn)
+
+    /**
+     * The network came back or changed. A stream that failed meanwhile starts again
+     * rather than sitting on its error (a live one through its screen, for a fresh
+     * session, since its signed URL may have expired), and the screen is told so chat
+     * can redial too. A healthy player is left to ExoPlayer.
+     */
+    private fun onNetworkReturn(firstReport: Boolean) {
+        val player = _exoPlayer ?: return
+        val action = networkBackAction(
+            firstReport = firstReport,
+            hasMedia = player.mediaItemCount > 0,
+            failed = player.playerError != null,
+            isVod = isVod,
+        )
+        val callback = onNetworkBack
+        if (action.player != PlayerOnNetworkBack.NOTHING) {
+            mainHandler.removeCallbacks(retryRunnable)
+            errorRetries = 0
+            if (action.player == PlayerOnNetworkBack.PREPARE || callback == null) player.prepare()
+        }
+        if (action.player == PlayerOnNetworkBack.NEW_SESSION || action.redialChat) {
+            callback?.invoke(action.player == PlayerOnNetworkBack.NEW_SESSION)
+        }
+    }
 
     // Local-only timing: how far behind live the stream settled, logged twice
     // after the first frame (TimingLog, logcat tag PureTvTiming), so low latency
@@ -382,6 +415,7 @@ class TvPlayer(
      * never touches a released player.
      */
     fun release() {
+        networkWatcher.stop()
         mainHandler.removeCallbacks(retryRunnable)
         mainHandler.removeCallbacks(latencySample)
         _exoPlayer?.release()

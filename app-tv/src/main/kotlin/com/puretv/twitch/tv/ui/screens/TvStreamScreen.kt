@@ -183,9 +183,12 @@ fun TvStreamScreen(
         val gaveUp: (androidx.media3.common.PlaybackException) -> Unit = { viewModel.onPlaybackGaveUp() }
         tvPlayer.onFirstFrame = listener
         tvPlayer.onGaveUp = gaveUp
+        val networkBack: (Boolean) -> Unit = { newSession -> viewModel.onNetworkBack(newSession) }
+        tvPlayer.onNetworkBack = networkBack
         onDispose {
             if (tvPlayer.onFirstFrame === listener) tvPlayer.onFirstFrame = null
             if (tvPlayer.onGaveUp === gaveUp) tvPlayer.onGaveUp = null
+            if (tvPlayer.onNetworkBack === networkBack) tvPlayer.onNetworkBack = null
         }
     }
 
