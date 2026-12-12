@@ -12,6 +12,8 @@ data class ResolvedEmote(
     val animated: Boolean,
     val provider: EmoteProvider,
     val zeroWidth: Boolean,
+    /** A still of an animated emote, for when animation is off (see [ChannelEmote.staticUrl]). */
+    val staticUrl: String? = null,
 )
 
 /**
@@ -34,7 +36,7 @@ fun buildEmoteIndex(
     val out = LinkedHashMap<String, ResolvedEmote>()
     for (emote in thirdPartyChannel + thirdPartyGlobal + twitchChannel + twitchGlobal) {
         if (emote.name.isBlank() || out.containsKey(emote.name)) continue
-        out[emote.name] = ResolvedEmote(emote.name, emote.url, emote.animated, emote.provider, emote.zeroWidth)
+        out[emote.name] = ResolvedEmote(emote.name, emote.url, emote.animated, emote.provider, emote.zeroWidth, emote.staticUrl)
     }
     return out
 }
@@ -86,7 +88,7 @@ fun applyThirdPartyEmotes(
     }
 
     fun attachOverlay(emote: ResolvedEmote): Boolean {
-        val layer = EmoteLayer(emote.url, emote.code, emote.provider, emote.animated)
+        val layer = EmoteLayer(emote.url, emote.code, emote.provider, emote.animated, emote.staticUrl)
         return when (val last = out.lastOrNull()) {
             is MessagePart.ThirdPartyEmote -> { out[out.lastIndex] = last.copy(overlays = last.overlays + layer); true }
             is MessagePart.TwitchEmote -> { out[out.lastIndex] = last.copy(overlays = last.overlays + layer); true }
@@ -113,7 +115,7 @@ fun applyThirdPartyEmotes(
                 continue
             }
             flushText()
-            out += MessagePart.ThirdPartyEmote(emote.url, emote.code, emote.provider, emote.animated)
+            out += MessagePart.ThirdPartyEmote(emote.url, emote.code, emote.provider, emote.animated, staticUrl = emote.staticUrl)
         }
     }
     flushText()

@@ -6,7 +6,14 @@ import com.puretv.twitch.core.model.EmoteProvider
 /** [TWITCH_USER] is the viewer's own Twitch emotes from other channels (subs, bits, follows). */
 enum class EmoteSource { TWITCH_CHANNEL, TWITCH_USER, TWITCH_GLOBAL, BTTV, FFZ, SEVENTV }
 
-data class PickableEmote(val code: String, val imageUrl: String, val animated: Boolean, val source: EmoteSource)
+/** [staticUrl]: a still of an animated emote for when animation is off (see [ChannelEmote.staticUrl]). */
+data class PickableEmote(
+    val code: String,
+    val imageUrl: String,
+    val animated: Boolean,
+    val source: EmoteSource,
+    val staticUrl: String? = null,
+)
 
 private fun sourceFor(e: ChannelEmote, twitchSource: EmoteSource): EmoteSource = when (e.provider) {
     EmoteProvider.TWITCH -> twitchSource
@@ -37,7 +44,7 @@ fun buildPickableEmotes(
     val out = ArrayList<PickableEmote>()
     for ((e, twitchSource) in ordered) {
         if (e.name.isBlank() || !seen.add(e.name.lowercase())) continue
-        out += PickableEmote(e.name, e.url, e.animated, sourceFor(e, twitchSource))
+        out += PickableEmote(e.name, e.url, e.animated, sourceFor(e, twitchSource), e.staticUrl)
     }
     return out
 }

@@ -17,11 +17,9 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -178,9 +176,7 @@ class EmoteRepository(
 
     private suspend fun fetchSevenTvGlobal(): List<ChannelEmote> {
         val text = httpClient.providerText("https://7tv.io/v3/emote-sets/global", notFoundIsEmpty = false)
-        val raw = json.parseToJsonElement(text.orEmpty()) as JsonObject
-        return raw["emotes"]?.jsonArray.orEmpty()
-            .mapNotNull { runCatching { it.jsonObject.toSevenTvEmote() }.getOrNull() } // skip malformed entries (audit L6)
+        return sevenTvEmotes(json.decodeFromString(SevenTvEmoteSetDto.serializer(), text.orEmpty()))
     }
 
     private suspend fun fetchSevenTvChannel(channelId: String): List<ChannelEmote> {
@@ -189,10 +185,7 @@ class EmoteRepository(
         val text = httpClient.providerText("https://7tv.io/v3/users/twitch/$channelId", notFoundIsEmpty = true) {
             sevenTvUserTimeouts(sevenTvChannelTimeout)
         } ?: return emptyList()
-        val raw = json.parseToJsonElement(text) as JsonObject
-        val emoteSet = raw["emote_set"] as? JsonObject ?: return emptyList()
-        return emoteSet["emotes"]?.jsonArray.orEmpty()
-            .mapNotNull { runCatching { it.jsonObject.toSevenTvEmote() }.getOrNull() } // skip malformed entries (audit L6)
+        return sevenTvEmotes(json.decodeFromString(SevenTvUserDto.serializer(), text).emoteSet)
     }
 }
 
@@ -211,29 +204,6 @@ internal fun JsonObject.toFfzEmote(): ChannelEmote {
         url = bestUrl?.jsonPrimitive?.content?.let { if (it.startsWith("http")) it else "https:$it" } ?: "",
         provider = EmoteProvider.FFZ,
         animated = animatedUrl != null,
-    )
-}
-
-internal fun JsonObject.toSevenTvEmote(): ChannelEmote {
-    val id = this["id"]!!.jsonPrimitive.content
-    val name = this["name"]!!.jsonPrimitive.content
-    val data = this["data"]?.jsonObject
-    val animated = data?.get("animated")?.jsonPrimitive?.boolean ?: false
-    // 7TV marks overlays two ways across its API surface: the active-emote
-    // `flags` bit 0, or the emote `data.flags` bit 8 (256). Treat either as zero-width.
-    val activeFlags = this["flags"]?.jsonPrimitive?.intOrNull ?: 0
-    val dataFlags = data?.get("flags")?.jsonPrimitive?.intOrNull ?: 0
-    val zeroWidth = (activeFlags and 0x1) != 0 || (dataFlags and 0x100) != 0
-    return ChannelEmote(
-        id = id,
-        name = name,
-        // 3x (96 px tall) is already more than any chat draws: about 80 px on a phone,
-        // 72 px at most on desktop. Animated 4x files run to several hundred KB and
-        // could time out on slow connections before the row that asked scrolled away.
-        url = "https://cdn.7tv.app/emote/$id/3x.${if (animated) "webp" else "png"}",
-        provider = EmoteProvider.SEVENTV,
-        animated = animated,
-        zeroWidth = zeroWidth,
     )
 }
 

@@ -160,6 +160,8 @@ data class EmoteLayer(
     val name: String,
     val provider: EmoteProvider,
     val animated: Boolean = false,
+    /** A still of an animated emote, for when animation is off (see [ChannelEmote.staticUrl]). */
+    val staticUrl: String? = null,
 )
 
 sealed class MessagePart {
@@ -175,6 +177,8 @@ sealed class MessagePart {
         val provider: EmoteProvider,
         val animated: Boolean = false,
         val overlays: List<EmoteLayer> = emptyList(),
+        /** A still of an animated emote, for when animation is off (see [ChannelEmote.staticUrl]). */
+        val staticUrl: String? = null,
     ) : MessagePart()
 }
 
@@ -232,6 +236,12 @@ data class ChannelEmote(
     val provider: EmoteProvider,
     val animated: Boolean,
     val zeroWidth: Boolean = false,
+    /**
+     * A still image of an animated emote, far smaller than [url], for when animation
+     * is off. Null when there is none (or the emote is already still). Defaulted so
+     * lists cached before it existed still decode.
+     */
+    val staticUrl: String? = null,
 )
 
 // ---- Settings ----
