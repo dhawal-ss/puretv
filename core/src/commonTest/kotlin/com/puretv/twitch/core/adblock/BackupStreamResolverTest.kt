@@ -13,17 +13,19 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The backup swap under slow and failing mints, on virtual time: the mock
  * engine runs on the test scheduler, so a 5 s mint really takes 5 s against
- * the cleaner's 4 s budget.
+ * the cleaner's budget.
  */
 class BackupStreamResolverTest {
 
@@ -31,6 +33,8 @@ class BackupStreamResolverTest {
         val mints = mutableMapOf<String, Int>()
         val mintDelayMs = mutableMapOf<String, Long>()
         val failingMints = mutableSetOf<String>()
+        var mediaStatus = HttpStatusCode.OK
+        var mediaDelayMs = 100L
     }
 
     private fun TestScope.client(backend: Backend): HttpClient {
@@ -53,7 +57,11 @@ class BackupStreamResolverTest {
                         val type = Regex("\"t\":\"([^\"]+)\"").find(request.url.parameters["token"].orEmpty())!!.groupValues[1]
                         respond(master(type), HttpStatusCode.OK)
                     }
-                    "/media-" in url -> respond(CLEAN_MEDIA, HttpStatusCode.OK)
+                    "/media-" in url -> {
+                        delay(backend.mediaDelayMs)
+                        if (backend.mediaStatus == HttpStatusCode.OK) respond(CLEAN_MEDIA, HttpStatusCode.OK)
+                        else respond("""[{"error":"x"}]""", backend.mediaStatus)
+                    }
                     else -> respond("", HttpStatusCode.NotFound)
                 }
             }
@@ -61,50 +69,61 @@ class BackupStreamResolverTest {
         return HttpClient(MockEngine(config))
     }
 
-    private fun TestScope.resolver(http: HttpClient) = BackupStreamResolver(
+    private fun TestScope.resolver(http: HttpClient, types: List<String> = listOf("slow", "quick")) = BackupStreamResolver(
         http,
         StreamResolver(http, TwitchGqlClient(http)),
-        backupPlayerTypes = listOf("slow", "quick"),
+        backupPlayerTypes = types,
         scope = backgroundScope,
     )
 
-    private suspend fun BackupStreamResolver.resolve(nowMs: Long) =
-        resolveAdFreeMediaPlaylist("somechannel", "1280x720", 60.0, nowMs)
+    private suspend fun BackupStreamResolver.resolve(nowMs: Long, budgetMs: Long = Long.MAX_VALUE) =
+        resolveAdFreeMediaPlaylist("somechannel", "1280x720", 60.0, nowMs, budgetMs = budgetMs)
 
     @Test
     fun aMintThatOutlastsTheRefreshIsNotRecordedAsAFailure() = runTest {
         val backend = Backend().apply { mintDelayMs["slow"] = 5_000 }
-        val resolver = resolver(client(backend))
+        val resolver = resolver(client(backend), types = listOf("slow"))
 
-        // The refresh's budget runs out while "slow" is still minting.
+        // The refresh's wait runs out while "slow" is still minting.
         assertNull(withTimeoutOrNull(4_000) { resolver.resolve(nowMs = 0) })
 
-        // Two seconds later the same mint is still the one in flight (no second
-        // GQL call) and it lands: the next refresh gets its clean playlist,
-        // where the old code had put "slow" and "quick" in a 15 s backoff.
-        val next = withTimeoutOrNull(4_000) { resolver.resolve(nowMs = 6_000) }
+        // The same mint is still the one in flight (no second GQL call) and it
+        // lands: the next refresh gets its clean playlist, where the old code
+        // had recorded the timeout as a failure and put the type in backoff.
+        val next = withTimeoutOrNull(4_000) { resolver.resolve(nowMs = 4_000) }
         assertNotNull(next)
         assertEquals("slow", next.playerType)
         assertEquals(1, backend.mints["slow"])
-        assertNull(backend.mints["quick"], "the cancelled refresh must not go on to the next type")
     }
 
     @Test
-    fun aCancelledWaitLeavesTheOtherBackupsUsable() = runTest {
+    fun aQuickSecondChoiceIsUsedWhileTheFirstIsStillMinting() = runTest {
+        val backend = Backend().apply { mintDelayMs["slow"] = 5_000 }
+        val resolver = resolver(client(backend))
+
+        // Both are asked at once; when the budget runs out the clean answer
+        // already in is taken rather than thrown away.
+        assertEquals("quick", resolver.resolve(nowMs = 0, budgetMs = 700)?.playerType)
+        delay(6_000)
+        // Once the preferred type has its master, it wins again.
+        assertEquals("slow", resolver.resolve(nowMs = 6_000, budgetMs = 700)?.playerType)
+        assertEquals(1, backend.mints["slow"])
+    }
+
+    @Test
+    fun aFailedFirstChoiceLeavesTheOthersUsable() = runTest {
         val backend = Backend().apply {
             mintDelayMs["slow"] = 5_000
             failingMints += "slow"
         }
         val resolver = resolver(client(backend))
 
-        assertNull(withTimeoutOrNull(4_000) { resolver.resolve(nowMs = 0) })
-        delay(2_000)
+        assertNull(withTimeoutOrNull(300) { resolver.resolve(nowMs = 0) })
+        delay(6_000)
         // "slow" has now really failed and is in backoff; "quick" was never
         // touched by the timeout and resolves at once.
-        val next = withTimeoutOrNull(4_000) { resolver.resolve(nowMs = 6_000) }
-        assertEquals("quick", next?.playerType)
+        assertEquals("quick", withTimeoutOrNull(700) { resolver.resolve(nowMs = 6_000) }?.playerType)
         assertEquals(1, backend.mints["slow"])
-        assertEquals(1, backend.mints["quick"])
     }
 
     @Test
@@ -116,6 +135,49 @@ class BackupStreamResolverTest {
         assertNull(resolver.resolve(nowMs = 2_000))
         assertEquals(1, backend.mints["slow"], "a failed mint is not retried on every refresh")
         assertEquals(1, backend.mints["quick"])
+    }
+
+    @Test
+    fun aPrewarmedBackupAnswersTheFirstAdWithoutAMint() = runTest {
+        val backend = Backend()
+        val resolver = resolver(client(backend))
+
+        resolver.prewarm("somechannel", nowMs = 0)
+        resolver.prewarm("somechannel", nowMs = 0)
+        delay(1_000)
+        assertEquals(1, backend.mints["slow"], "prewarm is single-flight per channel and type")
+
+        val before = currentTime
+        assertEquals("slow", resolver.resolve(nowMs = 60_000, budgetMs = 700)?.playerType)
+        assertTrue(currentTime - before <= backend.mediaDelayMs, "only the media fetch was waited on")
+        assertEquals(1, backend.mints["slow"])
+    }
+
+    @Test
+    fun aHungBackupEdgeIsBoundedPerRequest() = runTest {
+        val backend = Backend().apply { mediaDelayMs = 20_000 }
+        val resolver = resolver(client(backend), types = listOf("slow"))
+
+        val before = currentTime
+        assertNull(resolver.resolve(nowMs = 0))
+        assertTrue(currentTime - before < 4_000, "waited ${currentTime - before} ms on a hung edge")
+    }
+
+    @Test
+    fun onlyAClientErrorDropsTheCachedMaster() = runTest {
+        val backend = Backend()
+        val resolver = resolver(client(backend), types = listOf("slow"))
+
+        backend.mediaStatus = HttpStatusCode.ServiceUnavailable
+        assertNull(resolver.resolve(nowMs = 0))
+        assertNull(resolver.resolve(nowMs = 2_000))
+        assertEquals(1, backend.mints["slow"], "a 5xx says nothing about the token")
+
+        backend.mediaStatus = HttpStatusCode.Forbidden
+        assertNull(resolver.resolve(nowMs = 4_000))
+        backend.mediaStatus = HttpStatusCode.OK
+        assertEquals("slow", resolver.resolve(nowMs = 6_000)?.playerType)
+        assertEquals(2, backend.mints["slow"], "a 403 means the session is gone: mint a fresh one")
     }
 
     private companion object {

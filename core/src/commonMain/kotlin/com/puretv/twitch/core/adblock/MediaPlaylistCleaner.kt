@@ -5,7 +5,7 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.jvm.Synchronized
 
 /**
  * One media-playlist refresh's worth of ad blocking, shared by all three apps so
@@ -15,9 +15,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * For each refresh:
  *   1. Already clean: pass it through (green pill).
  *   2. Ad present: try the backup player-type swap for a clean playlist at the
- *      same quality (green pill, no gap). Bounded by [backupTimeoutMs], because
- *      the player is waiting on this refresh and a slow token mint must not
- *      stall playback longer than the ad would have.
+ *      same quality (green pill, no gap). Bounded by [fullWindowBudgetMs] or
+ *      [partialWindowBudgetMs], because the player is waiting on this refresh
+ *      and a slow token mint must not stall playback longer than the ad would
+ *      have. The backups are minted on a stream's first refresh
+ *      ([BackupStreamResolver.prewarm]), so usually only a media fetch is left.
  *   3. No clean backup: strip the pod (yellow pill, the player briefly waits).
  *   4. Stripping left NO segments (issue #22: an all-ad preroll window has no
  *      content to splice back to). With [holdEmptyWindows] on, the refresh is
@@ -43,7 +45,10 @@ class MediaPlaylistCleaner(
     private val httpClient: HttpClient,
     private val nowMs: () -> Long,
     private val holdEmptyWindows: Boolean,
-    private val backupTimeoutMs: Long = 4_000,
+    /** How long a refresh waits for a backup when the window is all ad, or on a stream's first refresh. */
+    private val fullWindowBudgetMs: Long = 3_000,
+    /** How long it waits when the window still has content to serve meanwhile. */
+    private val partialWindowBudgetMs: Long = 700,
     private val holdPollMs: Long = 2_000,
     private val holdMaxMs: Long = 40_000,
     private val pause: suspend (Long) -> Unit = { delay(it) },
@@ -51,6 +56,17 @@ class MediaPlaylistCleaner(
     private val lowLatency: () -> Boolean = { false },
 ) {
     private val timeline = HlsTimelineNormalizer()
+
+    // Variants refreshed so far, oldest first, so a stream's first refresh can be told apart.
+    private val seenVariants = LinkedHashSet<String>()
+
+    /** True the first time [variantUrl] is cleaned (or after it aged out). */
+    @Synchronized
+    private fun firstRefresh(variantUrl: String): Boolean {
+        if (!seenVariants.add(variantUrl)) return false
+        while (seenVariants.size > MAX_VARIANTS) seenVariants.remove(seenVariants.first())
+        return true
+    }
 
     enum class Strategy { CLEAN, BACKUP, STRIP, FAILED }
 
@@ -88,7 +104,10 @@ class MediaPlaylistCleaner(
         isCancelled: () -> Boolean = { false },
         singleRendition: Boolean = false,
     ): Result {
-        var result = cleanOnce(raw, channelLogin, quality, forceAd, singleRendition)
+        val firstEntry = firstRefresh(variantUrl)
+        // Mint the backups now, so the first ad finds them ready.
+        if (firstEntry && !channelLogin.isNullOrBlank()) backupStreamResolver.prewarm(channelLogin, nowMs())
+        var result = cleanOnce(raw, channelLogin, quality, forceAd, singleRendition, firstEntry)
         if (holdEmptyWindows && result.strategy == Strategy.STRIP && segmentCount(result.content) == 0) {
             result = hold(variantUrl, result, channelLogin, quality, forceAd, isCancelled, singleRendition)
         }
@@ -106,6 +125,7 @@ class MediaPlaylistCleaner(
         quality: VariantQuality?,
         forceAd: Boolean,
         singleRendition: Boolean,
+        firstEntry: Boolean,
     ): Result {
         if (!forceAd && !AdMarkers.containsAds(raw)) {
             adBlockEngine.reportAdBlocked(channelLogin)
@@ -115,19 +135,21 @@ class MediaPlaylistCleaner(
         val verdict = adBlockEngine.classify(raw).takeUnless { it == AdVerdict.CLEAN } ?: AdVerdict.PARTIAL
 
         if (!channelLogin.isNullOrBlank() && quality != null) {
-            // The timeout has to reach withTimeoutOrNull as a cancellation. Caught
-            // as an error it ended the wait but not the resolution, which went on
-            // to try each remaining backup on a cancelled coroutine and recorded
-            // every one of them as failed: one slow mint put them all in backoff.
-            val backup = withTimeoutOrNull(backupTimeoutMs) {
-                attempt {
-                    backupStreamResolver.resolveAdFreeMediaPlaylist(
-                        channelLogin = channelLogin,
-                        targetResolution = quality.resolution,
-                        targetFrameRate = quality.frameRate,
-                        nowMs = nowMs(),
-                    )
-                }
+            // An all-ad window (a pre-roll, or the stream just opened) has nothing
+            // to play without a backup, so waiting longer for one is worth it. A
+            // partial window still has content to serve while the backup lands.
+            val budget = if (firstEntry || verdict == AdVerdict.FULL) fullWindowBudgetMs else partialWindowBudgetMs
+            // Cancellation has to get through here: caught as an error, a timeout
+            // once ended the wait but not the resolution, which then recorded every
+            // backup type as failed (see BackupStreamResolver).
+            val backup = attempt {
+                backupStreamResolver.resolveAdFreeMediaPlaylist(
+                    channelLogin = channelLogin,
+                    targetResolution = quality.resolution,
+                    targetFrameRate = quality.frameRate,
+                    nowMs = nowMs(),
+                    budgetMs = budget,
+                )
             }
             if (backup != null) {
                 adBlockEngine.reportAdBlocked(channelLogin)
@@ -180,13 +202,15 @@ class MediaPlaylistCleaner(
             // holding and let the player's own error handling take over.
             if (!response.status.isSuccess()) break
             val fresh = attempt { response.bodyAsText() } ?: continue
-            latest = cleanOnce(fresh, channelLogin, quality, forceAd, singleRendition)
+            latest = cleanOnce(fresh, channelLogin, quality, forceAd, singleRendition, firstEntry = true)
             if (segmentCount(latest.content) > 0) break
         }
         return latest.copy(heldMs = nowMs() - startedAt)
     }
 
     companion object {
+        private const val MAX_VARIANTS = 32
+
         /** Segment URIs in a media playlist: every non-blank line that is not a tag. */
         fun segmentCount(playlist: String): Int =
             playlist.lineSequence().count { line ->

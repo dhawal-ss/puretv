@@ -65,7 +65,7 @@ class LocalStreamProxy(
     private val playableStreamCache: PlayableStreamCache,
     private val adBlockEngine: AdBlockEngine,
     private val httpClient: HttpClient,
-    backupStreamResolver: BackupStreamResolver,
+    private val backupStreamResolver: BackupStreamResolver,
     /** Settings > Low latency, read on every variant refresh. */
     lowLatency: () -> Boolean = { false },
 ) {
@@ -324,6 +324,9 @@ class LocalStreamProxy(
                     if (capHeight == null) adBlockEngine.claimChannel(channel)
                     runCatching {
                         val playable = playableStreamCache.get(channel)
+                        // Mint the backup sessions while VLC is still reading the master,
+                        // so a pre-roll on the first media playlist finds them ready.
+                        backupStreamResolver.prewarm(channel, System.currentTimeMillis())
                         // Resolution already fetched and validated the master; reuse it.
                         adBlockEngine.resolveCleanStream(
                             playable.masterUrl,

@@ -58,6 +58,7 @@ Fixing 1, 2, 3, 8, 9 and 11 is mostly small, contained edits. Together they shou
   - Resolve both player types concurrently and take the first clean result.
   - Give backup fetches the same 3 s timeout.
   - Optionally fetch the `embed` master in the background as soon as a stream opens.
+- **Status:** done. Backups (now `frontpage`, then `popout`, see `PlayerTypeOrder`) are asked at once and the most preferred clean answer wins; each media fetch has a 3 s bound; their masters are minted when the stream opens and kept for 10 minutes. A refresh waits up to 3 s for a backup on an all-ad window and 700 ms otherwise. `ReplayBenchmarkTest` measures it: a hung first backup went from a 53 s stall to 1.1 s.
 
 ### 2.3 Large emote JSON is parsed on the main thread (Medium, S)
 - **Where:** `core/.../emotes/EmoteRepository.kt:127-189, 262-273` and `TwitchGqlDirectoryClient.kt:229`. Callers collect on `viewModelScope`.

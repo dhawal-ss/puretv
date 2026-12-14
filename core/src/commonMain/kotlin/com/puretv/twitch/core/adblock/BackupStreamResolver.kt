@@ -12,6 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -55,7 +58,16 @@ class BackupStreamResolver(
      * `web` platform, so they need no GQL hash or variable changes.
      */
     private val backupPlayerTypes: List<String> = DEFAULT_BACKUP_PLAYER_TYPES,
-    private val cacheTtlMs: Long = 90_000,
+    /**
+     * How long a backup master is reused. Its playback token lives about 20
+     * minutes and its media playlist URLs stay valid for over half an hour, so
+     * ten minutes is safe; a master that did go stale answers 4xx and is
+     * dropped at once (see [tryPlayerType]). Shorter meant re-minting during
+     * most ad breaks, with the player waiting on it.
+     */
+    private val cacheTtlMs: Long = 600_000,
+    /** Per-request bound on a backup media playlist fetch, as for the primary's. */
+    private val mediaTimeoutMs: Long = 3_000,
     /**
      * How long a failed mint or master fetch is remembered. Without it, an ad
      * break where a backup type keeps failing re-minted a token on every ~2s
@@ -84,8 +96,14 @@ class BackupStreamResolver(
 
     /**
      * Returns an ad-free media playlist for [channelLogin] at the requested
-     * quality, or null if no backup player type produced a clean one (caller
-     * should then fall back to [ManifestRewriter]).
+     * quality, or null if no backup player type produced a clean one in time
+     * (caller should then fall back to [ManifestRewriter]).
+     *
+     * Every backup type is asked at once, and the most preferred clean answer
+     * wins: a type is only passed over once it has answered with an ad or an
+     * error. When [budgetMs] runs out first, the best clean answer already in
+     * is used, so a quick second choice is not thrown away while the first
+     * choice is still minting. The mints carry on in the background either way.
      *
      * [nowMs] is supplied by the caller (e.g. `System.currentTimeMillis()` on
      * the JVM) to keep this class in `commonMain` without a platform clock.
@@ -96,28 +114,63 @@ class BackupStreamResolver(
         targetFrameRate: Double,
         nowMs: Long,
         oauthToken: String? = null,
-    ): BackupResult? {
-        for (playerType in backupPlayerTypes) {
-            val master = cachedOrFetchMaster(channelLogin, playerType, oauthToken, nowMs) ?: continue
-            val variantUrl = streamResolver.selectVariantUrl(master, targetResolution, targetFrameRate) ?: continue
-
-            // An error answer (a 403 from an expired session, a 404 after a restart) has
-            // no ad markers either, so it must not pass for an ad-free playlist.
-            val media = attempt {
-                val response = httpClient.get(variantUrl)
-                response.bodyAsText().takeIf { response.status.isSuccess() && it.trimStart().startsWith("#EXTM3U") }
-            }
-            if (media == null) {
-                // The cached master/token is probably stale (stream restarted or
-                // token expired) — drop it so the next attempt re-mints.
-                invalidate(channelLogin, playerType)
-                continue
-            }
-            if (!AdMarkers.containsAds(media)) {
-                return BackupResult(playerType = playerType, mediaPlaylist = media)
+        budgetMs: Long = Long.MAX_VALUE,
+    ): BackupResult? = coroutineScope {
+        val answers = arrayOfNulls<BackupResult>(backupPlayerTypes.size)
+        val attempts = backupPlayerTypes.mapIndexed { index, playerType ->
+            async {
+                tryPlayerType(channelLogin, playerType, targetResolution, targetFrameRate, nowMs, oauthToken)
+                    ?.also { answers[index] = it }
             }
         }
-        return null
+        try {
+            withTimeoutOrNull(budgetMs) {
+                for (attempt in attempts) attempt.await()?.let { return@withTimeoutOrNull it }
+                null
+            } ?: answers.firstOrNull { it != null }
+        } finally {
+            attempts.forEach { it.cancel() }
+        }
+    }
+
+    /**
+     * Starts minting every backup type's master for [channelLogin], so the
+     * first ad finds them ready instead of paying a token mint and a usher
+     * round trip while the player waits. Types already cached, in flight or in
+     * backoff are left alone, so calling it again is cheap.
+     */
+    fun prewarm(channelLogin: String, nowMs: Long, oauthToken: String? = null) {
+        if (channelLogin.isBlank()) return
+        for (playerType in backupPlayerTypes) {
+            scope.launch { cachedOrFetchMaster(channelLogin, playerType, oauthToken, nowMs) }
+        }
+    }
+
+    private suspend fun tryPlayerType(
+        channelLogin: String,
+        playerType: String,
+        targetResolution: String,
+        targetFrameRate: Double,
+        nowMs: Long,
+        oauthToken: String?,
+    ): BackupResult? {
+        val master = cachedOrFetchMaster(channelLogin, playerType, oauthToken, nowMs) ?: return null
+        val variantUrl = streamResolver.selectVariantUrl(master, targetResolution, targetFrameRate) ?: return null
+
+        // Bounded on its own, like the primary's refresh: a hung edge must not
+        // hold the player's refresh for the client's 15 s.
+        val response = attempt { withTimeoutOrNull(mediaTimeoutMs) { httpClient.get(variantUrl) } } ?: return null
+        val media = attempt { withTimeoutOrNull(mediaTimeoutMs) { response.bodyAsText() } } ?: return null
+        // An error answer (a 403 from an expired session, a 404 after a restart) has
+        // no ad markers either, so it must not pass for an ad-free playlist.
+        if (!response.status.isSuccess() || !media.trimStart().startsWith("#EXTM3U")) {
+            // A 4xx means the cached master/token is stale (stream restarted or
+            // token expired): drop it so the next attempt re-mints. A 5xx or a
+            // timeout says nothing about the token and keeps it.
+            if (response.status.value !in 500..599) invalidate(channelLogin, playerType)
+            return null
+        }
+        return if (AdMarkers.containsAds(media)) null else BackupResult(playerType = playerType, mediaPlaylist = media)
     }
 
     private suspend fun cachedOrFetchMaster(
