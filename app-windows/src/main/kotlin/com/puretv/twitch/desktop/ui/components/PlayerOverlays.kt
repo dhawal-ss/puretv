@@ -23,10 +23,11 @@ import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
 
 /**
- * A one-line notice in the player column, such as "Switching to alice" or the sleep
- * timer's last-minute warning. Lives between the video and the controls like the
- * playback menu: the video surface is a native window that paints above anything
- * drawn over it, so a notice cannot float on the picture.
+ * A one-line notice in the player, such as "Switching to alice" or the sleep timer's
+ * last-minute warning. Floats over the bottom of the video in the see-through overlay
+ * window like the playback menu, or sits between the video and the controls where there
+ * is no such window (the video surface is a native window that paints above anything the
+ * main window draws over it).
  */
 @Composable
 fun PlayerNoticeStrip(text: String?, modifier: Modifier = Modifier) {

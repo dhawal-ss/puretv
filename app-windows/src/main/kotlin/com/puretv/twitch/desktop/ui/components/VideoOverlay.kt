@@ -413,7 +413,12 @@ fun BoxScope.PlayerOverlayContent(
     ClickFlash(icon = flashIcon, trigger = flashes, modifier = Modifier.align(Alignment.Center))
     BufferingSpinner(buffering = buffering, modifier = Modifier.align(Alignment.Center))
 
-    if (!floating) return
+    if (!floating) {
+        // The playback menu, notices and the shortcuts list float over the picture in the
+        // normal window too: opening one never resizes the video.
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { notices() }
+        return
+    }
 
     val barsHover = remember { MutableInteractionSource() }
     val hovered by barsHover.collectIsHoveredAsState()

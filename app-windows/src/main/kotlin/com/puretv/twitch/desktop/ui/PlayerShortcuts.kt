@@ -25,6 +25,9 @@ enum class ShortcutAction {
 
     // Chat over the video, or beside it.
     ToggleChatPlacement,
+
+    // Esc with the playback menu open: close it first.
+    CloseMenu,
 }
 
 /**
@@ -65,7 +68,7 @@ object PlayerShortcuts {
         isRepeat: Boolean = false,
     ): ShortcutAction? {
         if (textInputFocused) return null
-        val action = actionForKey(keyCode, keyChar, ctrlOrAlt, immersive, helpOpen) ?: return null
+        val action = actionForKey(keyCode, keyChar, ctrlOrAlt, immersive, helpOpen, menuOpen) ?: return null
         val volume = action == ShortcutAction.VolumeUp || action == ShortcutAction.VolumeDown
         if (volume && menuOpen) return null
         if (isRepeat && !volume) return null
@@ -78,6 +81,7 @@ object PlayerShortcuts {
         ctrlOrAlt: Boolean,
         immersive: Boolean,
         helpOpen: Boolean,
+        menuOpen: Boolean,
     ): ShortcutAction? {
         if (ctrlOrAlt) return null
         if (keyChar == '?') return ShortcutAction.ToggleHelp
@@ -90,6 +94,7 @@ object PlayerShortcuts {
             // Esc only acts when there is something to leave, so a stray Esc elsewhere passes through.
             KeyEvent.VK_ESCAPE -> when {
                 helpOpen -> ShortcutAction.ToggleHelp
+                menuOpen -> ShortcutAction.CloseMenu
                 immersive -> ShortcutAction.ExitImmersive
                 else -> null
             }
@@ -125,6 +130,27 @@ object PlayerShortcuts {
         else -> true
     }
 
+    /**
+     * The key a player button's tooltip names for [action], taken from the same keys as the
+     * shortcuts sheet (see the test that holds them together); null when it has none.
+     */
+    fun keyFor(action: ShortcutAction): String? = when (action) {
+        ShortcutAction.TogglePlayPause -> "Space"
+        ShortcutAction.ToggleFullscreen -> "F"
+        ShortcutAction.ToggleTheater -> "T"
+        ShortcutAction.ToggleChat -> "C"
+        ShortcutAction.ToggleChatPlacement -> "O"
+        ShortcutAction.ToggleMini -> "I"
+        ShortcutAction.ToggleMute -> "M"
+        ShortcutAction.ToggleAudioNormalizer -> "A"
+        ShortcutAction.ToggleHelp -> "?"
+        else -> null
+    }
+
+    /** A player button's tooltip: what it does, and its key when it has one ("Theater mode (T)"). */
+    fun tooltip(label: String, action: ShortcutAction?): String =
+        action?.let(::keyFor)?.let { "$label ($it)" } ?: label
+
     /** The volume after one Up or Down press from [volume] (0 to 100). */
     fun steppedVolume(volume: Int, up: Boolean): Int =
         (volume + if (up) VOLUME_STEP else -VOLUME_STEP).coerceIn(0, 100)
@@ -139,7 +165,7 @@ object PlayerShortcuts {
         Help("C", "Show or hide chat"),
         Help("O", "Chat over the video or beside it"),
         Help("I", "Mini player"),
-        Help("Esc", "Leave fullscreen, theater or the mini player"),
+        Help("Esc", "Close the menu, or leave fullscreen, theater or the mini player"),
         Help("Page Up / Page Down", "Next or previous channel"),
         Help("Up / Down", "Volume"),
         Help("M", "Mute"),

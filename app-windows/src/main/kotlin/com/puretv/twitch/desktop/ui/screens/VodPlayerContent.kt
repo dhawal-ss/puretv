@@ -169,12 +169,14 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
     val scope = rememberCoroutineScope()
     var hideJob by remember { mutableStateOf<Job?>(null) }
     val currentMode by rememberUpdatedState(mode)
-    // The pointer resting on the floating bars (or the playback menu open) keeps them up.
-    var controlsHeld by remember { mutableStateOf(false) }
+    // The pointer resting on the floating bars, or the playback menu open, keeps them up
+    // (kept apart, so closing the menu under the pointer does not start the hide timer).
+    var barsHovered by remember { mutableStateOf(false) }
+    var menuHeld by remember { mutableStateOf(false) }
     fun resetControls() {
         controlsVisible = true
         hideJob?.cancel()
-        if (currentMode != PlayerMode.DEFAULT && !controlsHeld) {
+        if (currentMode != PlayerMode.DEFAULT && !barsHovered && !menuHeld) {
             hideJob = scope.launch {
                 delay(PureTvMotion.ControlsAutoHideMs)
                 controlsVisible = false
@@ -184,6 +186,7 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
     LaunchedEffect(mode) { resetControls() }
 
     val latestMode = rememberUpdatedState(mode)
+    val latestMenuOpen = rememberUpdatedState(settingsMenuOpen)
     val myWindow = LocalAwtWindow.current
     DisposableEffect(Unit) {
         // A held key sends a KEY_PRESSED per auto-repeat. Through the live player's table,
@@ -220,6 +223,7 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
                 ctrlOrAlt = ctrlOrAlt,
                 immersive = m != PlayerMode.DEFAULT,
                 isRepeat = isRepeat,
+                menuOpen = latestMenuOpen.value,
             ) ?: return@KeyEventDispatcher false
             when (action) {
                 ShortcutAction.ToggleFullscreen -> shell.toggleFullscreen()
@@ -229,6 +233,8 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
                 ShortcutAction.ExitImmersive -> shell.exitImmersive()
                 // A: even out loud and quiet audio, as on the live player.
                 ShortcutAction.ToggleAudioNormalizer -> viewModel.toggleAudioNormalizer()
+                // Esc closes the playback menu before it leaves fullscreen.
+                ShortcutAction.CloseMenu -> settingsMenuOpen = false
                 // The rest belong to the live player only; leave the key alone here.
                 else -> return@KeyEventDispatcher false
             }
@@ -249,7 +255,7 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
     val floatBars = overlayWindow != null && mode != PlayerMode.DEFAULT
     val videoAnchor = rememberScreenAnchor(overlayWindow)
     LaunchedEffect(settingsMenuOpen) {
-        controlsHeld = settingsMenuOpen
+        menuHeld = settingsMenuOpen
         resetControls()
     }
     val toggleFullscreen = { shell.toggleFullscreen() }
@@ -327,8 +333,17 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
                 isPlaying = status.isPlaying,
                 onActivity = { if (mode != PlayerMode.DEFAULT) resetControls() },
                 onHold = { held ->
-                    controlsHeld = held || settingsMenuOpen
+                    barsHovered = held
                     resetControls()
+                },
+                // An open menu closes rather than the video pausing.
+                onVideoPress = {
+                    if (settingsMenuOpen) {
+                        settingsMenuOpen = false
+                        true
+                    } else {
+                        false
+                    }
                 },
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onToggleFullscreen = toggleFullscreen,
@@ -343,7 +358,7 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
                     resetControls()
                 },
                 topBar = { topBar(true) },
-                notices = { if (floatBars) settingsMenu() },
+                notices = { settingsMenu() },
                 controls = { controls(true) },
             )
         }
@@ -408,7 +423,9 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
                     }
                 }
 
-                if (!floatBars) settingsMenu()
+                // Over the video in its see-through window when there is one, so opening the
+                // menu never resizes the video; otherwise between the video and the controls.
+                if (overlayWindow == null) settingsMenu()
 
                 AnimatedVisibility(
                     visible = !floatBars && (controlsVisible || mode == PlayerMode.DEFAULT),

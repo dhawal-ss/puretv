@@ -1,5 +1,6 @@
 package com.puretv.twitch.desktop.ui.screens
 
+import com.puretv.twitch.desktop.ui.components.PlayerTooltip
 import javax.swing.SwingUtilities
 import androidx.compose.runtime.State
 import androidx.compose.ui.draw.drawBehind
@@ -373,12 +374,15 @@ private fun StreamScreen(
     // here" signal: in the last minute they add 15 minutes. At the end the stream is left.
     val latestOnBack by rememberUpdatedState(onBack)
 
-    // The pointer resting on the floating bars (or a menu open over the video) keeps them up.
-    var controlsHeld by remember { mutableStateOf(false) }
+    // The pointer resting on the floating bars, or a menu open over the video, keeps them
+    // up. Kept apart: when one was written over the other, closing the menu with the pointer
+    // still on the bars started the hide timer under it.
+    var barsHovered by remember { mutableStateOf(false) }
+    var panelsOpen by remember { mutableStateOf(false) }
     fun resetControls() {
         controlsVisible = true
         hideJob?.cancel()
-        if (currentMode != PlayerMode.DEFAULT && !controlsHeld) {
+        if (currentMode != PlayerMode.DEFAULT && !barsHovered && !panelsOpen) {
             hideJob = scope.launch {
                 delay(PureTvMotion.ControlsAutoHideMs)
                 controlsVisible = false
@@ -610,6 +614,7 @@ private fun StreamScreen(
                 }
                 ShortcutAction.ToggleMini -> shell.setPlayerMode(if (m == PlayerMode.MINI) PlayerMode.DEFAULT else PlayerMode.MINI)
                 ShortcutAction.ToggleChatPlacement -> toggleChatPlacement()
+                ShortcutAction.CloseMenu -> settingsMenuOpen = false
             }
             true
         }
@@ -648,7 +653,7 @@ private fun StreamScreen(
     val videoAnchor = rememberScreenAnchor(overlayWindow)
     val holdBars = settingsMenuOpen || helpOpen
     LaunchedEffect(holdBars) {
-        controlsHeld = holdBars
+        panelsOpen = holdBars
         resetControls()
     }
     val toggleFullscreen = { shell.toggleFullscreen() }
@@ -691,12 +696,11 @@ private fun StreamScreen(
             floating = floating,
         )
     }
-    // Playback menu, notices and the shortcuts list: between the video and the controls,
-    // or floating above the controls when the bars float.
+    // Playback menu, notices and the shortcuts list: over the bottom of the video in the
+    // see-through window, in the normal window too, so opening one never resizes the
+    // video (with RTX Video on, every resize also re-measures the upscaler). Only without
+    // that window do they sit between the video and the controls.
     val playerPanels: @Composable () -> Unit = {
-        // Playback menu: lives in the Column (NOT over the video; the
-        // heavyweight Canvas paints above Compose), between video and controls.
-        // Opening it pushes the video up, the same way the controls bar does.
         AnimatedVisibility(
             visible = settingsMenuOpen,
             enter = PureTvMotion.panelEnter(),
@@ -807,24 +811,31 @@ private fun StreamScreen(
                 isPlaying = playerStatus.isPlaying,
                 onActivity = { if (immersive) resetControls() },
                 onHold = { held ->
-                    controlsHeld = held || holdBars
+                    barsHovered = held
                     resetControls()
                 },
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onToggleFullscreen = toggleFullscreen,
                 // A click on the picture while typing in chat leaves the box rather than pausing.
+                // An open menu or shortcuts list closes rather than pausing, as on Twitch.
                 onVideoPress = {
-                    if (chatInputFocused) {
-                        composer.blur()
-                        returnKeysToPlayer()
-                        true
-                    } else {
-                        false
+                    when {
+                        chatInputFocused -> {
+                            composer.blur()
+                            returnKeysToPlayer()
+                            true
+                        }
+                        settingsMenuOpen || helpOpen -> {
+                            settingsMenuOpen = false
+                            helpOpen = false
+                            true
+                        }
+                        else -> false
                     }
                 },
                 onWheel = ::nudgeVolume,
                 topBar = { topBar(true) },
-                notices = { if (floatBars) playerPanels() },
+                notices = { playerPanels() },
                 controls = { playbackControls(true) },
             )
         }
@@ -902,7 +913,8 @@ private fun StreamScreen(
                         }
                     }
 
-                    if (!floatBars) playerPanels()
+                    // Without a see-through window they sit under the video and push it up.
+                    if (overlayWindow == null) playerPanels()
                 }
 
                 if (showControls && !floatBars) playbackControls(false)
@@ -1401,6 +1413,7 @@ private fun PlaybackControls(
 private fun PlayPauseButton(isPlaying: Boolean, onClick: () -> Unit) {
     val c = PureTvTheme.colors
     val interaction = remember { MutableInteractionSource() }
+    PlayerTooltip(PlayerShortcuts.tooltip(if (isPlaying) "Pause" else "Play", ShortcutAction.TogglePlayPause)) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -1421,12 +1434,14 @@ private fun PlayPauseButton(isPlaying: Boolean, onClick: () -> Unit) {
             modifier = Modifier.size(26.dp),
         )
     }
+    }
 }
 
 @Composable
 private fun VolumeButton(isMuted: Boolean, onClick: () -> Unit) {
     val c = PureTvTheme.colors
     val interaction = remember { MutableInteractionSource() }
+    PlayerTooltip(PlayerShortcuts.tooltip(if (isMuted) "Unmute" else "Mute", ShortcutAction.ToggleMute)) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -1446,6 +1461,7 @@ private fun VolumeButton(isMuted: Boolean, onClick: () -> Unit) {
             tint = c.onSurface,
             modifier = Modifier.size(24.dp),
         )
+    }
     }
 }
 
@@ -1479,6 +1495,7 @@ private fun ConnectedControlsGroup(
             if (audioNormalizer) "Stop evening out audio" else "Even out loud and quiet audio",
             onToggleAudioNormalizer,
             tint = if (audioNormalizer) c.primary else null,
+            shortcut = ShortcutAction.ToggleAudioNormalizer,
         )
         GroupDivider()
         // No dedicated quick-quality flow exists in the ViewModel: resolution lives
@@ -1488,16 +1505,17 @@ private fun ConnectedControlsGroup(
         GroupDivider()
         ControlsGroupButton(ExpressiveIcons.Settings, "Playback settings", onToggleSettings, tint = if (settingsOpen) c.primary else null)
         GroupDivider()
-        ControlsGroupButton(ExpressiveIcons.Chat, "Toggle chat", onToggleChat, tint = if (isChatOpen) c.primary else null)
+        ControlsGroupButton(ExpressiveIcons.Chat, if (isChatOpen) "Hide chat" else "Show chat", onToggleChat, tint = if (isChatOpen) c.primary else null, shortcut = ShortcutAction.ToggleChat)
         GroupDivider()
-        ControlsGroupButton(ExpressiveIcons.AspectRatio, "Theater mode", onToggleTheater, tint = if (mode == PlayerMode.THEATER) c.primary else null)
+        ControlsGroupButton(ExpressiveIcons.AspectRatio, "Theater mode", onToggleTheater, tint = if (mode == PlayerMode.THEATER) c.primary else null, shortcut = ShortcutAction.ToggleTheater)
         GroupDivider()
-        ControlsGroupButton(ExpressiveIcons.MiniPlayer, "Mini player", onToggleMini)
+        ControlsGroupButton(ExpressiveIcons.MiniPlayer, "Mini player", onToggleMini, shortcut = ShortcutAction.ToggleMini)
         GroupDivider()
         ControlsGroupButton(
             icon = if (mode == PlayerMode.FULLSCREEN) ExpressiveIcons.FullscreenExit else ExpressiveIcons.Fullscreen,
-            contentDescription = "Fullscreen",
+            contentDescription = if (mode == PlayerMode.FULLSCREEN) "Exit fullscreen" else "Fullscreen",
             onClick = onToggleFullscreen,
+            shortcut = ShortcutAction.ToggleFullscreen,
         )
     }
 }
@@ -1513,9 +1531,12 @@ private fun ControlsGroupButton(
     contentDescription: String,
     onClick: () -> Unit,
     tint: Color? = null,
+    /** Its key, named in the tooltip. */
+    shortcut: ShortcutAction? = null,
 ) {
     val c = PureTvTheme.colors
     val interaction = remember { MutableInteractionSource() }
+    PlayerTooltip(PlayerShortcuts.tooltip(contentDescription, shortcut)) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -1530,6 +1551,7 @@ private fun ControlsGroupButton(
             ),
     ) {
         Icon(icon, contentDescription = contentDescription, tint = tint ?: c.onSurface, modifier = Modifier.size(24.dp))
+    }
     }
 }
 

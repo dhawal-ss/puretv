@@ -141,6 +141,26 @@ class PlayerShortcutsTest {
         assertTrue(PlayerShortcuts.help.any { it.keys == "O" && "chat" in it.what.lowercase() })
     }
 
+    @Test fun escapeClosesThePlaybackMenuBeforeLeavingFullscreen() {
+        fun esc(immersive: Boolean, help: Boolean, menu: Boolean) =
+            PlayerShortcuts.actionFor(KeyEvent.VK_ESCAPE, KeyEvent.CHAR_UNDEFINED, ctrlOrAlt = false, immersive = immersive, helpOpen = help, menuOpen = menu)
+        assertEquals(ShortcutAction.CloseMenu, esc(immersive = true, help = false, menu = true))
+        assertEquals(ShortcutAction.CloseMenu, esc(immersive = false, help = false, menu = true))
+        // The shortcuts list is on top of the menu, so it goes first.
+        assertEquals(ShortcutAction.ToggleHelp, esc(immersive = true, help = true, menu = true))
+        assertEquals(ShortcutAction.ExitImmersive, esc(immersive = true, help = false, menu = false))
+    }
+
+    @Test fun everyKeyATooltipNamesIsInTheSheet() {
+        val keys = PlayerShortcuts.help.flatMap { row -> row.keys.split(" or ", " / ").map { it.trim() } }.toSet()
+        for (action in ShortcutAction.entries) {
+            val key = PlayerShortcuts.keyFor(action) ?: continue
+            assertTrue(key in keys, "$action names $key, which the shortcuts list does not have")
+        }
+        assertEquals("Theater mode (T)", PlayerShortcuts.tooltip("Theater mode", ShortcutAction.ToggleTheater))
+        assertEquals("Quality", PlayerShortcuts.tooltip("Quality", null))
+    }
+
     @Test fun everyActionHasARowInTheSheet() {
         val text = PlayerShortcuts.help.joinToString("|") { it.keys + " " + it.what }
         assertTrue("Page Up" in text && "Volume" in text && "Mute" in text && "Sleep" in text && "?" in text)
