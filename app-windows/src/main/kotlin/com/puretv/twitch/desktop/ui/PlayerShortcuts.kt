@@ -22,6 +22,9 @@ enum class ShortcutAction {
 
     // "Even out loud and quiet audio" (the audio normalizer), on or off.
     ToggleAudioNormalizer,
+
+    // Chat over the video, or beside it.
+    ToggleChatPlacement,
 }
 
 /**
@@ -30,7 +33,7 @@ enum class ShortcutAction {
  * (the video surface is a native window that can take focus from Compose) and asks
  * this table what to do.
  *
- * F (or F11) fullscreen, T theater, C chat, Space play/pause, Esc leaves fullscreen or theater
+ * F (or F11) fullscreen, T theater, C chat, O chat over the video or beside it, Space play/pause, Esc leaves fullscreen or theater
  * (and closes the shortcuts sheet), F3 upscaling stats (mpv), PageUp/PageDown change
  * channel, Up/Down volume, M mute, A evens out loud and quiet audio, Z sleep timer,
  * I mini player (Esc leaves it too), ? (Shift+/) or F1 this list.
@@ -100,6 +103,7 @@ object PlayerShortcuts {
             KeyEvent.VK_A -> ShortcutAction.ToggleAudioNormalizer
             KeyEvent.VK_Z -> ShortcutAction.CycleSleepTimer
             KeyEvent.VK_I -> ShortcutAction.ToggleMini
+            KeyEvent.VK_O -> ShortcutAction.ToggleChatPlacement
             else -> null
         }
     }
@@ -116,6 +120,7 @@ object PlayerShortcuts {
         ShortcutAction.ToggleChat,
         ShortcutAction.ToggleStats,
         ShortcutAction.ToggleHelp,
+        ShortcutAction.ToggleChatPlacement,
         -> false
         else -> true
     }
@@ -132,6 +137,7 @@ object PlayerShortcuts {
         Help("F or F11", "Fullscreen"),
         Help("T", "Theater mode"),
         Help("C", "Show or hide chat"),
+        Help("O", "Chat over the video or beside it"),
         Help("I", "Mini player"),
         Help("Esc", "Leave fullscreen, theater or the mini player"),
         Help("Page Up / Page Down", "Next or previous channel"),

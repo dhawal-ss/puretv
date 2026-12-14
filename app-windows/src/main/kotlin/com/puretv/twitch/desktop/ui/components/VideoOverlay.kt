@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -158,18 +159,75 @@ fun Modifier.anchoredBy(anchor: ScreenAnchor): Modifier = onGloballyPositioned {
 /**
  * A see-through window over [anchor]'s box in [owner], hosting [content]. Shown while the
  * box is on screen. It never takes focus; mouse input over it goes to [content].
+ *
+ * [region] narrows it to part of the box (null hides it): the controls step aside for chat
+ * floating over the video, so the two windows never overlap.
  */
 @Composable
 fun VideoOverlayWindow(
     owner: Window,
     anchor: ScreenAnchor,
+    region: ((Rectangle) -> Rectangle?)? = null,
+    content: @Composable BoxScope.() -> Unit,
+) = AnchoredOverlayWindow(
+    owner = owner,
+    anchor = anchor,
+    region = region,
+    show = true,
+    focusable = false,
+    title = "PureTV player controls",
+    content = content,
+)
+
+/**
+ * Chat floating over the video: a see-through window over [region] of [anchor]'s box,
+ * shown while [show]. Unlike the controls it can take the keyboard, so the composer can be
+ * typed in, but it never takes it by itself: showing it, moving it or resizing it leaves
+ * the main window active until the viewer clicks into it.
+ */
+@Composable
+fun ChatOverlayWindow(
+    owner: Window,
+    anchor: ScreenAnchor,
+    show: Boolean,
+    region: (Rectangle) -> Rectangle?,
+    content: @Composable BoxScope.() -> Unit,
+) = AnchoredOverlayWindow(
+    owner = owner,
+    anchor = anchor,
+    region = region,
+    show = show,
+    focusable = true,
+    title = "PureTV chat",
+    content = content,
+)
+
+@Composable
+private fun AnchoredOverlayWindow(
+    owner: Window,
+    anchor: ScreenAnchor,
+    region: ((Rectangle) -> Rectangle?)?,
+    show: Boolean,
+    focusable: Boolean,
+    title: String,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val bounds = anchor.screenBounds(owner)
+    val latestRegion = rememberUpdatedState(region)
+    // Worked out from the anchor (and whatever the region reads) only when one of them
+    // changes: on every recomposition of the screen this read the window's place on
+    // screen, which takes AWT's tree lock on the UI thread.
+    val bounds = remember(anchor, owner) {
+        derivedStateOf {
+            val box = anchor.screenBounds(owner) ?: return@derivedStateOf null
+            val narrow = latestRegion.value
+            if (narrow == null) box else narrow(box)
+        }
+    }
+    val onScreen by remember(bounds) { derivedStateOf { bounds.value != null } }
     // Set while the overlay is kept cloaked through a change of the window under it.
     val heldCloaked = remember { BooleanArray(1) }
     DialogWindow(
-        visible = bounds != null,
+        visible = show && onScreen,
         onPreviewKeyEvent = { false },
         onKeyEvent = { false },
         create = {
@@ -177,19 +235,20 @@ fun VideoOverlayWindow(
                 isUndecorated = true
                 isTransparent = true
                 isResizable = false
-                // The player's keys stay with the main window, and clicking the bars
-                // must not pull activation away from it either.
-                focusableWindowState = false
+                // The controls never take the keyboard (the player's keys stay with the main
+                // window) and clicking them must not pull activation away from it either.
+                // Chat takes it when clicked into, never on its own.
+                focusableWindowState = focusable
                 isAutoRequestFocus = false
-                title = "PureTV player controls"
-                bounds?.let { setBounds(it) }
+                this.title = title
+                bounds.value?.let { setBounds(it) }
             }
         },
         dispose = { it.dispose() },
         update = update@{ dialog ->
             // Read first, every time: this block runs again when what it read changes, and
             // the anchor's nudge when a change settles must reach it.
-            val b = anchor.screenBounds(owner)
+            val b = bounds.value
             // While the window under it goes in or out of fullscreen (or the mini player),
             // the video box passes through several sizes. Following each would resize this
             // see-through window, and its GPU surface, as often: stay cloaked at the old

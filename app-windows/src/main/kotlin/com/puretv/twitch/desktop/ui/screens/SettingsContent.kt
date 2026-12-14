@@ -1,5 +1,10 @@
 package com.puretv.twitch.desktop.ui.screens
 
+import com.puretv.twitch.desktop.ui.chat.ChatPlacement
+import com.puretv.twitch.desktop.ui.components.ExpressiveSlider
+import com.puretv.twitch.desktop.ui.components.VideoOverlay
+import com.puretv.twitch.desktop.ui.LocalAwtWindow
+import androidx.compose.runtime.mutableFloatStateOf
 import com.puretv.twitch.core.audio.AudioLevelling
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
@@ -175,6 +180,10 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
             showNamePaints = state.settings.showSevenTvPaints,
             onShowNamePaints = { on -> settingsStore.updateSettings { it.copy(showSevenTvPaints = on) } },
             chatWidthDp = state.settings.desktopChatWidthDp,
+            placement = ChatPlacement.parse(state.settings.desktopChatPlacement),
+            onPlacement = { p -> settingsStore.updateSettings { it.copy(desktopChatPlacement = p.key) } },
+            overlayOpacity = state.settings.desktopChatOverlayOpacity,
+            onOverlayOpacity = { v -> settingsStore.updateSettings { it.copy(desktopChatOverlayOpacity = v) } },
             onResetChatWidth = { settingsStore.updateSettings { it.copy(desktopChatWidthDp = ChatLayout.DEFAULT_W) } },
         )
         Spacer(Modifier.height(16.dp))
@@ -525,8 +534,14 @@ private fun ChatPanel(
     onShowNamePaints: (Boolean) -> Unit,
     chatWidthDp: Float,
     onResetChatWidth: () -> Unit,
+    placement: ChatPlacement,
+    onPlacement: (ChatPlacement) -> Unit,
+    overlayOpacity: Float,
+    onOverlayOpacity: (Float) -> Unit,
 ) {
     val c = PureTvTheme.colors
+    val window = LocalAwtWindow.current
+    val overlaySupported = remember(window) { window != null && VideoOverlay.supportedOn(window) }
     ExpressivePanel {
         Column {
             Text("Chat", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
@@ -560,6 +575,43 @@ private fun ChatPanel(
                 description = "Show the gradient names 7TV users pick for themselves.",
             ) {
                 ExpressiveSwitch(checked = showNamePaints, onCheckedChange = onShowNamePaints)
+            }
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+            SettingsRow(
+                label = "Where chat sits",
+                description = if (overlaySupported) {
+                    "Beside the video, floating over it, or over it only in theater and fullscreen. O switches while watching."
+                } else {
+                    "Chat over the video needs a desktop that can blend windows (a compositor), so it stays beside the video here."
+                },
+            ) {
+                if (overlaySupported) {
+                    SegmentedToggle(
+                        options = ChatPlacement.entries,
+                        selected = placement,
+                        label = { it.label },
+                        onSelect = onPlacement,
+                    )
+                }
+            }
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+            SettingsRow(
+                label = "Chat over the video",
+                description = "How solid it is. It turns more solid while the pointer is on it.",
+            ) {
+                // Saved when the slider is let go: saving on every step would send new settings
+                // to every open screen, the player included, at pointer rate.
+                var shown by remember(overlayOpacity) { mutableFloatStateOf(overlayOpacity) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("${(shown * 100).roundToInt()}%", style = PureTvType.data, color = c.onSurfaceVariant)
+                    ExpressiveSlider(
+                        value = shown,
+                        onValueChange = { shown = it },
+                        onValueChangeFinished = { onOverlayOpacity(shown) },
+                        enabled = overlaySupported && placement != ChatPlacement.SIDE,
+                        modifier = Modifier.width(200.dp),
+                    )
+                }
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(

@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Hd
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mood
@@ -114,6 +116,9 @@ object ExpressiveIcons {
     val Fullscreen: ImageVector = Icons.Filled.Fullscreen
     val FullscreenExit: ImageVector = Icons.Filled.FullscreenExit
     val Chat: ImageVector = Icons.AutoMirrored.Filled.Chat
+    // Chat floating over the video, and docked beside it again.
+    val ChatOverVideo: ImageVector = Icons.Filled.Layers
+    val ChatDock: ImageVector = Icons.Filled.ViewSidebar
     val MiniPlayer: ImageVector = Icons.Filled.PictureInPictureAlt
     val Expand: ImageVector = Icons.Filled.OpenInFull
     val Emote: ImageVector = Icons.Filled.Mood

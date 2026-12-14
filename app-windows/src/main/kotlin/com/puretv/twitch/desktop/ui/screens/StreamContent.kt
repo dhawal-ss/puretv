@@ -1,5 +1,22 @@
 package com.puretv.twitch.desktop.ui.screens
 
+import androidx.compose.runtime.State
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import com.puretv.twitch.desktop.ui.components.ChatResizeHandle
+import com.puretv.twitch.desktop.ui.components.ChatWidthState
+import com.puretv.twitch.desktop.ui.chat.ChatLayout
+import com.puretv.twitch.desktop.ui.chat.ChatPlacement
+import com.puretv.twitch.desktop.ui.components.ChatOverlayWindow
+import com.puretv.twitch.desktop.ui.components.ContextMenuHost
+import com.puretv.twitch.desktop.ui.components.ContextMenuPopup
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import java.awt.Rectangle
 import com.puretv.twitch.desktop.platform.AppRestart
 import com.puretv.twitch.desktop.player.DesktopPlayerProvider
 import androidx.compose.ui.text.withStyle
@@ -203,6 +220,9 @@ import java.awt.event.KeyEvent
 /** Between the player column and the chat card; it holds the chat resize handle. */
 private val CHAT_GAP = 8.dp
 
+/** Chat over the video keeps this far (dp) from the video's edges, and the controls this far from chat. */
+private const val CHAT_OVERLAY_MARGIN = 12
+
 /** Chat's own three panels (header, message list, composer) stay rounded even
  *  when the player chrome goes edge-to-edge in theater/fullscreen: chat reads
  *  as a floating card regardless of how immersive the video gets. */
@@ -211,14 +231,15 @@ private val CHAT_PANEL_RADIUS = 24.dp
 /**
  * Watch screen with stable VLC surface.
  *
- * AWT heavyweight components (VLC's Canvas/SwingPanel) always render above
- * Compose-drawn content, so controls CANNOT be overlaid on top of the player.
- * The layout uses a Column: top-bar → player Box → controls-bar, with
- * AnimatedVisibility sliding them in/out in THEATER/FULLSCREEN mode.
- * Chat lives in a Row column to the right, never overlapping the AWT surface.
+ * The video is a heavyweight native surface that paints above anything this window
+ * draws, so whatever goes over the picture (the floating bars, the playback menu and
+ * notices, chat over the video) lives in see-through windows laid over it (see
+ * VideoOverlay). In the normal window the bars sit above and below the video, and chat
+ * is a resizable column to its right unless it floats over the video.
  *
  *   F      toggle fullscreen      T  toggle theater
- *   C      toggle chat            Space  play/pause
+ *   C      toggle chat            O  chat over the video or beside it
+ *   Space  play/pause             wheel over the video  volume
  *   F3     upscaling stats (mpv)  Esc    exit immersive
  *   PageUp/PageDown  next/previous channel (see [onFlip])
  *   Up/Down  volume                M  mute      Z  sleep timer      ?  all shortcuts
@@ -296,6 +317,22 @@ private fun StreamScreen(
     val mini = mode == PlayerMode.MINI
     val isChatOpen = shell.isChatOpen && !mini
     val c = PureTvTheme.colors
+
+    // Chat floats over the video where a see-through window can be laid over it (see
+    // VideoOverlay): bare X11 and -Dpuretv.videoOverlay=false keep it beside the video.
+    val myWindow = LocalAwtWindow.current
+    val overlaySupported = remember(myWindow) { myWindow != null && VideoOverlay.supportedOn(myWindow) }
+    val chatOverVideo = ChatLayout.overVideo(ChatPlacement.parse(appSettings.desktopChatPlacement), mode, overlaySupported)
+    val latestChatOverVideo = rememberUpdatedState(chatOverVideo)
+
+    // O, and the float and dock buttons on chat: over the video or beside it. Chat opens
+    // if it was closed, since asking where it should be is asking to see it.
+    fun toggleChatPlacement() {
+        if (!overlaySupported) return
+        val next = ChatLayout.toggled(latestChatOverVideo.value)
+        settingsStore.updateSettings { it.copy(desktopChatPlacement = next.key) }
+        if (!shell.isChatOpen) shell.toggleChat()
+    }
 
     // The App shell itself collapses its own outer inset and pane rounding to 0 in
     // THEATER/FULLSCREEN (see App.kt's paneCorner). Mirror that here so the player
@@ -448,6 +485,9 @@ private fun StreamScreen(
     // A closed chat panel leaves composition (see the chat panel below), and its text field
     // may not report losing focus as it goes: let the keys reach the player again.
     LaunchedEffect(isChatOpen) { if (!isChatOpen) chatInputFocused = false }
+    // Moving chat over the video or back rebuilds the panel elsewhere, so the box it was
+    // typing in is gone (the text itself is kept, see ComposerRequests).
+    LaunchedEffect(chatOverVideo) { chatInputFocused = false }
     val miniDoubleClick = remember { DoubleClickDetector() }
     val latestHelpOpen = rememberUpdatedState(helpOpen)
     val latestVolume = rememberUpdatedState(playerStatus.volume)
@@ -471,7 +511,6 @@ private fun StreamScreen(
         }
     }
 
-    val myWindow = LocalAwtWindow.current
     DisposableEffect(Unit) {
         val dispatcher = KeyEventDispatcher { e ->
             // A key pressed in another PureTV window (a popped-out tile, a second window) is that window's.
@@ -556,6 +595,7 @@ private fun StreamScreen(
                     resetControls() // the controls bar's audio button lights up with it
                 }
                 ShortcutAction.ToggleMini -> shell.setPlayerMode(if (m == PlayerMode.MINI) PlayerMode.DEFAULT else PlayerMode.MINI)
+                ShortcutAction.ToggleChatPlacement -> toggleChatPlacement()
             }
             true
         }
@@ -589,7 +629,6 @@ private fun StreamScreen(
     // The bars float over the video in a see-through window of their own (see
     // VideoOverlay), so in theater and fullscreen they fade over the picture instead of
     // squeezing it. The column below then holds only the video.
-    val overlaySupported = remember(myWindow) { myWindow != null && VideoOverlay.supportedOn(myWindow) }
     val overlayWindow = myWindow?.takeIf { overlaySupported && !mini }
     val floatBars = overlayWindow != null && immersive
     val videoAnchor = rememberScreenAnchor(overlayWindow)
@@ -686,8 +725,66 @@ private fun StreamScreen(
     // Worked out here rather than in the overlay content, so the content only changes
     // when what it shows does.
     val overlayBuffering = playerStatus.isBuffering && state.playableUrl != null
+
+    // Chat over the video: a see-through window of its own along the video's right edge,
+    // beside the controls' window rather than over it. It fades in and out like the side
+    // panel, and is shown (and composed) only while it can be seen.
+    val overlayChatOpen = isChatOpen && chatOverVideo && overlayWindow != null
+    val overlayChatReveal = animateFloatAsState(
+        targetValue = if (overlayChatOpen) 1f else 0f,
+        animationSpec = PureTvMotion.sidePanelReveal(overlayChatOpen),
+        label = "overlayChatReveal",
+    )
+    val latestOverlayChatOpen = rememberUpdatedState(overlayChatOpen)
+    val overlayChatShown by remember { derivedStateOf { latestOverlayChatOpen.value || overlayChatReveal.value > 0f } }
+    // While its edge is dragged the window stays at the widest it may be and the panel
+    // inside follows the pointer: resizing a see-through window on every frame would
+    // flicker. It takes its final size once, when the drag ends.
+    val chatRect: (Rectangle) -> Rectangle? = remember(chatWidth) {
+        { video ->
+            val widest = ChatLayout.overlayMaxWidth(video.width, CHAT_OVERLAY_MARGIN)
+            chatWidth.maxDp = widest
+            ChatLayout.overlayRect(video, if (chatWidth.isDragging) widest else chatWidth.widthDp, CHAT_OVERLAY_MARGIN)
+        }
+    }
+    val controlsRegion: (Rectangle) -> Rectangle? = remember(chatRect) {
+        { video -> ChatLayout.controlsRect(video, chatRect(video), CHAT_OVERLAY_MARGIN) }
+    }
     if (overlayWindow != null) {
-        VideoOverlayWindow(owner = overlayWindow, anchor = videoAnchor) {
+        ChatOverlayWindow(owner = overlayWindow, anchor = videoAnchor, show = overlayChatShown, region = chatRect) {
+            if (overlayChatShown) {
+                // Its own menu host: a menu drawn by the main window would sit under the video.
+                val menus = remember { ContextMenuHost() }
+                CompositionLocalProvider(LocalContextMenuHost provides menus) {
+                    ChatOverlayPanel(
+                        width = chatWidth,
+                        opacity = appSettings.desktopChatOverlayOpacity,
+                        reveal = overlayChatReveal,
+                        keepHeader = chatInputFocused || chatTab != ChatTab.Chat,
+                    ) { headerShown, panelModifier ->
+                        StreamChatPanel(
+                            viewModel = viewModel,
+                            appSettings = appSettings,
+                            tab = chatTab,
+                            onSelectTab = { chatTab = it },
+                            composer = composer,
+                            onClose = { shell.toggleChat() },
+                            onInputFocusChanged = { chatInputFocused = it },
+                            onRequestSignIn = onRequestSignIn,
+                            overVideo = true,
+                            showHeader = headerShown,
+                            onTogglePlacement = ::toggleChatPlacement,
+                            modifier = panelModifier,
+                        )
+                    }
+                    ContextMenuPopup(menus)
+                }
+            }
+        }
+    }
+
+    if (overlayWindow != null) {
+        VideoOverlayWindow(owner = overlayWindow, anchor = videoAnchor, region = if (overlayChatShown) controlsRegion else null) {
             PlayerOverlayContent(
                 floating = floatBars,
                 controlsVisible = controlsVisible,
@@ -806,7 +903,7 @@ private fun StreamScreen(
             // player) kept laying out new rows at zero width ten times a second, loading
             // their images and animating their emotes. The view model keeps collecting, so
             // chat is current the moment it reopens.
-            ChatSidePanel(open = isChatOpen, width = chatWidth, gap = CHAT_GAP, instant = mini) { panelModifier ->
+            ChatSidePanel(open = isChatOpen && !chatOverVideo, width = chatWidth, gap = CHAT_GAP, instant = mini) { panelModifier ->
                 StreamChatPanel(
                     viewModel = viewModel,
                     appSettings = appSettings,
@@ -816,12 +913,105 @@ private fun StreamScreen(
                     onClose = { shell.toggleChat() },
                     onInputFocusChanged = { chatInputFocused = it },
                     onRequestSignIn = onRequestSignIn,
+                    onTogglePlacement = if (overlaySupported) ::toggleChatPlacement else null,
                     modifier = panelModifier,
                 )
             }
         }
     }
 }
+
+/**
+ * Chat floating over the video, inside its see-through window: one card along the right
+ * edge at [opacity] (more solid while the pointer is on it), with a grip on its left edge.
+ * The header shows while the pointer is on chat (and while [keepHeader]) and fades a
+ * moment after it leaves, so chat reads as a quiet strip of messages over the stream.
+ *
+ * While the grip is dragged the window is at its widest and this card follows the pointer
+ * inside it; the part left of the card is fully clear, which the desktop lets clicks pass
+ * through.
+ */
+@Composable
+private fun ChatOverlayPanel(
+    width: ChatWidthState,
+    opacity: Float,
+    reveal: State<Float>,
+    keepHeader: Boolean,
+    content: @Composable (headerShown: Boolean, modifier: Modifier) -> Unit,
+) {
+    val c = PureTvTheme.colors
+    var hovered by remember { mutableStateOf(false) }
+    var headerShown by remember { mutableStateOf(true) }
+    LaunchedEffect(hovered, keepHeader) {
+        if (hovered || keepHeader) {
+            headerShown = true
+        } else {
+            delay(OVERLAY_HEADER_LINGER_MS)
+            headerShown = false
+        }
+    }
+    val fill = animateFloatAsState(
+        targetValue = if (hovered || keepHeader) maxOf(opacity, OVERLAY_HOVER_OPACITY) else opacity,
+        animationSpec = PureTvMotion.effects(),
+        label = "overlayChatFill",
+    )
+    val card = c.surfaceContainer
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        when (e.type) {
+                            PointerEventType.Enter, PointerEventType.Move -> hovered = true
+                            PointerEventType.Exit -> hovered = false
+                        }
+                    }
+                }
+            },
+    ) {
+        Row(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                // The live width, read at layout: a drag moves the card without recomposing chat.
+                .layout { measurable, constraints ->
+                    val w = (ChatLayout.dragTo(width.widthDp, 0f, width.maxDp) * density).roundToInt().coerceAtMost(constraints.maxWidth)
+                    val placeable = measurable.measure(Constraints(w, w, constraints.minHeight, constraints.maxHeight))
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
+                .graphicsLayer { alpha = reveal.value },
+        ) {
+            ChatResizeHandle(
+                onDrag = width::drag,
+                onDragEnd = width::endDrag,
+                onReset = width::reset,
+                // A trace of colour: a fully clear pixel lets the click through to the video.
+                modifier = Modifier.width(OVERLAY_GRIP_WIDTH).background(Color.Black.copy(alpha = 2f / 255f)),
+            )
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(CHAT_PANEL_RADIUS))
+                    // Never fully clear, for the same reason: the wheel and clicks between
+                    // messages must land on chat, not fall through to the video.
+                    .drawBehind { drawRect(card.copy(alpha = fill.value.coerceAtLeast(2f / 255f))) },
+            ) {
+                content(headerShown, Modifier.fillMaxSize().padding(8.dp))
+            }
+        }
+    }
+}
+
+/** How solid chat over the video gets while the pointer is on it, at least. */
+private const val OVERLAY_HOVER_OPACITY = 0.85f
+
+/** How long the header of chat over the video stays after the pointer leaves. */
+private const val OVERLAY_HEADER_LINGER_MS = 1_500L
+
+private val OVERLAY_GRIP_WIDTH = 10.dp
 
 /**
  * The stream's chat: header, messages, room modes and composer. It collects the chat
@@ -839,6 +1029,12 @@ private fun StreamChatPanel(
     onInputFocusChanged: (Boolean) -> Unit,
     onRequestSignIn: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Floating over the video: one see-through card (drawn by the caller) instead of three solid ones. */
+    overVideo: Boolean = false,
+    /** Over the video the header shows only while the pointer is on chat. */
+    showHeader: Boolean = true,
+    /** Floats chat over the video, or docks it beside; null hides the button. */
+    onTogglePlacement: (() -> Unit)? = null,
 ) {
     val chat by viewModel.chat.collectAsState()
     val c = PureTvTheme.colors
@@ -868,19 +1064,34 @@ private fun StreamChatPanel(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ChatHeader(
-            selected = tab,
-            mentionCount = chat.mentionMessages.size,
-            onSelectTab = onSelectTab,
-            onClose = onClose,
-        )
+        val card = if (overVideo) Color.Transparent else c.surfaceContainer
+        val header: @Composable () -> Unit = {
+            ChatHeader(
+                selected = tab,
+                mentionCount = chat.mentionMessages.size,
+                onSelectTab = onSelectTab,
+                onClose = onClose,
+                color = card,
+                overVideo = overVideo,
+                onTogglePlacement = onTogglePlacement,
+            )
+        }
+        if (overVideo) {
+            AnimatedVisibility(
+                visible = showHeader,
+                enter = fadeIn(tween(PureTvMotion.Medium, easing = PureTvMotion.Decelerate)),
+                exit = fadeOut(tween(PureTvMotion.Medium, easing = PureTvMotion.Accelerate)),
+            ) { header() }
+        } else {
+            header()
+        }
 
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(CHAT_PANEL_RADIUS))
-                .background(c.surfaceContainer),
+                .background(card),
         ) {
             CompositionLocalProvider(
                 LocalBadgeIndex provides chat.badges,
@@ -888,6 +1099,7 @@ private fun StreamChatPanel(
                     showTimestamps = appSettings.chatTimestamps,
                     showBadges = appSettings.showBadges,
                     compact = appSettings.compactMode,
+                    overVideo = overVideo,
                 ),
             ) {
                 ChatScale(ChatTextSize.from(appSettings.chatFontSize).scale) {
@@ -950,6 +1162,7 @@ private fun StreamChatPanel(
             onFocusChanged = onInputFocusChanged,
             onRequestSignIn = onRequestSignIn,
             requests = composer,
+            containerColor = card,
         )
     }
 }
@@ -1303,19 +1516,30 @@ private fun ChatHeader(
     mentionCount: Int,
     onSelectTab: (ChatTab) -> Unit,
     onClose: () -> Unit,
+    color: Color,
+    overVideo: Boolean = false,
+    onTogglePlacement: (() -> Unit)? = null,
 ) {
-    val c = PureTvTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(72.dp)
             .clip(RoundedCornerShape(CHAT_PANEL_RADIUS))
-            .background(c.surfaceContainer)
+            .background(color)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ChatTabToggle(selected = selected, mentionCount = mentionCount, onSelect = onSelectTab, modifier = Modifier.weight(1f))
+        if (onTogglePlacement != null) {
+            ExpressiveIconButton(
+                icon = if (overVideo) ExpressiveIcons.ChatDock else ExpressiveIcons.ChatOverVideo,
+                contentDescription = if (overVideo) "Dock chat beside the video (O)" else "Float chat over the video (O)",
+                onClick = onTogglePlacement,
+                boxSize = 48.dp,
+                iconSize = 22.dp,
+            )
+        }
         ExpressiveIconButton(
             icon = ExpressiveIcons.Close,
             contentDescription = "Close chat",
@@ -1572,6 +1796,8 @@ internal fun ChatInputBar(
     onRequestSignIn: () -> Unit = {},
     /** Mention and Reply from the chat rows and the user card. */
     requests: ComposerRequests? = null,
+    /** Behind the composer; see-through when chat floats over the video. */
+    containerColor: Color = PureTvTheme.colors.surfaceContainer,
 ) {
     val c = PureTvTheme.colors
 
@@ -1582,7 +1808,7 @@ internal fun ChatInputBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(CHAT_PANEL_RADIUS))
-                .background(c.surfaceContainer)
+                .background(containerColor)
                 .padding(12.dp),
         ) {
             val interaction = remember { MutableInteractionSource() }
@@ -1784,7 +2010,7 @@ internal fun ChatInputBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(CHAT_PANEL_RADIUS))
-                .background(c.surfaceContainer)
+                .background(containerColor)
                 .padding(12.dp),
         ) {
             val fieldInteraction = remember { MutableInteractionSource() }

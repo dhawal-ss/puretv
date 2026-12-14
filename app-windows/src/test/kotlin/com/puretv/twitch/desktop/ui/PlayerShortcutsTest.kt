@@ -1,5 +1,6 @@
 package com.puretv.twitch.desktop.ui
 
+import kotlin.test.assertFalse
 import java.awt.event.KeyEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -132,6 +133,12 @@ class PlayerShortcutsTest {
         assertTrue(PlayerShortcuts.help.any { "F11" in it.keys && it.what == "Fullscreen" })
         assertNull(PlayerShortcuts.actionFor(KeyEvent.VK_F11, KeyEvent.CHAR_UNDEFINED, ctrlOrAlt = false, immersive = true, isRepeat = true))
         assertNull(PlayerShortcuts.actionFor(KeyEvent.VK_F, 'f', ctrlOrAlt = false, immersive = false, isRepeat = true))
+    }
+
+    @Test fun oMovesChatOverTheVideoOrBesideItButNotInTheMiniPlayer() {
+        assertEquals(ShortcutAction.ToggleChatPlacement, action(KeyEvent.VK_O))
+        assertFalse(PlayerShortcuts.worksInMini(ShortcutAction.ToggleChatPlacement))
+        assertTrue(PlayerShortcuts.help.any { it.keys == "O" && "chat" in it.what.lowercase() })
     }
 
     @Test fun everyActionHasARowInTheSheet() {

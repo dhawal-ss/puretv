@@ -140,7 +140,8 @@ fun ChatSidePanel(
             .layout { measurable, constraints ->
                 val gapPx = gap.roundToPx()
                 val availableDp = (constraints.maxWidth - gapPx).coerceAtLeast(0) / density
-                width.maxDp = ChatLayout.maxWidth(availableDp)
+                // Only while it is the chat being shown: over the video the limit is the video's.
+                if (slot.value > 0f) width.maxDp = ChatLayout.maxWidth(availableDp)
                 val w = if (slot.value <= 0f) {
                     0
                 } else {
