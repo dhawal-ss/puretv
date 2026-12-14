@@ -193,6 +193,6 @@ private fun EmoteTile(emote: PickableEmote, onPick: (PickableEmote) -> Unit) {
             ),
         contentAlignment = Alignment.Center,
     ) {
-        EmoteGlyph(emote.imageUrl, emote.code, emote.animated, 28.dp, naturalAspect = false)
+        EmoteGlyph(emote.imageUrl, emote.code, emote.animated, 28.dp, naturalAspect = false, staticUrl = emote.staticUrl)
     }
 }

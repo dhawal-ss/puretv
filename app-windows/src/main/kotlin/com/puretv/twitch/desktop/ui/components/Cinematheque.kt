@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
@@ -38,6 +39,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -593,7 +596,7 @@ fun ChatMessageRow(
                         // `default` is a GIF for animated emotes, and IRC does not say which.
                         mayBeAnimated = true,
                     )
-                    is MessagePart.ThirdPartyEmote -> StackedEmote(part.url, part.name, part.animated, part.overlays)
+                    is MessagePart.ThirdPartyEmote -> StackedEmote(part.url, part.name, part.animated, part.overlays, staticUrl = part.staticUrl)
                 }
             }
         }
@@ -659,6 +662,10 @@ internal fun EmoteImage(
  * [mayBeAnimated] is for images that might move without being marked [animated]:
  * Twitch emotes, which IRC sends as bare ids and whose CDN serves a GIF for the
  * animated ones. Those are checked after loading and play if they turn out to move.
+ *
+ * [staticUrl] is a still of an animated emote, drawn instead when animation is off
+ * (a few KB where the animation can be 2 MB). With [textOnError] an emote whose image
+ * fails shows its name, so an emote-only message is never an empty row (#50).
  */
 @Composable
 internal fun EmoteGlyph(
@@ -668,13 +675,55 @@ internal fun EmoteGlyph(
     size: Dp,
     naturalAspect: Boolean = true,
     mayBeAnimated: Boolean = false,
+    staticUrl: String? = null,
+    textOnError: Boolean = naturalAspect,
 ) {
     val sizing = if (naturalAspect) Modifier.height(size) else Modifier.size(size)
     if ((animated || mayBeAnimated) && LocalEmoteAnimation.current) {
-        AnimatedEmote(url, name, sizing, probe = !animated) { u, n, m, onLoaded -> EmoteImage(u, n, m, onLoaded) }
+        AnimatedEmote(url, name, sizing, probe = !animated) { u, n, m, onLoaded ->
+            EmoteStill(u, n, m, size, reserveWidth = naturalAspect, textOnError = textOnError, onLoaded = onLoaded)
+        }
     } else {
-        EmoteImage(url, name, sizing)
+        val still = if (animated && staticUrl != null) staticUrl else url
+        EmoteStill(still, name, sizing, size, reserveWidth = naturalAspect, textOnError = textOnError)
     }
+}
+
+/**
+ * One emote image, sized by [modifier]. When only the height is pinned
+ * ([reserveWidth]), the image is 0 px wide until it loads, so a row of emotes still
+ * downloading looked empty and then jumped; it keeps at least a square instead.
+ */
+@Composable
+private fun EmoteStill(
+    url: String,
+    name: String,
+    modifier: Modifier,
+    size: Dp,
+    reserveWidth: Boolean,
+    textOnError: Boolean,
+    onLoaded: (() -> Unit)? = null,
+) {
+    var loaded by remember(url) { mutableStateOf(false) }
+    var failed by remember(url) { mutableStateOf(false) }
+    if (failed && textOnError) {
+        Text(name, color = PureTvTheme.colors.onSurface, style = MaterialTheme.typography.bodyLarge)
+        return
+    }
+    // Chat emotes appear by the hundred; a fade per image is wasted work and reads as lag,
+    // so they opt out of the loader's crossfade.
+    val context = LocalPlatformContext.current
+    val request = remember(url, context) { ImageRequest.Builder(context).data(url).crossfade(false).build() }
+    AsyncImage(
+        model = request,
+        contentDescription = name,
+        modifier = if (reserveWidth && !loaded) modifier.widthIn(min = size) else modifier,
+        onSuccess = {
+            loaded = true
+            onLoaded?.invoke()
+        },
+        onError = { failed = true },
+    )
 }
 
 @Composable
@@ -686,14 +735,19 @@ private fun StackedEmote(
     size: Dp = 28.dp,
     naturalAspect: Boolean = true,
     mayBeAnimated: Boolean = false,
+    staticUrl: String? = null,
 ) {
     if (overlays.isEmpty()) {
-        EmoteGlyph(baseUrl, name, animated, size, naturalAspect, mayBeAnimated)
+        EmoteGlyph(baseUrl, name, animated, size, naturalAspect, mayBeAnimated, staticUrl, textOnError = true)
         return
     }
+    // The overlays share the base's square so they line up. Only the base falls back
+    // to its name: an overlay's name drawn over it would hide it.
     Box(contentAlignment = Alignment.Center) {
-        EmoteGlyph(baseUrl, name, animated, size, naturalAspect = false, mayBeAnimated = mayBeAnimated)
-        overlays.forEach { layer -> EmoteGlyph(layer.url, layer.name, layer.animated, size, naturalAspect = false) }
+        EmoteGlyph(baseUrl, name, animated, size, naturalAspect = false, mayBeAnimated = mayBeAnimated, staticUrl = staticUrl, textOnError = true)
+        overlays.forEach { layer ->
+            EmoteGlyph(layer.url, layer.name, layer.animated, size, naturalAspect = false, staticUrl = layer.staticUrl, textOnError = false)
+        }
     }
 }
 
