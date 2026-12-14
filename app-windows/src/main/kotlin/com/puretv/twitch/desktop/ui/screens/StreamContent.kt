@@ -524,6 +524,17 @@ private fun StreamScreen(
         }
     }
 
+    // Up and Down, and the mouse wheel over the video.
+    fun nudgeVolume(up: Boolean) {
+        if (latestMuted.value) {
+            // Muted: up brings back the volume from before the mute; down stays quiet.
+            if (up) latestViewModel.value.toggleMute()
+        } else {
+            latestViewModel.value.setVolume(PlayerShortcuts.steppedVolume(latestVolume.value, up = up))
+        }
+        resetControls() // the volume slider is the feedback
+    }
+
     DisposableEffect(Unit) {
         val dispatcher = KeyEventDispatcher { e ->
             // A key pressed in another PureTV window (a popped-out tile, a second window) is that window's.
@@ -590,17 +601,7 @@ private fun StreamScreen(
                 ShortcutAction.ToggleHelp -> helpOpen = !helpOpen
                 ShortcutAction.FlipNext -> flip(FlipDirection.NEXT)
                 ShortcutAction.FlipPrevious -> flip(FlipDirection.PREVIOUS)
-                ShortcutAction.VolumeUp, ShortcutAction.VolumeDown -> {
-                    if (latestMuted.value) {
-                        // Muted: Up brings back the volume from before the mute; Down stays quiet.
-                        if (action == ShortcutAction.VolumeUp) latestViewModel.value.toggleMute()
-                    } else {
-                        latestViewModel.value.setVolume(
-                            PlayerShortcuts.steppedVolume(latestVolume.value, up = action == ShortcutAction.VolumeUp),
-                        )
-                    }
-                    resetControls() // the volume slider is the feedback
-                }
+                ShortcutAction.VolumeUp, ShortcutAction.VolumeDown -> nudgeVolume(up = action == ShortcutAction.VolumeUp)
                 ShortcutAction.ToggleMute -> { latestViewModel.value.toggleMute(); resetControls() }
                 ShortcutAction.CycleSleepTimer -> { sleep.cycle(); resetControls() }
                 ShortcutAction.ToggleAudioNormalizer -> {
@@ -821,6 +822,7 @@ private fun StreamScreen(
                         false
                     }
                 },
+                onWheel = ::nudgeVolume,
                 topBar = { topBar(true) },
                 notices = { if (floatBars) playerPanels() },
                 controls = { playbackControls(true) },

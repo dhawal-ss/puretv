@@ -1,5 +1,6 @@
 package com.puretv.twitch.desktop.di
 
+import com.puretv.twitch.desktop.player.VolumeMemory
 import com.puretv.twitch.desktop.player.audioLevellingInUse
 import com.puretv.twitch.desktop.platform.AppDirs
 import com.puretv.twitch.desktop.auth.DesktopOAuthManager
@@ -242,7 +243,12 @@ val desktopModule = module {
         val rtx = get<RtxVlcSupport>()
         DesktopPlayerProvider {
             val mpv = store.settings.value.playbackBackend == PlaybackBackend.MPV && NativeLibs.mpvSupported()
-            if (mpv) MpvPlayer(store) else VlcPlayer(engines, rtx = rtx)
+            val player = if (mpv) MpvPlayer(store) else VlcPlayer(engines, rtx = rtx)
+            // The sound the viewer left it at last time, and kept from now on.
+            val saved = store.settings.value
+            VolumeMemory.restore(player, saved.playerVolume, saved.playerMuted)
+            VolumeMemory.follow(player, store)
+            player
         }
     }
     single<DesktopPlayer> { get<DesktopPlayerProvider>().player }

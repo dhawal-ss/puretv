@@ -233,7 +233,12 @@ fun App(
     }
     val themeVariant = ThemeVariant.fromKey(settings.theme)
     val shapeIntensity = ShapeIntensity.fromKey(settings.shapeIntensity)
-    val shell = rememberAppShellController(windowState, awtWindow)
+    val shell = rememberAppShellController(
+        windowState,
+        awtWindow,
+        initialChatOpen = settingsStore.settings.value.desktopChatOpen,
+        onChatOpenChanged = { open -> settingsStore.updateSettings { it.copy(desktopChatOpen = open) } },
+    )
     LaunchedEffect(shell) { snapshotFlow { windowState.placement }.collect { shell.onPlacementChanged(it) } }
 
     val updateManager = remember { koin.get<UpdateManager>() }

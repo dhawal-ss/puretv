@@ -221,6 +221,9 @@ class DesktopSettingsStore(
         val desktopChatPlacement: String = "side",
         val desktopChatOverlayOpacity: Float = 0.6f,
         val desktopChatOpen: Boolean = true,
+        // The player's sound. Missing from older files, which then start at half volume, unmuted.
+        val playerVolume: Int = 50,
+        val playerMuted: Boolean = false,
     )
 
     private fun SettingsDto.toAppSettings() = AppSettings(
@@ -262,6 +265,8 @@ class DesktopSettingsStore(
         desktopChatPlacement = desktopChatPlacement,
         desktopChatOverlayOpacity = desktopChatOverlayOpacity.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.6f,
         desktopChatOpen = desktopChatOpen,
+        playerVolume = playerVolume.coerceIn(0, 100),
+        playerMuted = playerMuted,
         // `accessToken`/`username`/`userId` live in the encrypted token store
         // on desktop, not in plaintext settings — left at AppSettings defaults.
     )
@@ -305,6 +310,8 @@ class DesktopSettingsStore(
         desktopChatPlacement = desktopChatPlacement,
         desktopChatOverlayOpacity = desktopChatOverlayOpacity,
         desktopChatOpen = desktopChatOpen,
+        playerVolume = playerVolume,
+        playerMuted = playerMuted,
     )
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) = synchronized(lock) {

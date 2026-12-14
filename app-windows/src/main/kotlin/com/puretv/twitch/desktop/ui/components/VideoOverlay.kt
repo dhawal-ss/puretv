@@ -328,6 +328,8 @@ fun BoxScope.PlayerOverlayContent(
     onTogglePlayPause: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onVideoPress: () -> Boolean = { false },
+    /** The mouse wheel over the video, one call per notch: true for up (louder). Null leaves the wheel alone. */
+    onWheel: ((up: Boolean) -> Unit)? = null,
     topBar: @Composable () -> Unit,
     notices: @Composable ColumnScope.() -> Unit,
     controls: @Composable () -> Unit,
@@ -336,6 +338,7 @@ fun BoxScope.PlayerOverlayContent(
     val latestToggle by rememberUpdatedState(onTogglePlayPause)
     val latestFullscreen by rememberUpdatedState(onToggleFullscreen)
     val latestVideoPress by rememberUpdatedState(onVideoPress)
+    val latestWheel by rememberUpdatedState(onWheel)
     // The icon that answers a click: which one is decided when the click lands.
     var flashIcon by remember { mutableStateOf<ImageVector?>(null) }
     var flashes by remember { mutableIntStateOf(0) }
@@ -353,9 +356,19 @@ fun BoxScope.PlayerOverlayContent(
             .pointerHoverIcon(if (floating && !controlsVisible) BlankCursor else PointerIcon.Default)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
+                    // A touchpad scrolls in small fractions: add them up to whole notches, so
+                    // one swipe is a few steps of volume rather than dozens.
+                    var wheel = 0f
                     while (true) {
                         val e = awaitPointerEvent(PointerEventPass.Initial)
                         if (e.type == PointerEventType.Move || e.type == PointerEventType.Enter) latestActivity()
+                        val onWheel = latestWheel
+                        if (e.type == PointerEventType.Scroll && onWheel != null) {
+                            wheel += e.changes.sumOf { it.scrollDelta.y.toDouble() }.toFloat()
+                            while (wheel <= -1f) { wheel += 1f; onWheel(true) }
+                            while (wheel >= 1f) { wheel -= 1f; onWheel(false) }
+                            e.changes.forEach { it.consume() }
+                        }
                     }
                 }
             }

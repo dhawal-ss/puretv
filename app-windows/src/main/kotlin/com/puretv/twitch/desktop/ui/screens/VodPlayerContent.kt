@@ -332,6 +332,16 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
                 },
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onToggleFullscreen = toggleFullscreen,
+                // The wheel over the video sets the volume, as on the live player.
+                onWheel = { up ->
+                    val s = viewModel.status.value
+                    if (s.isMuted) {
+                        if (up) viewModel.toggleMute()
+                    } else {
+                        viewModel.setVolume(PlayerShortcuts.steppedVolume(s.volume, up))
+                    }
+                    resetControls()
+                },
                 topBar = { topBar(true) },
                 notices = { if (floatBars) settingsMenu() },
                 controls = { controls(true) },

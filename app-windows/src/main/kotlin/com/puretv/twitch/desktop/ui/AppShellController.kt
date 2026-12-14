@@ -75,12 +75,15 @@ internal fun movesWindow(from: PlayerMode, to: PlayerMode): Boolean =
 class AppShellController(
     private val windowState: WindowState,
     private val window: Window,
+    // Chat open or closed as it was left last time, and told when it changes so it is kept.
+    initialChatOpen: Boolean = true,
+    private val onChatOpenChanged: (Boolean) -> Unit = {},
 ) {
 
     private var playerModeState by mutableStateOf(PlayerMode.DEFAULT)
     val playerMode: PlayerMode get() = playerModeState
 
-    private var isChatOpenState by mutableStateOf(true)
+    private var isChatOpenState by mutableStateOf(initialChatOpen)
     val isChatOpen: Boolean get() = isChatOpenState
 
     /** Pre-fullscreen geometry, captured on entry and replayed on exit (macOS, Linux, and Windows' fallback). */
@@ -333,7 +336,10 @@ class AppShellController(
         windowState.placement = restore.placement
     }
 
-    fun toggleChat() { isChatOpenState = !isChatOpenState }
+    fun toggleChat() {
+        isChatOpenState = !isChatOpenState
+        onChatOpenChanged(isChatOpenState)
+    }
 
     fun exitImmersive() {
         // Also drops a fullscreen still waiting its turn.
@@ -401,5 +407,10 @@ val LocalAppShell = compositionLocalOf<AppShellController> {
 }
 
 @Composable
-fun rememberAppShellController(windowState: WindowState, window: Window): AppShellController =
-    remember(windowState, window) { AppShellController(windowState, window) }
+fun rememberAppShellController(
+    windowState: WindowState,
+    window: Window,
+    initialChatOpen: Boolean = true,
+    onChatOpenChanged: (Boolean) -> Unit = {},
+): AppShellController =
+    remember(windowState, window) { AppShellController(windowState, window, initialChatOpen, onChatOpenChanged) }

@@ -332,6 +332,9 @@ data class AppSettings(
     val desktopChatPlacement: String = "side",
     val desktopChatOverlayOpacity: Float = 0.6f,
     val desktopChatOpen: Boolean = true,
+    // The player's volume (0 to 100) and mute, kept between sessions. Desktop only for now.
+    val playerVolume: Int = 50,
+    val playerMuted: Boolean = false,
 
     // UI
     val theme: String = "dark", // palette key: dark (Violet Dusk), ember, teal, amoled, forest
