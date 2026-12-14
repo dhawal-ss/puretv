@@ -15,7 +15,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.awt.Component
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import javax.swing.SwingUtilities
 
 /**
@@ -304,8 +306,8 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
      * in-flight attach, so we never destroy a half-built context) and BLOCK the
      * caller on the result. That keeps the heavyweight work serialized off the EDT
      * for the create/initialize side while still guaranteeing release-before-
-     * destruction here; the EDT block is unavoidable and bounded by the GPU release
-     * (the same cost the inline version paid), not by any newly-introduced wait.
+     * destruction here; the EDT waits for the GPU release only (not the event-loop join
+     * after it), and never longer than [DETACH_WAIT_CAP_MS].
      *
      * Idempotent — safe to call repeatedly or when not attached.
      */
@@ -315,14 +317,22 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
         // queued on the lifecycle thread early-outs instead of binding a context to a
         // Canvas about to be destroyed, and so a subsequent re-attach isn't NOOP'd.
         desiredCanvas = null
-        // Submit the teardown and WAIT for it: removeNotify must not return (peer
-        // destruction) until terminate_destroy has released the HWND. No timeout — a
-        // bounded wait that let removeNotify proceed early would re-introduce the
-        // HWND wedge; the inline version also blocked unboundedly here. The event-loop
-        // join inside [teardown] stays bounded by detachJoinTimeoutMs.
-        // Explicit Runnable so submit() doesn't hit the Runnable/Callable overload
-        // ambiguity; we only need the Future to await completion, not a result.
-        runCatching { lifecycleExecutor.submit(Runnable { teardown(l) }).get() }
+        // Submit the teardown and WAIT until terminate_destroy has released the HWND:
+        // removeNotify must not return (peer destruction) before that. The wait ends at
+        // the release itself, not after the event-loop join that follows it, which the
+        // UI thread used to sit through as well (up to detachJoinTimeoutMs). It is capped
+        // at [DETACH_WAIT_CAP_MS], far above a normal release (tens of ms), so ordering
+        // holds in every healthy case while a wedged driver can no longer hang the UI
+        // thread forever (audit D4).
+        val released = CountDownLatch(1)
+        val queued = runCatching {
+            lifecycleExecutor.execute {
+                try { teardown(l, released) } finally { released.countDown() }
+            }
+        }.isSuccess
+        if (queued && !runCatching { released.await(DETACH_WAIT_CAP_MS, TimeUnit.MILLISECONDS) }.getOrDefault(true)) {
+            System.err.println("mpv: surface release took over ${DETACH_WAIT_CAP_MS}ms; leaving it to finish in the background")
+        }
     }
 
     /**
@@ -331,7 +341,7 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
      * on `ctx` concurrently with the destroy (a use-after-free). No-op when not
      * attached.
      */
-    private fun teardown(l: MpvLibrary) {
+    private fun teardown(l: MpvLibrary, released: CountDownLatch? = null) {
         var threadToJoin: Thread? = null
         synchronized(nativeLock) {
             val c = ctx ?: return
@@ -359,6 +369,8 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
             _status.update { it.copy(isPlaying = false, isBuffering = false, isReady = false) }
             _rtxStatus.value = mpvRtxStatus(rtxChoice, "", MpvRtxObserved(), MpvRtxHealth(), settled = false)
         }
+        // The HWND is released: the canvas may die now, while the loop winds down.
+        released?.countDown()
         // Join OUTSIDE the lock: the loop may grab the lock for a final stopped
         // recheck, so joining while holding it would deadlock. The stopped flag
         // guarantees the joined thread never touches the freed handle again.
@@ -750,6 +762,9 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
     }
 
     private companion object {
+        // The most the UI thread waits for the surface release on detach (see detachFromPanel).
+        const val DETACH_WAIT_CAP_MS = 2_000L
+
         // reply_userdata for the RTX properties (the transport ones use 0).
         const val RTX_USERDATA = 1L
 

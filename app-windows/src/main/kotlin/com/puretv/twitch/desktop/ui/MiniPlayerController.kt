@@ -1,7 +1,6 @@
 package com.puretv.twitch.desktop.ui
 
 import com.puretv.twitch.desktop.platform.AppDirs
-import com.puretv.twitch.desktop.data.AtomicFile
 import java.awt.Color
 import java.awt.Dimension
 import java.awt.Frame
@@ -184,12 +183,18 @@ class MiniBoundsStore(
         MiniRect(x, y, w, MiniPlayerGeometry.heightFor(w))
     }.getOrNull()
 
+    // Saves come from Swing timers and the mini player's enter and exit, all on the UI
+    // thread: an fsync there landed in the middle of the transition. The write is queued
+    // (latest wins) and done off the UI thread; see [boundsWriter].
+    private val writer by lazy { boundsWriter(file) }
+
     fun save(bounds: MiniRect) {
-        runCatching {
-            file.parentFile?.mkdirs()
-            AtomicFile.writeTextAtomically(file, "${bounds.x} ${bounds.y} ${bounds.width}")
-        }
+        val text = "${bounds.x} ${bounds.y} ${bounds.width}"
+        writer.enqueue { text }
     }
+
+    /** Blocks until queued saves are on disk. Tests only; never on the UI thread. */
+    internal fun awaitWrites() = writer.flush()
 
     private companion object {
         /** No real desktop, or mini window, is bigger than this in either direction. */

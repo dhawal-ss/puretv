@@ -1,7 +1,7 @@
 package com.puretv.twitch.desktop.ui
 
 import com.puretv.twitch.desktop.platform.AppDirs
-import com.puretv.twitch.desktop.data.AtomicFile
+import com.puretv.twitch.desktop.data.AtomicJsonWriter
 import java.awt.GraphicsConfiguration
 import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
@@ -181,18 +181,34 @@ class PopoutBoundsStore(
         }
     }
 
+    // flush() runs from a Swing timer and from a window's dispose, on the UI thread, so the
+    // write itself is queued and done off it (see [boundsWriter]).
+    private val writer by lazy { boundsWriter(file) }
+
+    /** Queues the remembered places to be written; returns at once. */
     fun flush() {
         val text = synchronized(lock) {
             bounds?.entries?.joinToString("\n") { (login, r) -> "$login ${r.x} ${r.y} ${r.width} ${r.height}" }
         } ?: return
-        runCatching {
-            file.parentFile?.mkdirs()
-            AtomicFile.writeTextAtomically(file, text)
-        }
+        writer.enqueue { text }
     }
+
+    /** Blocks until queued writes are on disk. Tests only; never on the UI thread. */
+    internal fun awaitWrites() = writer.flush()
 
     private companion object {
         const val MAX_SANE = 100_000
         const val MAX_KEPT = 32
     }
+}
+
+/**
+ * The off-UI-thread writer behind the window-bounds stores: conflated, so a burst of moves
+ * writes once, and flushed (with a cap) at exit so a place saved just before quitting is kept.
+ */
+internal fun boundsWriter(file: File): AtomicJsonWriter {
+    file.parentFile?.mkdirs()
+    val writer = AtomicJsonWriter(file)
+    Runtime.getRuntime().addShutdownHook(Thread(writer::flush, "puretv-bounds-flush"))
+    return writer
 }

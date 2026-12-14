@@ -103,6 +103,7 @@ class PopoutLayoutTest {
             val store = PopoutBoundsStore(file)
             store.remember("Shroud", MiniRect(-1500, 20, 960, 588))
             store.flush()
+            store.awaitWrites()
             assertEquals(MiniRect(-1500, 20, 960, 588), PopoutBoundsStore(file).recall("shroud"))
             file.writeText("bad line\nx 1 2 3\nabsurd 999999999 0 10 10\nok 1 2 300 200")
             val read = PopoutBoundsStore(file)

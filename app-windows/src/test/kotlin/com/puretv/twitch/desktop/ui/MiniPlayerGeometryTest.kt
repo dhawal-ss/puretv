@@ -172,6 +172,7 @@ class MiniPlayerGeometryTest {
         try {
             val store = MiniBoundsStore(File(dir, "mini-player.txt"))
             store.save(MiniRect(-1500, -700, 480, 0))
+            store.awaitWrites()
             assertEquals(MiniRect(-1500, -700, 480, MiniPlayerGeometry.heightFor(480)), store.load())
         } finally {
             dir.deleteRecursively()
@@ -221,7 +222,7 @@ class MiniPlayerGeometryTest {
         try {
             val file = File(dir, "mini-player.txt")
             assertNull(MiniBoundsStore(file).load())
-            MiniBoundsStore(file).save(MiniRect(120, 340, 640, 0))
+            MiniBoundsStore(file).apply { save(MiniRect(120, 340, 640, 0)) }.awaitWrites()
             assertEquals(MiniRect(120, 340, 640, MiniPlayerGeometry.heightFor(640)), MiniBoundsStore(file).load())
             file.writeText("not numbers")
             assertNull(MiniBoundsStore(file).load())
