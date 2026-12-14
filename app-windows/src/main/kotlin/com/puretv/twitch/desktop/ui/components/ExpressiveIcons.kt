@@ -2,6 +2,7 @@ package com.puretv.twitch.desktop.ui.components
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -81,6 +82,7 @@ object ExpressiveIcons {
     // Shell
     val Menu: ImageVector = Icons.Filled.Menu
     val Back: ImageVector = Icons.AutoMirrored.Filled.ArrowBack
+    val Forward: ImageVector = Icons.AutoMirrored.Filled.ArrowForward
     val Close: ImageVector = Icons.Filled.Close
     val ArrowLeft: ImageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft
     val ArrowRight: ImageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight

@@ -117,7 +117,12 @@ import com.puretv.twitch.desktop.ui.theme.ShapeIntensity
 import com.puretv.twitch.desktop.ui.theme.ThemeVariant
 import com.puretv.twitch.desktop.player.WindowPlayback
 import java.awt.Frame
+import java.awt.AWTEvent
 import java.awt.KeyEventDispatcher
+import java.awt.Toolkit
+import java.awt.event.AWTEventListener
+import java.awt.event.MouseEvent
+import androidx.compose.runtime.mutableIntStateOf
 import java.awt.KeyboardFocusManager
 import java.awt.MouseInfo
 import java.awt.event.KeyEvent
@@ -255,6 +260,8 @@ fun App(
     fun goBack(fallback: Route) { if (!history.back()) swap(fallback) }
     // Text for the search box when a window opens on a search (see WindowDestination.Search).
     var searchSeed by remember { mutableStateOf(startScreen.searchQuery) }
+    // Bumped by Ctrl+K / Ctrl+F to put the cursor in the search box.
+    var searchFocus by remember { mutableIntStateOf(0) }
     val windowNotice by registry.notice.collectAsState()
     LaunchedEffect(windowNotice) {
         val shown = windowNotice ?: return@LaunchedEffect
@@ -346,19 +353,57 @@ fun App(
                 registry.attach(windowId, host)
                 onDispose { registry.detach(windowId, host) }
             }
-            // Ctrl+N opens another window. Only the window that has the keyboard answers.
+            // Window shortcuts (see appShortcutFor) and the mouse's Back and Forward buttons.
+            // Only the window that has the keyboard (or the click) answers.
+            fun isPlayerRoute(r: Route) = r is Route.Stream || r is Route.Multi || r is Route.Vod
+            fun onShortcut(s: AppShortcut): Boolean {
+                val here = history.current.route
+                when (s) {
+                    AppShortcut.NewWindow -> openInNewWindow(WindowDestination.Home)
+                    AppShortcut.Back, AppShortcut.Forward -> {
+                        val can = if (s == AppShortcut.Back) history.canGoBack else history.canGoForward
+                        if (!can) return false
+                        // Leaving a player takes fullscreen, theater and the mini player with it.
+                        if (isPlayerRoute(here)) shell.exitImmersive()
+                        if (s == AppShortcut.Back) history.back() else history.forward()
+                    }
+                    // Not over a playing video: these keys are the player's to leave alone.
+                    AppShortcut.Search -> {
+                        if (isPlayerRoute(here)) return false
+                        searchFocus++
+                        goTab(Destination.SEARCH)
+                    }
+                    AppShortcut.Settings -> {
+                        if (isPlayerRoute(here)) return false
+                        goTab(Destination.SETTINGS)
+                    }
+                }
+                return true
+            }
             DisposableEffect(awtWindow) {
                 val dispatcher = KeyEventDispatcher { e ->
-                    if (e.id != KeyEvent.KEY_PRESSED || e.keyCode != KeyEvent.VK_N || !ShortcutKey.isDown(e) || e.isAltDown || e.isShiftDown) {
-                        return@KeyEventDispatcher false
-                    }
+                    if (e.id != KeyEvent.KEY_PRESSED) return@KeyEventDispatcher false
+                    val s = appShortcutFor(e.keyCode, shortcut = ShortcutKey.isDown(e), alt = e.isAltDown, shift = e.isShiftDown)
+                        ?: return@KeyEventDispatcher false
                     if (!AppWindows.handlesKeys(awtWindow)) return@KeyEventDispatcher false
-                    openInNewWindow(WindowDestination.Home)
-                    true
+                    onShortcut(s)
+                }
+                val mouse = AWTEventListener { event ->
+                    val e = event as? MouseEvent ?: return@AWTEventListener
+                    if (e.id != MouseEvent.MOUSE_RELEASED) return@AWTEventListener
+                    val s = appShortcutForMouseButton(e.button) ?: return@AWTEventListener
+                    val w = e.component as? AwtWindow ?: SwingUtilities.getWindowAncestor(e.component) ?: return@AWTEventListener
+                    // This window, or the click-through overlay it lays over its video.
+                    if (w !== awtWindow && !(w.owner === awtWindow && !w.focusableWindowState)) return@AWTEventListener
+                    if (onShortcut(s)) e.consume()
                 }
                 val kfm = KeyboardFocusManager.getCurrentKeyboardFocusManager()
                 kfm.addKeyEventDispatcher(dispatcher)
-                onDispose { kfm.removeKeyEventDispatcher(dispatcher) }
+                Toolkit.getDefaultToolkit().addAWTEventListener(mouse, AWTEvent.MOUSE_EVENT_MASK)
+                onDispose {
+                    kfm.removeKeyEventDispatcher(dispatcher)
+                    Toolkit.getDefaultToolkit().removeAWTEventListener(mouse)
+                }
             }
             // Closing a window other than the main one leaves no mini player or fullscreen behind.
             DisposableEffect(shell) { onDispose { if (!isPrimary) shell.exitImmersive() } }
@@ -451,6 +496,10 @@ fun App(
                             awtWindow = awtWindow,
                             notice = windowNotice,
                             onNewWindow = { openInNewWindow(WindowDestination.Home) },
+                            canGoBack = history.canGoBack,
+                            canGoForward = history.canGoForward,
+                            onBack = { onShortcut(AppShortcut.Back) },
+                            onForward = { onShortcut(AppShortcut.Forward) },
                         )
                         UpdateBanner(
                             state = if (updateDismissed) UpdateState.Idle else updateState,
@@ -622,6 +671,7 @@ fun App(
                                             openChannel(login)
                                         },
                                         initialQuery = searchSeed,
+                                        focusRequests = searchFocus,
                                         onOpenCategory = { gameId, gameName, query ->
                                             searchSeed = query
                                             openCategory(gameId, gameName)
@@ -655,6 +705,10 @@ private fun CustomTitleBar(
     awtWindow: AwtWindow,
     notice: String?,
     onNewWindow: () -> Unit,
+    canGoBack: Boolean,
+    canGoForward: Boolean,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
 ) {
     val c = PureTvTheme.colors
 
@@ -782,7 +836,11 @@ private fun CustomTitleBar(
             }
         }
 
-        // Window control buttons, outside the drag zone so clicks are not swallowed
+        // Window control buttons, outside the drag zone so clicks are not swallowed.
+        // Back and Forward (Alt+Left / Alt+Right, the mouse's side buttons) lead the group,
+        // dimmed while there is nowhere to go.
+        WinButton(onClick = onBack, enabled = canGoBack) { NavArrow(ExpressiveIcons.Back, "Back") }
+        WinButton(onClick = onForward, enabled = canGoForward) { NavArrow(ExpressiveIcons.Forward, "Forward") }
         WinButton(onClick = onNewWindow) { NewWindowIcon() }
         // macOS and Linux keep the system's own window buttons (see WindowChrome).
         if (WindowChrome.customFrame()) {
@@ -852,7 +910,7 @@ private fun snapOnDrop(shell: AppShellController, pressX: Int, pressY: Int) {
  * needing a different icon.
  */
 @Composable
-private fun WinButton(onClick: () -> Unit, isClose: Boolean = false, content: @Composable () -> Unit) {
+private fun WinButton(onClick: () -> Unit, isClose: Boolean = false, enabled: Boolean = true, content: @Composable () -> Unit) {
     val c = PureTvTheme.colors
     val interaction = remember { MutableInteractionSource() }
     Box(
@@ -865,9 +923,16 @@ private fun WinButton(onClick: () -> Unit, isClose: Boolean = false, content: @C
                 hoverRadius = if (isClose) 12.dp else PureTvTheme.shapes.pillMorph,
                 color = Color.Transparent,
                 hoverColor = if (isClose) c.errorContainer else c.surfaceHigh,
+                enabled = enabled,
             ),
         contentAlignment = Alignment.Center,
     ) { content() }
+}
+
+/** A Back or Forward arrow, sized to sit with the window buttons' line glyphs. */
+@Composable
+private fun NavArrow(icon: ImageVector, description: String) {
+    Icon(icon, description, tint = PureTvTheme.colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
 }
 
 /** A plus: open another PureTV window (Ctrl+N). */

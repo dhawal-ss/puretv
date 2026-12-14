@@ -73,6 +73,8 @@ fun SearchContent(
     // A category picked from the results, with the query that found it, so coming back
     // from the category finds the same search still there.
     onOpenCategory: (gameId: String, gameName: String, query: String) -> Unit = { _, _, _ -> },
+    // Bumped by Ctrl+K / Ctrl+F: put the cursor back in the box even when Search is already open.
+    focusRequests: Int = 0,
 ) {
     val viewModel = rememberDesktopViewModel { koin.get<SearchViewModel>() }
     // A window opened on a search starts with its words already typed.
@@ -85,7 +87,7 @@ fun SearchContent(
             .fillMaxSize()
             .padding(top = 36.dp, start = 32.dp, end = 32.dp, bottom = 40.dp),
     ) {
-        SearchField(query = state.query, onQueryChange = viewModel::onQueryChange)
+        SearchField(query = state.query, onQueryChange = viewModel::onQueryChange, focusRequests = focusRequests)
 
         // Error / searching / empty / results cross-fade into one another rather than
         // cutting; new results within the same state update in place (rows fade per key).
@@ -203,14 +205,14 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
  * field's own focus, so the corner squares off on either.
  */
 @Composable
-private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier, focusRequests: Int = 0) {
     val c = PureTvTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
     // Opening Search puts the cursor in the box, so you can type straight away.
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
+    LaunchedEffect(focusRequests) { runCatching { focusRequester.requestFocus() } }
     val radius by animateDpAsState(
         targetValue = if (hovered || focused) 20.dp else 32.dp,
         animationSpec = PureTvMotion.morph(),
