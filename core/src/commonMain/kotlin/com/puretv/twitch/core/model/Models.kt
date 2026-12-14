@@ -325,6 +325,13 @@ data class AppSettings(
     val chatHistory: Boolean = true,
     // The one-time "uploaded images are public" notice was accepted. Android phone only.
     val imageUploadNoticeSeen: Boolean = false,
+    // Desktop chat panel: the side column width in dp, where chat sits ("side",
+    // "overlay" or "overlay_immersive": over the video always, or only in theater and
+    // fullscreen), how solid it is over the video (0 to 1), and whether it was left open.
+    val desktopChatWidthDp: Float = 340f,
+    val desktopChatPlacement: String = "side",
+    val desktopChatOverlayOpacity: Float = 0.6f,
+    val desktopChatOpen: Boolean = true,
 
     // UI
     val theme: String = "dark", // palette key: dark (Violet Dusk), ember, teal, amoled, forest

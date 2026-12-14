@@ -1,6 +1,7 @@
 package com.puretv.twitch.desktop.data
 
 import com.puretv.twitch.core.audio.AudioLevelling
+import com.puretv.twitch.desktop.ui.chat.ChatLayout
 import com.puretv.twitch.desktop.platform.AppDirs
 import com.puretv.twitch.desktop.platform.HostOs
 import com.puretv.twitch.core.api.DeviceAuth
@@ -214,6 +215,12 @@ class DesktopSettingsStore(
         // Per-channel go-live alerts. Missing from older files, which then load with none.
         val notifyChannels: List<String> = emptyList(),
         val perChannelNoteDismissed: Boolean = false,
+        // The chat panel. Missing from older files, which then load with chat open beside
+        // the video at the default width.
+        val desktopChatWidthDp: Float = ChatLayout.DEFAULT_W,
+        val desktopChatPlacement: String = "side",
+        val desktopChatOverlayOpacity: Float = 0.6f,
+        val desktopChatOpen: Boolean = true,
     )
 
     private fun SettingsDto.toAppSettings() = AppSettings(
@@ -251,6 +258,10 @@ class DesktopSettingsStore(
         rtxHdr = rtxHdr,
         notifyChannels = notifyChannels.mapTo(LinkedHashSet()) { it.lowercase() },
         perChannelNoteDismissed = perChannelNoteDismissed,
+        desktopChatWidthDp = ChatLayout.sanitize(desktopChatWidthDp),
+        desktopChatPlacement = desktopChatPlacement,
+        desktopChatOverlayOpacity = desktopChatOverlayOpacity.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.6f,
+        desktopChatOpen = desktopChatOpen,
         // `accessToken`/`username`/`userId` live in the encrypted token store
         // on desktop, not in plaintext settings — left at AppSettings defaults.
     )
@@ -290,6 +301,10 @@ class DesktopSettingsStore(
         rtxHdr = rtxHdr,
         notifyChannels = notifyChannels.sorted(),
         perChannelNoteDismissed = perChannelNoteDismissed,
+        desktopChatWidthDp = desktopChatWidthDp,
+        desktopChatPlacement = desktopChatPlacement,
+        desktopChatOverlayOpacity = desktopChatOverlayOpacity,
+        desktopChatOpen = desktopChatOpen,
     )
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) = synchronized(lock) {

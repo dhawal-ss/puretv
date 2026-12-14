@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -26,8 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,16 +33,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
+import com.puretv.twitch.desktop.ui.components.ChatSidePanel
+import com.puretv.twitch.desktop.ui.components.rememberChatWidth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -54,7 +51,6 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.player.VlcPlayerView
 import com.puretv.twitch.desktop.player.formatTimecode
@@ -75,15 +71,12 @@ import com.puretv.twitch.desktop.player.WindowPlayback
 import com.puretv.twitch.desktop.ui.VodChatViewModel
 import com.puretv.twitch.desktop.ui.VodLaunch
 import com.puretv.twitch.desktop.ui.VodPlayerViewModel
-import com.puretv.twitch.desktop.ui.chat.nextFollowing
-import com.puretv.twitch.desktop.ui.chat.scrollAnchor
 import com.puretv.twitch.desktop.ui.components.PlayerGate
 import com.puretv.twitch.desktop.ui.components.PlayerOverlayContent
 import com.puretv.twitch.desktop.ui.components.VideoOverlay
 import com.puretv.twitch.desktop.ui.components.VideoOverlayWindow
 import com.puretv.twitch.desktop.ui.components.anchoredBy
 import com.puretv.twitch.desktop.ui.components.rememberScreenAnchor
-import com.puretv.twitch.desktop.ui.components.ChatMessageRow
 import com.puretv.twitch.desktop.ui.components.ExpressiveButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
@@ -170,6 +163,7 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
     val mode = shell.playerMode
     val isChatOpen = shell.isChatOpen
     val c = PureTvTheme.colors
+    val chatWidth = rememberChatWidth(settingsStore)
 
     var controlsVisible by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
@@ -348,8 +342,9 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(c.surfaceLowest)
-            .padding(8.dp)
+            // Edge to edge in theater and fullscreen, as on the live screen.
+            .background(if (mode != PlayerMode.DEFAULT) Color.Black else c.surfaceLowest)
+            .padding(if (mode != PlayerMode.DEFAULT) 0.dp else 8.dp)
             .pointerInput(mode) {
                 var lastPos: Offset? = null
                 awaitPointerEventScope {
@@ -366,7 +361,7 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
                 }
             },
     ) {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxSize()) {
             Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AnimatedVisibility(
                     visible = !floatBars && (controlsVisible || mode == PlayerMode.DEFAULT),
@@ -414,72 +409,11 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
                 }
             }
 
-            if (isChatOpen) {
-                Column(Modifier.width(392.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val listState = rememberLazyListState()
-                    // Geometry only DETECTS the bottom; it does NOT gate auto-scroll.
-                    var following by remember { mutableStateOf(true) }
-                    val atBottom by remember {
-                        derivedStateOf {
-                            val info = listState.layoutInfo
-                            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                            info.totalItemsCount == 0 || lastVisible >= info.totalItemsCount - 1
-                        }
-                    }
-                    // Auto-scroll on every new message while FOLLOWING: instant and intent-gated
-                    // so it keeps up with VOD's bursty per-second batch appends (the bug: a batch
-                    // makes the geometry read "not at bottom", which used to skip the scroll).
-                    LaunchedEffect(scrollAnchor(chatMessages)) {
-                        if (chatMessages.isNotEmpty() && following) listState.scrollToItem(chatMessages.lastIndex)
-                    }
-                    // A user scroll away from the bottom pauses; reaching the bottom resumes.
-                    LaunchedEffect(listState) {
-                        snapshotFlow { atBottom to listState.isScrollInProgress }.collect { (bottom, scrolling) ->
-                            following = nextFollowing(following, atBottom = bottom, userScrolling = scrolling)
-                        }
-                    }
-
-                    Box(Modifier.weight(1f).fillMaxWidth().clip(PlayerCardShape).background(c.surfaceContainer)) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                            contentPadding = PaddingValues(vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            items(chatMessages, key = { it.id }) { msg: ChatMessage ->
-                                ChatMessageRow(message = msg, showTimestamps = false)
-                            }
-                        }
-                        // Twitch parity: paused while scrolled up. Clicking snaps to the
-                        // bottom and resumes following so replay chat keeps going.
-                        if (!following) {
-                            val resumeInteraction = remember { MutableInteractionSource() }
-                            val shapes = PureTvTheme.shapes
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 12.dp)
-                                    .expressiveClickable(
-                                        interaction = resumeInteraction,
-                                        onClick = {
-                                            // Guard scrollToItem(-1): a VOD backward seek can empty the
-                                            // replay buffer while this pill is still shown (audit U3).
-                                            scope.launch { following = true; if (chatMessages.isNotEmpty()) listState.scrollToItem(chatMessages.lastIndex) }
-                                        },
-                                        restRadius = shapes.pill,
-                                        hoverRadius = shapes.pillMorph,
-                                        color = c.primary,
-                                    )
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                            ) {
-                                Text(
-                                    "Chat paused due to scroll",
-                                    color = c.onPrimary,
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            }
-                        }
-                    }
+            // The live screen's chat column: its width, handle and motion, and its list
+            // (read only: a replay has nothing to click through to).
+            ChatSidePanel(open = isChatOpen, width = chatWidth, gap = 8.dp) { panelModifier ->
+                Box(panelModifier.clip(PlayerCardShape).background(c.surfaceContainer)) {
+                    ChatMessageList(messages = chatMessages, actions = null, modifier = Modifier.fillMaxSize())
                 }
             }
         }

@@ -2,8 +2,6 @@ package com.puretv.twitch.desktop.ui.screens
 
 import com.puretv.twitch.desktop.platform.ShortcutKey
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -11,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,9 +34,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import com.puretv.twitch.desktop.ui.components.ChatSidePanel
+import com.puretv.twitch.desktop.ui.components.rememberChatWidth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -100,7 +98,6 @@ import com.puretv.twitch.desktop.ui.components.formatViewerCount
 import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
-import com.puretv.twitch.desktop.ui.theme.sidePanelReveal
 import kotlinx.coroutines.delay
 import org.koin.core.Koin
 import java.awt.KeyEventDispatcher
@@ -173,26 +170,13 @@ fun MultiViewContent(
         }
     }
 
-    val appSettings by remember { koin.get<DesktopSettingsStore>() }.settings.collectAsState()
+    val settingsStore = remember { koin.get<DesktopSettingsStore>() }
+    val appSettings by settingsStore.settings.collectAsState()
     val shell = LocalAppShell.current
     val chatOpen = shell.isChatOpen
-    // One step for the width, so up to four native video surfaces resize once per toggle
-    // instead of on every frame; the chat card slides and fades inside it.
-    val chatWidth by animateDpAsState(
-        targetValue = if (chatOpen) CHAT_WIDTH else 0.dp,
-        animationSpec = PureTvMotion.sidePanelSize(chatOpen),
-        label = "multiChatWidth",
-    )
-    val chatReveal by animateFloatAsState(
-        targetValue = if (chatOpen) 1f else 0f,
-        animationSpec = PureTvMotion.sidePanelReveal(chatOpen),
-        label = "multiChatReveal",
-    )
-    val chatGap by animateDpAsState(
-        targetValue = if (chatOpen) TILE_GAP else 0.dp,
-        animationSpec = PureTvMotion.sidePanelSize(chatOpen),
-        label = "multiChatGap",
-    )
+    // The same column as the stream screen (see ChatSidePanel): one width step per toggle,
+    // so up to four native video surfaces resize once instead of on every frame of the fade.
+    val chatWidth = rememberChatWidth(settingsStore)
 
     // Shortcuts are read at the AWT level like the stream screen (the video surfaces are native
     // windows that can take focus from Compose), and stand down while a text box has focus.
@@ -411,14 +395,13 @@ fun MultiViewContent(
             }
         }
 
-        Spacer(Modifier.width(chatGap))
-
         // Chat for the active tile only; it follows the sound. Width goes to 0 when
         // closed, and the connection stays so reopening shows the room as it is.
-        Box(Modifier.width(chatWidth).fillMaxHeight().clipToBounds().sidePanelReveal { chatReveal }) {
-            // Composed only while it can be seen (see StreamContent's chat panel): hidden,
-            // it still laid out every new row and animated its emotes.
-            if (chatOpen || chatReveal > 0f) MultiChatColumn(
+        // Composed only while it can be seen: hidden, it still laid out every new row and
+        // animated its emotes. It stays beside the grid: over the video would have to span
+        // up to four native surfaces.
+        ChatSidePanel(open = chatOpen, width = chatWidth, gap = TILE_GAP) { panelModifier ->
+            Box(panelModifier) { MultiChatColumn(
                 viewModel = viewModel,
                 appSettings = appSettings,
                 channelName = layout.active?.let { state.info[it.id]?.displayName ?: it.login },
@@ -426,12 +409,11 @@ fun MultiViewContent(
                 onClose = { shell.toggleChat() },
                 onRequestSignIn = onRequestSignIn,
                 onInputFocusChanged = { chatFocused = it },
-            )
+            ) }
         }
     }
 }
 
-private val CHAT_WIDTH = 392.dp
 private val CHAT_RADIUS = 24.dp
 
 @Composable

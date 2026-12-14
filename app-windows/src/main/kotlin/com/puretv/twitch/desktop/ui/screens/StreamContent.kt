@@ -5,8 +5,6 @@ import com.puretv.twitch.desktop.player.DesktopPlayerProvider
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -54,6 +52,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import com.puretv.twitch.desktop.ui.components.ChatSidePanel
+import com.puretv.twitch.desktop.ui.components.rememberChatWidth
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -70,7 +70,6 @@ import com.puretv.twitch.desktop.ui.components.LocalContextMenuHost
 import com.puretv.twitch.desktop.ui.components.MenuRequest
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -189,7 +188,6 @@ import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
-import com.puretv.twitch.desktop.ui.theme.sidePanelReveal
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -202,7 +200,8 @@ import java.awt.KeyEventDispatcher
 import java.awt.KeyboardFocusManager
 import java.awt.event.KeyEvent
 
-private val CHAT_WIDTH = 392.dp
+/** Between the player column and the chat card; it holds the chat resize handle. */
+private val CHAT_GAP = 8.dp
 
 /** Chat's own three panels (header, message list, composer) stay rounded even
  *  when the player chrome goes edge-to-edge in theater/fullscreen: chat reads
@@ -307,34 +306,12 @@ private fun StreamScreen(
     val groundPad = if (immersive) 0.dp else 8.dp
     val panelRadius = if (immersive) 0.dp else 24.dp
 
-    // Chat takes or gives back its width in one step (see PureTvMotion.sidePanelSize),
-    // so the video beside it resizes once per toggle; the card itself slides and fades.
-    val chatWidth by animateDpAsState(
-        targetValue = if (isChatOpen) CHAT_WIDTH else 0.dp,
-        animationSpec = PureTvMotion.sidePanelSize(isChatOpen, instant = mini),
-        label = "chatWidth",
-    )
-    // Kept as a State and read only in the layer and the derived gate below: read here,
-    // every frame of the fade recomposed the whole stream screen.
-    val chatRevealState = animateFloatAsState(
-        targetValue = if (isChatOpen) 1f else 0f,
-        animationSpec = PureTvMotion.sidePanelReveal(isChatOpen, instant = mini),
-        label = "chatReveal",
-    )
-    val latestChatOpen = rememberUpdatedState(isChatOpen)
-    val chatComposed by remember { derivedStateOf { latestChatOpen.value || chatRevealState.value > 0f } }
+    // Dragged wider or narrower on the handle beside it; saved when a drag ends.
+    val chatWidth = rememberChatWidth(settingsStore)
     // Outside the panel, so closing chat keeps the tab it was on.
     var chatTab by remember { mutableStateOf(ChatTab.Chat) }
     // Mention and Reply (from a row or the user card) write into the composer and focus it.
     val composer = remember { ComposerRequests() }
-    // The breathing room between the player column and the chat card. Tied to
-    // isChatOpen (not the immersive ground padding) so chat keeps its own gap even
-    // when the player chrome has gone edge-to-edge.
-    val chatGap by animateDpAsState(
-        targetValue = if (isChatOpen) 8.dp else 0.dp,
-        animationSpec = PureTvMotion.sidePanelSize(isChatOpen, instant = mini),
-        label = "chatGap",
-    )
 
     // Controls visibility: always shown in DEFAULT, auto-hides in THEATER/FULLSCREEN
     var controlsVisible by remember { mutableStateOf(true) }
@@ -823,22 +800,14 @@ private fun StreamScreen(
                 }
             }
 
-            Spacer(Modifier.width(chatGap))
-
             // ── Chat panel ─────────────────────────────────────────────────────
-            // Width is 0 or CHAT_WIDTH; the card slides and fades inside it. clipToBounds()
-            // keeps the slide inside the panel.
-            Box(
-                modifier = Modifier
-                    .width(chatWidth)
-                    .fillMaxHeight()
-                    .clipToBounds(),
-            ) {
-                // Composed only while it can be seen. A closed chat (and the mini player)
-                // kept laying out new rows at zero width ten times a second, loading their
-                // images and animating their emotes. The view model keeps collecting, so
-                // chat is current the moment it reopens.
-                if (chatComposed) StreamChatPanel(
+            // Its own gap (8dp, kept when the player chrome goes edge to edge) holds the
+            // resize handle. Composed only while it can be seen: a closed chat (and the mini
+            // player) kept laying out new rows at zero width ten times a second, loading
+            // their images and animating their emotes. The view model keeps collecting, so
+            // chat is current the moment it reopens.
+            ChatSidePanel(open = isChatOpen, width = chatWidth, gap = CHAT_GAP, instant = mini) { panelModifier ->
+                StreamChatPanel(
                     viewModel = viewModel,
                     appSettings = appSettings,
                     tab = chatTab,
@@ -847,7 +816,7 @@ private fun StreamScreen(
                     onClose = { shell.toggleChat() },
                     onInputFocusChanged = { chatInputFocused = it },
                     onRequestSignIn = onRequestSignIn,
-                    modifier = Modifier.fillMaxSize().sidePanelReveal { chatRevealState.value },
+                    modifier = panelModifier,
                 )
             }
         }

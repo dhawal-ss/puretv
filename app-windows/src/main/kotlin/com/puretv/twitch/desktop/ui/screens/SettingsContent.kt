@@ -50,6 +50,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import com.puretv.twitch.desktop.ui.chat.ChatLayout
+import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -172,6 +174,8 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
             onCompact = { on -> settingsStore.updateSettings { it.copy(compactMode = on) } },
             showNamePaints = state.settings.showSevenTvPaints,
             onShowNamePaints = { on -> settingsStore.updateSettings { it.copy(showSevenTvPaints = on) } },
+            chatWidthDp = state.settings.desktopChatWidthDp,
+            onResetChatWidth = { settingsStore.updateSettings { it.copy(desktopChatWidthDp = ChatLayout.DEFAULT_W) } },
         )
         Spacer(Modifier.height(16.dp))
 
@@ -519,6 +523,8 @@ private fun ChatPanel(
     onCompact: (Boolean) -> Unit,
     showNamePaints: Boolean,
     onShowNamePaints: (Boolean) -> Unit,
+    chatWidthDp: Float,
+    onResetChatWidth: () -> Unit,
 ) {
     val c = PureTvTheme.colors
     ExpressivePanel {
@@ -554,6 +560,22 @@ private fun ChatPanel(
                 description = "Show the gradient names 7TV users pick for themselves.",
             ) {
                 ExpressiveSwitch(checked = showNamePaints, onCheckedChange = onShowNamePaints)
+            }
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+            SettingsRow(
+                label = "Chat width",
+                description = "Drag the edge of chat beside the video to change it, or double-click the edge to go back.",
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("${chatWidthDp.roundToInt()} dp", style = PureTvType.data, color = c.onSurfaceVariant)
+                    ExpressiveButton(
+                        text = "Reset",
+                        onClick = onResetChatWidth,
+                        style = ExpressiveButtonStyle.Outlined,
+                        size = ExpressiveButtonSize.Small,
+                        enabled = chatWidthDp != ChatLayout.DEFAULT_W,
+                    )
+                }
             }
         }
     }
