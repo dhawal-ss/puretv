@@ -1,6 +1,5 @@
 package com.puretv.twitch.android.ui.screens
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -63,7 +66,6 @@ import com.puretv.twitch.android.ui.components.StreamCardSkeleton
 import com.puretv.twitch.android.ui.components.expressiveClickable
 import com.puretv.twitch.android.ui.components.formatViewerCount
 import com.puretv.twitch.android.ui.components.streamThumbUrl
-import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.itemMotion
 import com.puretv.twitch.android.ui.theme.PureTvType
@@ -167,43 +169,64 @@ fun FollowingScreen(
                     }
                 }
 
+                // One lazy item per row (a pair of cards in the grid), not one item
+                // holding every follow: someone following hundreds of channels had
+                // all of them, and their avatar requests, composed on the first frame.
                 else -> {
-                    item(key = "live") {
-                        Column(Modifier.then(itemMotion()).animateContentSize(PureTvMotion.ContentSizeSpring)) {
+                    item(key = "live-header", contentType = "heading") {
+                        Column(Modifier.then(itemMotion())) {
                             Spacer(Modifier.height(24.dp))
                             LiveSectionHeader(count = state.live.size, layout = layout, onLayoutChange = { layout = it })
                             Spacer(Modifier.height(14.dp))
-                            when {
-                                state.live.isEmpty() -> Text(
+                            if (state.live.isEmpty()) {
+                                Text(
                                     "None of your follows are live right now.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = c.onSurfaceVariant,
                                 )
-                                layout == FollowingLayout.GRID -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    state.live.chunked(2).forEach { row -> LiveGridRow(row, onOpenStream, alertSet, toggleAlerts) }
-                                }
-                                else -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    state.live.forEach { row ->
-                                        LiveListRow(
-                                            row,
-                                            onClick = { onOpenStream(row.login) },
-                                            alerts = row.login.lowercase() in alertSet,
-                                            onToggleAlerts = { toggleAlerts(row.login) },
-                                        )
-                                    }
-                                }
+                            }
+                        }
+                    }
+                    if (layout == FollowingLayout.GRID) {
+                        val pairs = state.live.chunked(2)
+                        itemsIndexed(pairs, key = { _, pair -> "live-pair:" + pair.first().login }, contentType = { _, _ -> "live-pair" }) { i, pair ->
+                            Box(Modifier.then(itemMotion()).padding(top = if (i > 0) 14.dp else 0.dp)) {
+                                LiveGridRow(pair, onOpenStream, alertSet, toggleAlerts)
+                            }
+                        }
+                    } else {
+                        itemsIndexed(state.live, key = { _, row -> "live:" + row.login }, contentType = { _, _ -> "live-row" }) { i, row ->
+                            Box(Modifier.then(itemMotion()).padding(top = if (i > 0) 4.dp else 0.dp)) {
+                                LiveListRow(
+                                    row,
+                                    onClick = { onOpenStream(row.login) },
+                                    alerts = row.login.lowercase() in alertSet,
+                                    onToggleAlerts = { toggleAlerts(row.login) },
+                                )
                             }
                         }
                     }
 
                     if (state.offline.isNotEmpty()) {
-                        item(key = "offline") {
-                            Column(Modifier.then(itemMotion()).animateContentSize(PureTvMotion.ContentSizeSpring)) {
+                        item(key = "offline-header", contentType = "heading") {
+                            Column(Modifier.then(itemMotion())) {
                                 Spacer(Modifier.height(28.dp))
                                 Text("Offline · ${state.offline.size}", style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
                                 Spacer(Modifier.height(12.dp))
-                                OfflineList(state.offline, onOpenChannel, alertSet, toggleAlerts)
                             }
+                        }
+                        val last = state.offline.lastIndex
+                        itemsIndexed(state.offline, key = { _, row -> "off:" + row.login }, contentType = { _, _ -> "offline-row" }) { i, row ->
+                            // The rows still read as one rounded panel: the first and last
+                            // carry its corners.
+                            OfflineListRow(
+                                row,
+                                shape = offlineRowShape(PureTvTheme.shapes.cardShape, first = i == 0, last = i == last),
+                                onOpenChannel = onOpenChannel,
+                                alerts = row.login.lowercase() in alertSet,
+                                onToggleAlerts = toggleAlerts,
+                                modifier = Modifier.then(itemMotion()),
+                            )
                         }
                     }
                 }
@@ -415,28 +438,38 @@ private fun LiveListRow(row: FollowRow, onClick: () -> Unit, alerts: Boolean, on
 
 /** The single surfaceLow container holding every offline follow as a flat row list. */
 @Composable
-private fun OfflineList(
-    rows: List<FollowRow>,
+private fun OfflineListRow(
+    row: FollowRow,
+    shape: Shape,
     onOpenChannel: (String) -> Unit,
-    alertLogins: Set<String>,
+    alerts: Boolean,
     onToggleAlerts: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val c = PureTvTheme.colors
-    Column(
-        modifier = Modifier
+    Box(
+        modifier = modifier
             .fillMaxWidth()
-            .clip(PureTvTheme.shapes.cardShape)
-            .background(c.surfaceLow),
+            .clip(shape)
+            .background(PureTvTheme.colors.surfaceLow),
     ) {
-        rows.forEach { row ->
-            OfflineRow(
-                row,
-                onClick = { onOpenChannel(row.login) },
-                alerts = row.login.lowercase() in alertLogins,
-                onToggleAlerts = { onToggleAlerts(row.login) },
-            )
-        }
+        OfflineRow(
+            row,
+            onClick = { onOpenChannel(row.login) },
+            alerts = alerts,
+            onToggleAlerts = { onToggleAlerts(row.login) },
+        )
     }
+}
+
+/** One offline row's share of the panel's rounding: the top corners on the first, the bottom ones on the last. */
+private fun offlineRowShape(panel: CornerBasedShape, first: Boolean, last: Boolean): Shape {
+    val square = CornerSize(0.dp)
+    return panel.copy(
+        topStart = if (first) panel.topStart else square,
+        topEnd = if (first) panel.topEnd else square,
+        bottomStart = if (last) panel.bottomStart else square,
+        bottomEnd = if (last) panel.bottomEnd else square,
+    )
 }
 
 /**
