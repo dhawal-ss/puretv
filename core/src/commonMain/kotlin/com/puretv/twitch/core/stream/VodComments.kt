@@ -5,7 +5,6 @@ import com.puretv.twitch.core.emotes.applyThirdPartyEmotes
 import com.puretv.twitch.core.model.Badge
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.MessagePart
-import kotlin.concurrent.Volatile
 import kotlinx.serialization.Serializable
 
 // ---- GQL wire types for video(id).comments ----
@@ -80,36 +79,175 @@ object CommentMapper {
 }
 
 /**
- * Accumulates replay comments (deduped by id) and yields those due at a position.
+ * Replay comments kept sorted by offset, with a cursor at the playhead.
  *
- * COPY-ON-WRITE for concurrency safety: VodChatViewModel touches a single buffer
- * from three coroutines on a thread-pool dispatcher (the load coroutine → [add],
- * the emote-index coroutine → [due], and the player.status collector →
- * [reset]/[isEmpty]/[maxOffsetSeconds]/[due]). A bare mutable [LinkedHashMap]
- * would throw ConcurrentModificationException (crashing the VOD screen) the moment
- * a reader iterated its values while a writer mutated it. Here the entries live in
- * an IMMUTABLE map behind a single [Volatile] reference: every reader captures the
- * reference once and only ever iterates that frozen snapshot, while writers publish
- * a brand-new map with one atomic volatile store. No lock is taken, so the public
- * API stays non-suspend and pure-commonMain (usable on every target).
+ * Chat replay asks "what is due now?" about once a second for the whole length of
+ * a VOD while pages keep arriving ahead of the playhead. Filtering and sorting the
+ * whole history on every tick made each tick dearer the longer you watched, so
+ * pages are merged in offset order as they land (they almost always arrive in
+ * order, so that is an append) and a cursor remembers how many comments are due.
+ * Moving forward steps the cursor over the few new comments; only a jump back
+ * pays for a binary search.
+ *
+ * Not thread-safe: [com.puretv.twitch.core.vod.VodChatReplayController] confines
+ * every call to one coroutine at a time under its lock.
  */
 class ReplayBuffer {
-    @Volatile private var byId: Map<String, ReplayComment> = emptyMap()
+    // ArrayDeque rather than ArrayList: dropping old comments from the front is O(1).
+    private val items = ArrayDeque<ReplayComment>()
+    private val ids = HashSet<String>()
+    // items[0 until cursor] are due at cursorPosition.
+    private var cursor = 0
+    private var cursorPosition = -1L
+    // Comments at or before this offset were dropped by dropBehind; a page that
+    // overlaps them must not bring them back.
+    private var droppedThrough = Int.MIN_VALUE
+
+    /** Bumped on every change, so a reader can spot an unchanged window without walking it. */
+    var version: Long = 0
+        private set
+
+    val size: Int get() = items.size
 
     fun add(items: List<ReplayComment>) {
-        if (items.isEmpty()) return
-        // Build a fresh map off the current snapshot (preserving insertion order +
-        // dedupe-by-id), then publish it atomically — never mutate the live snapshot.
-        byId = LinkedHashMap(byId).apply { items.forEach { put(it.message.id, it) } }
+        var changed = false
+        for (c in items) {
+            if (c.offsetSeconds <= droppedThrough) continue
+            if (!ids.add(c.message.id)) continue
+            insert(c)
+            changed = true
+        }
+        if (changed) version++
     }
 
-    fun reset() { byId = emptyMap() }
+    private fun insert(c: ReplayComment) {
+        val last = items.lastOrNull()
+        val at = if (last == null || last.offsetSeconds <= c.offsetSeconds) items.size else upperBound(c.offsetSeconds.toLong())
+        items.add(at, c)
+        // Keep the cursor on the same comments when one lands among the due ones.
+        if (cursorPosition >= 0 && c.offsetSeconds <= cursorPosition) cursor++
+    }
 
-    fun isEmpty(): Boolean = byId.isEmpty()
+    fun reset() {
+        items.clear()
+        ids.clear()
+        cursor = 0
+        cursorPosition = -1
+        droppedThrough = Int.MIN_VALUE
+        version++
+    }
 
-    val maxOffsetSeconds: Int get() = byId.values.maxOfOrNull { it.offsetSeconds } ?: 0
+    fun isEmpty(): Boolean = items.isEmpty()
 
-    /** Comments at or before [positionSeconds], in offset order. */
-    fun due(positionSeconds: Long): List<ReplayComment> =
-        byId.values.filter { it.offsetSeconds <= positionSeconds }.sortedBy { it.offsetSeconds }
+    val maxOffsetSeconds: Int get() = items.lastOrNull()?.offsetSeconds ?: 0
+
+    /** Comments at or before [positionSeconds], in offset order. Copies every due comment; prefer [dueTail]. */
+    fun due(positionSeconds: Long): List<ReplayComment> = dueTail(positionSeconds, Int.MAX_VALUE)
+
+    /** The newest [max] comments due at [positionSeconds], in offset order. Costs O([max]), not O(history). */
+    fun dueTail(positionSeconds: Long, max: Int): List<ReplayComment> {
+        seek(positionSeconds)
+        val from = (cursor - max).coerceAtLeast(0)
+        return List(cursor - from) { items[from + it] }
+    }
+
+    /**
+     * Forgets due comments beyond the newest [keep], so a long VOD doesn't hold its
+     * whole chat history in memory. Never touches comments that aren't due yet.
+     */
+    fun dropBehind(keep: Int) {
+        if (cursor <= keep) return
+        while (cursor > keep) {
+            val c = items.removeFirst()
+            ids.remove(c.message.id)
+            droppedThrough = maxOf(droppedThrough, c.offsetSeconds)
+            cursor--
+        }
+        version++
+    }
+
+    private fun seek(position: Long) {
+        if (position >= cursorPosition) {
+            // Playback moves a second at a time, so this steps over a handful.
+            while (cursor < items.size && items[cursor].offsetSeconds <= position) cursor++
+        } else {
+            cursor = upperBound(position)
+        }
+        cursorPosition = position
+    }
+
+    /** Index of the first comment after [position]. */
+    private fun upperBound(position: Long): Int {
+        var lo = 0
+        var hi = items.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (items[mid].offsetSeconds <= position) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
+}
+
+/**
+ * The visible slice of chat replay at a playback position, with third-party
+ * emotes applied.
+ *
+ * Each comment is tokenized once, when it first enters the window, and cached by
+ * id, so a comment is the same [ChatMessage] instance on every tick. That keeps
+ * the per-tick cost flat and lets the UI's lazy lists skip rows that didn't
+ * change. The cache is dropped only when the emote index itself changes (it
+ * usually lands after the first comments).
+ *
+ * Not thread-safe; see [ReplayBuffer].
+ */
+class ReplayWindow(
+    private val maxVisible: Int = 200,
+    /** Due comments kept behind the playhead, so a short rewind still has chat to show. */
+    private val keepBehind: Int = maxVisible * 2,
+    private val tokenize: (List<MessagePart>, Map<String, ResolvedEmote>) -> List<MessagePart> = ::applyThirdPartyEmotes,
+) {
+    val buffer = ReplayBuffer()
+
+    private val decorated = HashMap<String, ChatMessage>()
+    private var decoratedWith: Map<String, ResolvedEmote> = emptyMap()
+
+    private var lastVersion = -1L
+    private var lastPosition = -1L
+    private var last: List<ChatMessage> = emptyList()
+
+    /**
+     * Messages to show at [positionSeconds]. Returns the previous list itself when
+     * nothing changed, so a StateFlow holding it doesn't emit.
+     */
+    fun at(positionSeconds: Long, emoteIndex: Map<String, ResolvedEmote>): List<ChatMessage> {
+        if (emoteIndex !== decoratedWith) {
+            decorated.clear()
+            decoratedWith = emoteIndex
+            lastVersion = -1
+        }
+        if (buffer.version == lastVersion && positionSeconds == lastPosition) return last
+        val due = buffer.dueTail(positionSeconds, maxVisible)
+        buffer.dropBehind(keepBehind)
+        val window = due.map { c -> decorated.getOrPut(c.message.id) { decorate(c.message, emoteIndex) } }
+        // Forget comments that scrolled out of the window.
+        if (decorated.size > maxVisible * 2) {
+            val keep = window.mapTo(HashSet(window.size)) { it.id }
+            decorated.keys.retainAll(keep)
+        }
+        lastVersion = buffer.version
+        lastPosition = positionSeconds
+        if (window != last) last = window
+        return last
+    }
+
+    fun reset() {
+        buffer.reset()
+        decorated.clear()
+        lastVersion = -1
+        lastPosition = -1
+        last = emptyList()
+    }
+
+    private fun decorate(m: ChatMessage, index: Map<String, ResolvedEmote>): ChatMessage =
+        if (index.isEmpty()) m else m.copy(parsedParts = tokenize(m.parsedParts, index))
 }

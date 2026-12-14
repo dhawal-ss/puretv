@@ -7,6 +7,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -34,7 +35,7 @@ class VodChatReplayControllerTest {
     // runCurrent, not advanceUntilIdle: the controller lives in backgroundScope, whose work
     // advanceUntilIdle does not wait for.
     private fun TestScope.controller(fake: Fake) =
-        VodChatReplayController(backgroundScope, fake::fetch) { emptyMap() }
+        VodChatReplayController(backgroundScope, fake::fetch, workContext = EmptyCoroutineContext) { emptyMap() }
 
     private fun VodChatReplayController.ids() = messages.value.map { it.id }
 
