@@ -98,6 +98,7 @@ import com.puretv.twitch.core.chat.tabComplete
 import com.puretv.twitch.core.chat.wordAtCursor
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.ChatTextSize
+import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.desktop.ui.chat.ChatAppearance
 import com.puretv.twitch.desktop.ui.chat.ChatScale
 import com.puretv.twitch.desktop.ui.chat.LocalChatAppearance
@@ -299,11 +300,19 @@ private fun StreamScreen(
         animationSpec = PureTvMotion.sidePanelSize(isChatOpen, instant = mini),
         label = "chatWidth",
     )
-    val chatReveal by animateFloatAsState(
+    // Kept as a State and read only in the layer and the derived gate below: read here,
+    // every frame of the fade recomposed the whole stream screen.
+    val chatRevealState = animateFloatAsState(
         targetValue = if (isChatOpen) 1f else 0f,
         animationSpec = PureTvMotion.sidePanelReveal(isChatOpen, instant = mini),
         label = "chatReveal",
     )
+    val latestChatOpen = rememberUpdatedState(isChatOpen)
+    val chatComposed by remember { derivedStateOf { latestChatOpen.value || chatRevealState.value > 0f } }
+    // Outside the panel, so closing chat keeps the tab it was on.
+    var chatTab by remember { mutableStateOf(ChatTab.Chat) }
+    // Mention and Reply (from a row or the user card) write into the composer and focus it.
+    val composer = remember { ComposerRequests() }
     // The breathing room between the player column and the chat card. Tied to
     // isChatOpen (not the immersive ground padding) so chat keeps its own gap even
     // when the player chrome has gone edge-to-edge.
@@ -455,7 +464,6 @@ private fun StreamScreen(
     val latestMenuOpen = rememberUpdatedState(settingsMenuOpen)
     var heldKey = 0
     val latestViewModel = rememberUpdatedState(viewModel)
-    val latestUserCardOpen = rememberUpdatedState(state.userCard != null)
 
     // "Even out loud and quiet audio" from the controls bar or the A key: a short note
     // says which way it went, since the only other sign is the sound (and on VLC a second
@@ -495,7 +503,7 @@ private fun StreamScreen(
             }
             // An open user card takes Esc first, as the shortcuts sheet does: in theater or
             // fullscreen Esc would otherwise leave that mode and the card would stay up.
-            if (e.keyCode == KeyEvent.VK_ESCAPE && latestUserCardOpen.value) {
+            if (e.keyCode == KeyEvent.VK_ESCAPE && latestViewModel.value.chat.value.userCard != null) {
                 if (e.id == KeyEvent.KEY_PRESSED) latestViewModel.value.dismissUserCard()
                 return@KeyEventDispatcher true
             }
@@ -684,12 +692,15 @@ private fun StreamScreen(
         ShortcutsSheet(visible = helpOpen)
     }
 
+    // Worked out here rather than in the overlay content, so the content only changes
+    // when what it shows does.
+    val overlayBuffering = playerStatus.isBuffering && state.playableUrl != null
     if (overlayWindow != null) {
         VideoOverlayWindow(owner = overlayWindow, anchor = videoAnchor) {
             PlayerOverlayContent(
                 floating = floatBars,
                 controlsVisible = controlsVisible,
-                buffering = playerStatus.isBuffering && state.playableUrl != null,
+                buffering = overlayBuffering,
                 isPlaying = playerStatus.isPlaying,
                 onActivity = { if (immersive) resetControls() },
                 onHold = { held ->
@@ -801,34 +812,8 @@ private fun StreamScreen(
             Spacer(Modifier.width(chatGap))
 
             // ── Chat panel ─────────────────────────────────────────────────────
-            // Width is 0 or 392dp; the card slides and fades inside it. clipToBounds()
+            // Width is 0 or CHAT_WIDTH; the card slides and fades inside it. clipToBounds()
             // keeps the slide inside the panel.
-            // Outside the panel, so closing chat keeps the tab it was on.
-            var chatTab by remember { mutableStateOf(ChatTab.Chat) }
-            // Mention and Reply (from a row or the user card) write into the composer and focus it.
-            val composer = remember { ComposerRequests() }
-            val clipboard = LocalClipboardManager.current
-            // The row a user card was opened from, so the card lines up with it.
-            var cardAnchor by remember { mutableStateOf<ChatRowAnchor?>(null) }
-            val canChat = state.canChat
-            val rowActions = remember(viewModel, canChat) {
-                ChatRowActions(
-                    onOpenUserCard = { anchor ->
-                        cardAnchor = anchor
-                        viewModel.openUserCard(anchor.message)
-                    },
-                    onReply = if (canChat) {
-                        { m ->
-                            viewModel.startReply(m)
-                            composer.focus()
-                        }
-                    } else {
-                        null
-                    },
-                    onMention = if (canChat) { m -> composer.insert("@" + mentionNameFor(m.username, m.displayName)) } else null,
-                    onCopyMessage = { m -> clipboard.setText(AnnotatedString(m.message)) },
-                )
-            }
             Box(
                 modifier = Modifier
                     .width(chatWidth)
@@ -839,96 +824,150 @@ private fun StreamScreen(
                 // kept laying out new rows at zero width ten times a second, loading their
                 // images and animating their emotes. The view model keeps collecting, so
                 // chat is current the moment it reopens.
-                if (isChatOpen || chatReveal > 0f) Column(
-                    modifier = Modifier.fillMaxSize().sidePanelReveal { chatReveal },
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ChatHeader(
-                        selected = chatTab,
-                        mentionCount = state.mentionMessages.size,
-                        onSelectTab = { chatTab = it },
-                        onClose = { shell.toggleChat() },
-                    )
+                if (chatComposed) StreamChatPanel(
+                    viewModel = viewModel,
+                    appSettings = appSettings,
+                    tab = chatTab,
+                    onSelectTab = { chatTab = it },
+                    composer = composer,
+                    onClose = { shell.toggleChat() },
+                    onInputFocusChanged = { chatInputFocused = it },
+                    onRequestSignIn = onRequestSignIn,
+                    modifier = Modifier.fillMaxSize().sidePanelReveal { chatRevealState.value },
+                )
+            }
+        }
+    }
+}
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(CHAT_PANEL_RADIUS))
-                            .background(c.surfaceContainer),
-                    ) {
-                        CompositionLocalProvider(
-                            LocalBadgeIndex provides state.badges,
-                            LocalChatAppearance provides ChatAppearance(
-                                showTimestamps = appSettings.chatTimestamps,
-                                showBadges = appSettings.showBadges,
-                                compact = appSettings.compactMode,
-                            ),
-                        ) {
-                            ChatScale(ChatTextSize.from(appSettings.chatFontSize).scale) {
-                                // Settings > Chat > Show 7TV name paints; off draws plain names.
-                                val namePaints = if (appSettings.showSevenTvPaints) state.namePaints else emptyMap()
-                                when (chatTab) {
-                                    ChatTab.Chat -> ChatMessageList(
-                                        messages = state.chatMessages,
-                                        actions = rowActions,
-                                        modifier = Modifier.fillMaxSize(),
-                                        namePaints = namePaints,
-                                    )
-                                    ChatTab.Mentions ->
-                                        if (state.mentionMessages.isEmpty()) {
-                                            MentionsEmptyState(Modifier.fillMaxSize())
-                                        } else {
-                                            ChatMessageList(
-                                                messages = state.mentionMessages,
-                                                actions = rowActions,
-                                                modifier = Modifier.fillMaxSize(),
-                                                namePaints = namePaints,
-                                            )
-                                        }
-                                }
-                                state.userCard?.let { card ->
-                                    // Gone with the chat panel (chat closed, mini player, another tile): close it
-                                    // rather than leave it in state, where it would take the next Esc and come back later.
-                                    DisposableEffect(viewModel) { onDispose { viewModel.dismissUserCard() } }
-                                    ChatUserCardPopup(
-                                        card = card,
-                                        anchor = cardAnchor,
-                                        messages = state.chatMessages,
-                                        canChat = canChat,
-                                        onMention = {
-                                            viewModel.dismissUserCard()
-                                            composer.insert("@" + card.mentionName)
-                                        },
-                                        onReply = {
-                                            card.origin?.let(viewModel::startReply)
-                                            viewModel.dismissUserCard()
-                                            composer.focus()
-                                        },
-                                        onDismiss = viewModel::dismissUserCard,
-                                    )
-                                }
+/**
+ * The stream's chat: header, messages, room modes and composer. It collects the chat
+ * itself, so a batch of new messages recomposes this panel and nothing else on the
+ * stream screen.
+ */
+@Composable
+private fun StreamChatPanel(
+    viewModel: StreamViewModel,
+    appSettings: AppSettings,
+    tab: ChatTab,
+    onSelectTab: (ChatTab) -> Unit,
+    composer: ComposerRequests,
+    onClose: () -> Unit,
+    onInputFocusChanged: (Boolean) -> Unit,
+    onRequestSignIn: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val chat by viewModel.chat.collectAsState()
+    val c = PureTvTheme.colors
+    val clipboard = LocalClipboardManager.current
+    // The row a user card was opened from, so the card lines up with it.
+    var cardAnchor by remember { mutableStateOf<ChatRowAnchor?>(null) }
+    val canChat = chat.canChat
+    val rowActions = remember(viewModel, canChat) {
+        ChatRowActions(
+            onOpenUserCard = { anchor ->
+                cardAnchor = anchor
+                viewModel.openUserCard(anchor.message)
+            },
+            onReply = if (canChat) {
+                { m ->
+                    viewModel.startReply(m)
+                    composer.focus()
+                }
+            } else {
+                null
+            },
+            onMention = if (canChat) { m -> composer.insert("@" + mentionNameFor(m.username, m.displayName)) } else null,
+            onCopyMessage = { m -> clipboard.setText(AnnotatedString(m.message)) },
+        )
+    }
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ChatHeader(
+            selected = tab,
+            mentionCount = chat.mentionMessages.size,
+            onSelectTab = onSelectTab,
+            onClose = onClose,
+        )
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(CHAT_PANEL_RADIUS))
+                .background(c.surfaceContainer),
+        ) {
+            CompositionLocalProvider(
+                LocalBadgeIndex provides chat.badges,
+                LocalChatAppearance provides ChatAppearance(
+                    showTimestamps = appSettings.chatTimestamps,
+                    showBadges = appSettings.showBadges,
+                    compact = appSettings.compactMode,
+                ),
+            ) {
+                ChatScale(ChatTextSize.from(appSettings.chatFontSize).scale) {
+                    // Settings > Chat > Show 7TV name paints; off draws plain names.
+                    val namePaints = if (appSettings.showSevenTvPaints) chat.namePaints else emptyMap()
+                    when (tab) {
+                        ChatTab.Chat -> ChatMessageList(
+                            messages = chat.chatMessages,
+                            actions = rowActions,
+                            modifier = Modifier.fillMaxSize(),
+                            namePaints = namePaints,
+                        )
+                        ChatTab.Mentions ->
+                            if (chat.mentionMessages.isEmpty()) {
+                                MentionsEmptyState(Modifier.fillMaxSize())
+                            } else {
+                                ChatMessageList(
+                                    messages = chat.mentionMessages,
+                                    actions = rowActions,
+                                    modifier = Modifier.fillMaxSize(),
+                                    namePaints = namePaints,
+                                )
                             }
-                        }
                     }
-
-                    RoomModeChips(state.roomModes)
-
-                    ChatInputBar(
-                        canChat = state.canChat,
-                        emotes = state.emotes,
-                        recentMessages = state.chatMessages,
-                        selfLogin = state.selfLogin,
-                        replyingTo = state.replyingTo,
-                        onCancelReply = viewModel::cancelReply,
-                        onSend = viewModel::sendChatMessage,
-                        onFocusChanged = { chatInputFocused = it },
-                        onRequestSignIn = onRequestSignIn,
-                        requests = composer,
-                    )
+                    chat.userCard?.let { card ->
+                        // Gone with the chat panel (chat closed, mini player, another tile): close it
+                        // rather than leave it in state, where it would take the next Esc and come back later.
+                        DisposableEffect(viewModel) { onDispose { viewModel.dismissUserCard() } }
+                        ChatUserCardPopup(
+                            card = card,
+                            anchor = cardAnchor,
+                            messages = chat.chatMessages,
+                            canChat = canChat,
+                            onMention = {
+                                viewModel.dismissUserCard()
+                                composer.insert("@" + card.mentionName)
+                            },
+                            onReply = {
+                                card.origin?.let(viewModel::startReply)
+                                viewModel.dismissUserCard()
+                                composer.focus()
+                            },
+                            onDismiss = viewModel::dismissUserCard,
+                        )
+                    }
                 }
             }
         }
+
+        RoomModeChips(chat.roomModes)
+
+        ChatInputBar(
+            canChat = chat.canChat,
+            emotes = chat.emotes,
+            recentMessages = chat.chatMessages,
+            selfLogin = chat.selfLogin,
+            replyingTo = chat.replyingTo,
+            onCancelReply = viewModel::cancelReply,
+            onSend = viewModel::sendChatMessage,
+            onFocusChanged = onInputFocusChanged,
+            onRequestSignIn = onRequestSignIn,
+            requests = composer,
+        )
     }
 }
 

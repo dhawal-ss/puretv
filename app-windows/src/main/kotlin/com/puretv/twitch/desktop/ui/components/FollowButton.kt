@@ -133,7 +133,10 @@ fun rememberFollowControl(
 
     val state = snapshot.takeIf { userId.isNotBlank() && it.userId == userId }?.channel(broadcasterId, login, local)
         ?: ChannelFollow(twitch = null, local = local.holds(broadcasterId, login))
-    return FollowControl(
+    // The same control while nothing it shows or acts on changes. Built fresh on every
+    // call, it kept every bar holding a follow button from skipping, so the stream's top
+    // bar recomposed whenever its screen did.
+    return remember(displayName, state, message, broadcasterId, login, avatarUrl, userId) { FollowControl(
         displayName = displayName,
         state = state,
         message = message,
@@ -160,7 +163,7 @@ fun rememberFollowControl(
                 message = "Unfollowing happens on twitch.tv. Opened it in your browser."
             }
         },
-    )
+    ) }
 }
 
 /**

@@ -570,6 +570,18 @@ data class StreamUiState(
     val playableUrl: String? = null,
     val currentQuality: StreamQuality = StreamQuality.AUTO,
     val adBlockStatus: AdBlockStatus = AdBlockStatus.UNKNOWN,
+    val isLoading: Boolean = true,
+    /** A stream-level fatal error (e.g. the local proxy port is in use). Distinct from
+     *  a transient player-engine error; shown in place of the video with priority. */
+    val fatalError: String? = null,
+)
+
+/**
+ * The stream's chat, apart from [StreamUiState]. A busy chat changes about ten times a
+ * second; kept in the player's state, every batch re-ran the whole stream screen (the
+ * video column, both bars, the overlay window). Only the chat panel collects this.
+ */
+data class StreamChatState(
     val chatMessages: List<ChatMessage> = emptyList(),
     /** Messages that @-mention the local viewer, kept in their own buffer so the
      *  Mentions tab survives the main chat buffer churning past its cap. */
@@ -585,10 +597,6 @@ data class StreamUiState(
     val selfLogin: String? = null,
     /** The message the composer is currently replying to, if any. */
     val replyingTo: ChatMessage? = null,
-    val isLoading: Boolean = true,
-    /** A stream-level fatal error (e.g. the local proxy port is in use). Distinct from
-     *  a transient player-engine error; shown in place of the video with priority. */
-    val fatalError: String? = null,
     /** 7TV name paints by chatter Twitch id, an immutable snapshot (see [SevenTvPaintStore]). */
     val namePaints: Map<String, SevenTvPaint> = emptyMap(),
     /** The open chat user card (a click on a name, or `/user name`), if any. */
@@ -631,6 +639,8 @@ class StreamViewModel(
 ) : DesktopViewModel() {
     private val _state = MutableStateFlow(StreamUiState())
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
+    private val _chat = MutableStateFlow(StreamChatState())
+    val chat: StateFlow<StreamChatState> = _chat.asStateFlow()
 
     // The open user card's lookups; replaced when another name is clicked.
     @Volatile private var userCardJob: Job? = null
@@ -735,7 +745,7 @@ class StreamViewModel(
             channel?.let { ch ->
                 scope.launch {
                     val badgeIndex = runCatching { badgeRepository.loadForChannel(ch.id) }.getOrDefault(BadgeIndex.EMPTY)
-                    _state.update { it.copy(badges = badgeIndex) }
+                    _chat.update { it.copy(badges = badgeIndex) }
                 }
             }
             val twitchChannelLookup = async {
@@ -774,7 +784,7 @@ class StreamViewModel(
         emoteDownloader?.let { downloader ->
             val prefetcher = ChatEmotePrefetcher(scope, downloader)
             scope.launch {
-                state.map { it.chatMessages }.distinctUntilChanged { a, b -> a === b }
+                chat.map { it.chatMessages }.distinctUntilChanged { a, b -> a === b }
                     .collect { prefetcher.offer(it, settingsStore.settings.value.animateEmotes) }
             }
         }
@@ -788,7 +798,7 @@ class StreamViewModel(
                 batch.forEach { if (paintStore.apply(it)) changed = true }
                 if (changed) {
                     val snapshot = paintStore.snapshot()
-                    _state.update { it.copy(namePaints = snapshot) }
+                    _chat.update { it.copy(namePaints = snapshot) }
                 }
             }
         }
@@ -882,7 +892,7 @@ class StreamViewModel(
             // silently killing the whole chat coroutine (audit U5).
             val saved = runCatching { settingsStore.loadTokens() }.getOrNull()
             selfLogin = saved?.login
-            _state.update { it.copy(canChat = saved?.accessToken != null && saved.login != null, selfLogin = saved?.login) }
+            _chat.update { it.copy(canChat = saved?.accessToken != null && saved.login != null, selfLogin = saved?.login) }
             // Each redial reads the sign-in again: the token is refreshed about every 4 hours
             // while a stream can stay open far longer.
             val loadHistory = settingsStore.settings.value.chatHistory
@@ -911,13 +921,13 @@ class StreamViewModel(
                     },
                     decorate = { it.copy(parsedParts = applyThirdPartyEmotes(it.parsedParts, emoteIndex)) },
                 )
-                if (changes.isNotEmpty()) _state.update { it.withChat(changes) }
+                if (changes.isNotEmpty()) _chat.update { it.withChat(changes) }
             }
         }
     }
 
     /** [changes] applied to the chat rows, mentions and room modes (see [applying]). */
-    private fun StreamUiState.withChat(changes: List<ChatChange>): StreamUiState {
+    private fun StreamChatState.withChat(changes: List<ChatChange>): StreamChatState {
         val before = ChatTimelineState(chatMessages, mentionMessages, roomModes)
         val after = before.applying(changes)
         return if (after === before) this
@@ -1003,11 +1013,11 @@ class StreamViewModel(
      * rejects any other parent id (our own echoed lines, system rows, deleted ones).
      */
     fun startReply(m: ChatMessage) {
-        if (m.canReplyTo()) _state.update { it.copy(replyingTo = m) }
+        if (m.canReplyTo()) _chat.update { it.copy(replyingTo = m) }
     }
 
     fun cancelReply() {
-        _state.update { it.copy(replyingTo = null) }
+        _chat.update { it.copy(replyingTo = null) }
     }
 
     /**
@@ -1025,14 +1035,14 @@ class StreamViewModel(
             is ChatSendOutcome.SendMessage -> sendAndEcho(outcome.wireText, outcome.echoText)
             is ChatSendOutcome.Notice -> showNotice(outcome.text)
             // `/user name`: their card, dressed from their latest line here if they have one.
-            is ChatSendOutcome.ShowUser -> openUserCard(ChatUserCard.forLogin(outcome.login, _state.value.chatMessages))
+            is ChatSendOutcome.ShowUser -> openUserCard(ChatUserCard.forLogin(outcome.login, _chat.value.chatMessages))
             ChatSendOutcome.Done -> {}
         }
     }
 
     private fun showNotice(text: String) {
         val row = localNoticeRow("cmd-" + (noticeCounter++).toString(), channelLogin, text, System.currentTimeMillis())
-        _state.update { it.withChat(listOf(ChatChange.Add(row))) }
+        _chat.update { it.withChat(listOf(ChatChange.Add(row))) }
     }
 
     /**
@@ -1045,11 +1055,11 @@ class StreamViewModel(
 
     private fun openUserCard(card: ChatUserCard) {
         userCardJob?.cancel()
-        _state.update { it.copy(userCard = card) }
+        _chat.update { it.copy(userCard = card) }
         // Only this card: a lookup finishing after another name was clicked is dropped.
         userCardJob = scope.launch {
             userCardLoader.fill(card, channelLogin) { change ->
-                _state.update { s -> s.copy(userCard = s.userCard.updatedFor(card.login, change)) }
+                _chat.update { s -> s.copy(userCard = s.userCard.updatedFor(card.login, change)) }
             }
         }
     }
@@ -1057,7 +1067,7 @@ class StreamViewModel(
     fun dismissUserCard() {
         userCardJob?.cancel()
         userCardJob = null
-        _state.update { it.copy(userCard = null) }
+        _chat.update { it.copy(userCard = null) }
     }
 
     /**
@@ -1077,7 +1087,7 @@ class StreamViewModel(
 
     /** Sends [wireText] and echoes [echoText] (the same, except for `/me`, which echoes just its words). */
     private suspend fun sendAndEcho(wireText: String, echoText: String) {
-        val replyParent = _state.value.replyingTo
+        val replyParent = _chat.value.replyingTo
         chatClient.sendMessage(channelLogin, wireText, replyParent?.id)
         // Optimistic local echo: Twitch never sends our own message back to us,
         // so render it ourselves or the sender never sees what they typed.
@@ -1098,7 +1108,7 @@ class StreamViewModel(
             userId = selfUserId,
         )
         val echoed = listOf(ChatChange.Add(echo))
-        _state.update { it.withChat(echoed).copy(replyingTo = null) }
+        _chat.update { it.withChat(echoed).copy(replyingTo = null) }
     }
 
     /** Rebuild both emote indices + the picker list from the current source lists and
@@ -1117,7 +1127,7 @@ class StreamViewModel(
         emoteIndex = buildEmoteIndex(tpChan, tpGlob)
         selfEchoIndex = buildEmoteIndex(tpChan, tpGlob, ownTwitchEmotes(twitchChannelEmotes, userTwitchEmotes), twitchGlobalEmotes)
         val picks = buildPickableEmotes(twitchChannelEmotes, tpChan, twitchGlobalEmotes, tpGlob, twitchUser = userTwitchEmotes)
-        _state.update { st ->
+        _chat.update { st ->
             st.copy(
                 emotes = picks,
                 chatMessages = st.chatMessages.map {
