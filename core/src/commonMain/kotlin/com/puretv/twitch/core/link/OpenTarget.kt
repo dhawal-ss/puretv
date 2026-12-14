@@ -2,6 +2,10 @@ package com.puretv.twitch.core.link
 
 import com.puretv.twitch.core.model.StreamInfo
 import com.puretv.twitch.core.model.VideoInfo
+import com.puretv.twitch.core.model.VideoType
+import com.puretv.twitch.core.history.WatchHistoryEntry
+import com.puretv.twitch.core.history.WatchKind
+import com.puretv.twitch.core.model.StreamUptime
 import com.puretv.twitch.core.repository.StreamRepository
 import com.puretv.twitch.core.repository.VodRepository
 import kotlin.coroutines.cancellation.CancellationException
@@ -29,6 +33,8 @@ sealed interface OpenTarget {
 class OpenTargetResolver(
     private val liveStream: suspend (login: String) -> StreamInfo?,
     private val videoById: suspend (id: String) -> VideoInfo?,
+    /** A channel's recent past broadcasts (archives), newest first, for matching an ended live session. */
+    private val archives: suspend (userId: String) -> List<VideoInfo> = { emptyList() },
 ) {
     suspend fun resolve(link: TwitchLink): OpenTarget = when (link) {
         is TwitchLink.Channel -> channel(link.login)
@@ -49,6 +55,48 @@ class OpenTargetResolver(
         return if (live != null) OpenTarget.Stream(login) else OpenTarget.Channel(login)
     }
 
+    /**
+     * Where a history entry picks up. A live entry whose broadcast is still on opens
+     * the stream; once it has ended, its archive VOD at the saved offset (matched by
+     * stream_id, or failing that by start time), or the channel when there is no
+     * archive (VODs off, deleted, or not processed yet). A video entry reopens the
+     * video where it was left, or the channel if the video is gone.
+     */
+    suspend fun forHistory(entry: WatchHistoryEntry): OpenTarget = when (entry.kind) {
+        WatchKind.LIVE -> liveSession(entry)
+        WatchKind.VIDEO -> {
+            val progress = entry.video
+            if (progress == null) {
+                channel(entry.login)
+            } else {
+                when (val target = video(progress.vodId, progress.positionMs / 1000)) {
+                    is OpenTarget.Unavailable -> if (target.message == VIDEO_GONE) channel(entry.login) else target
+                    else -> target
+                }
+            }
+        }
+    }
+
+    private suspend fun liveSession(entry: WatchHistoryEntry): OpenTarget {
+        val live = quietly { liveStream(entry.login) }
+        if (live != null && (entry.streamId.isBlank() || live.id == entry.streamId)) return OpenTarget.Stream(entry.login)
+        val userId = entry.userId.ifBlank { live?.userId.orEmpty() }
+        val archive = if (userId.isBlank()) null else quietly { archives(userId) }?.let { matchArchive(entry, it) }
+        if (archive != null) {
+            val start = entry.offsetSeconds.takeIf { it in 0 until archive.durationSeconds.coerceAtLeast(1) } ?: 0
+            return OpenTarget.Vod(archive, start)
+        }
+        return if (live != null) OpenTarget.Stream(entry.login) else OpenTarget.Channel(entry.login)
+    }
+
+    private suspend fun <T> quietly(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
     suspend fun video(id: String, startSeconds: Long): OpenTarget {
         val info = try {
             videoById(id)
@@ -64,6 +112,8 @@ class OpenTargetResolver(
     }
 
     companion object {
+        private const val ARCHIVE_LOOKUP = 20
+
         const val CLIPS_UNSUPPORTED = "PureTV can't play clips yet, and this link doesn't say whose clip it is."
         const val VIDEO_GONE = "This video can't be found. It may have been deleted."
         const val VIDEO_LOOKUP_FAILED = "Couldn't look up this video. Check your connection and try again."
@@ -71,6 +121,26 @@ class OpenTargetResolver(
         fun from(streams: StreamRepository, vods: VodRepository) = OpenTargetResolver(
             liveStream = { login -> streams.streamsForChannels(listOf(login)).firstOrNull { it.userLogin.equals(login, ignoreCase = true) } },
             videoById = { id -> vods.videoById(id) },
+            archives = { userId -> vods.videosFor(userId, VideoType.ARCHIVE, first = ARCHIVE_LOOKUP).videos },
         )
     }
 }
+
+/**
+ * The archive recorded from [entry]'s broadcast: the one carrying its stream_id, or,
+ * when the list has no stream ids, the one created within a few minutes of its start.
+ */
+internal fun matchArchive(entry: WatchHistoryEntry, archives: List<VideoInfo>): VideoInfo? {
+    if (entry.streamId.isNotBlank()) archives.firstOrNull { it.streamId == entry.streamId }?.let { return it }
+    if (entry.startedAt <= 0) return null
+    return archives
+        .filter { it.streamId.isBlank() }
+        .mapNotNull { v -> StreamUptime.startedAtMs(v.createdAt)?.let { v to kotlin.math.abs(it - entry.startedAt) } }
+        // A few minutes either way: Twitch starts recording as the stream starts, but the
+        // two clocks are not the same one. Used only when stream_id is missing (signed
+        // out, the anonymous directory leaves it out).
+        .filter { it.second <= START_MATCH_MS }
+        .minByOrNull { it.second }
+        ?.first
+}
+private const val START_MATCH_MS = 15 * 60_000L

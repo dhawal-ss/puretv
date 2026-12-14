@@ -50,6 +50,8 @@ import com.puretv.twitch.core.playback.RecentChannel
 import com.puretv.twitch.core.vod.WatchProgress
 import com.puretv.twitch.tv.data.db.VodProgressDao
 import com.puretv.twitch.tv.data.db.WatchHistoryDao
+import com.puretv.twitch.tv.player.TvPlayer
+import com.puretv.twitch.core.history.WatchHistory
 import com.puretv.twitch.tv.data.db.WatchHistoryEntry
 import com.puretv.twitch.tv.data.db.toCore
 import kotlinx.coroutines.CoroutineScope
@@ -840,6 +842,8 @@ class StreamViewModel(
     private val liveFollows: LiveFollowsMonitor,
     private val flipOrigin: FlipOrigin,
     private val watchHistoryDao: WatchHistoryDao,
+    private val tvPlayer: TvPlayer,
+    private val watchHistory: WatchHistory,
 ) : ViewModel() {
     private val _state = MutableStateFlow(StreamUiState(channelLogin = channelLogin))
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
@@ -925,7 +929,25 @@ class StreamViewModel(
         }
     }
 
+    /**
+     * The stream on screen and how far behind live it plays, read from the player now
+     * (main thread). Null unless it is actually playing: a paused stream has no
+     * meaningful "where in the broadcast". Feeds core'"'"'s WatchHistory.
+     */
+    private fun liveHistoryPoint(): Pair<StreamInfo, Long>? {
+        val info = _state.value.streamInfo?.takeIf { it.userLogin.equals(currentLogin, ignoreCase = true) } ?: return null
+        if (tvPlayer.isVod || !tvPlayer.exoPlayer.isPlaying) return null
+        return info to tvPlayer.behindLiveMs()
+    }
+
+    private fun recordLiveHistory() {
+        val (info, behind) = liveHistoryPoint() ?: return
+        historyScope.launch { runCatching { watchHistory.recordLive(info, behind) } }
+    }
+
     private fun endWatchHistory() {
+        // Before the flip or exit resets anything: where in this broadcast the viewer got to.
+        recordLiveHistory()
         val login = watchedLogin ?: return
         watchedLogin = null
         val now = System.currentTimeMillis()
@@ -938,6 +960,14 @@ class StreamViewModel(
         ChatTimeline(login, selfLogin = { selfLogin }, clock = System::currentTimeMillis)
 
     init {
+        // Watch history: where in the broadcast the viewer is, every so often while it
+        // plays, so an ended broadcast can pick up in its VOD.
+        viewModelScope.launch {
+            while (true) {
+                delay(LIVE_HISTORY_EVERY_MS)
+                recordLiveHistory()
+            }
+        }
         viewModelScope.launch {
             sevenTvEventClient.updates.collect { delta ->
                 if (delta.channelTwitchId != liveEmoteChannelId) return@collect
@@ -1415,6 +1445,7 @@ class StreamViewModel(
         const val TAG = "StreamViewModel"
         const val MAX_FRESH_SESSION_RETRIES = 1
         const val FLIP_NOTE_MS = 2_500L
+        const val LIVE_HISTORY_EVERY_MS = 30_000L
         val ALL_THIRD_PARTY = setOf(EmoteProvider.SEVENTV, EmoteProvider.BTTV, EmoteProvider.FFZ)
     }
 }

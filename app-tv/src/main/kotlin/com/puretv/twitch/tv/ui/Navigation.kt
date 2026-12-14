@@ -12,6 +12,7 @@ import androidx.navigation.navArgument
 import com.puretv.twitch.core.playback.FlipOrigin
 import com.puretv.twitch.tv.ui.screens.TvVodScreen
 import com.puretv.twitch.tv.ui.screens.TvLinkScreen
+import com.puretv.twitch.tv.ui.screens.TvHistoryScreen
 import com.puretv.twitch.core.link.OpenTarget
 import com.puretv.twitch.core.vod.VodFormat
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +61,7 @@ object Routes {
     const val CATEGORY = "category/{gameId}?name={name}"
     const val VOD = "vod/{vodId}?login={login}&title={title}&thumb={thumb}&at={at}"
     const val LINK = "link?url={url}"
+    const val HISTORY = "history"
 
     fun stream(channelLogin: String) = "stream/$channelLogin"
     fun channel(channelLogin: String) = "channel/$channelLogin"
@@ -111,6 +113,7 @@ fun PureTvTvNavHost(
                     onOpenBrowse = { navController.navigate(Routes.BROWSE) },
                     onOpenSearch = { navController.navigate(Routes.SEARCH) },
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                    onOpenHistory = { navController.navigate(Routes.HISTORY) },
                     onOpenLogin = { navController.navigate(Routes.LOGIN) },
                 )
             }
@@ -121,6 +124,7 @@ fun PureTvTvNavHost(
                     onOpenBrowse = { navController.navigate(Routes.BROWSE) },
                     onOpenSearch = { navController.navigate(Routes.SEARCH) },
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                    onOpenHistory = { navController.navigate(Routes.HISTORY) },
                     onOpenLogin = { navController.navigate(Routes.LOGIN) },
                 )
             }
@@ -149,6 +153,12 @@ fun PureTvTvNavHost(
                 TvSearchScreen(
                     onOpenChannel = { navController.navigate(Routes.channel(it)) },
                     onOpenCategory = { id, name -> navController.navigate(Routes.category(id, name)) },
+                    onBack = navController::popBackStack,
+                )
+            }
+            composable(Routes.HISTORY) {
+                TvHistoryScreen(
+                    onOpen = { target -> target.route()?.let { navController.navigate(it) } },
                     onBack = navController::popBackStack,
                 )
             }

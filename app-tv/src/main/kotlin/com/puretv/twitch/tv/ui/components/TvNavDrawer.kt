@@ -42,6 +42,7 @@ enum class TvNavDestination(val label: String, val icon: ImageVector, val outlin
     FOLLOWING("Following", ExpressiveIcons.Following, ExpressiveIcons.FollowingOutlined),
     BROWSE("Categories", ExpressiveIcons.Browse, ExpressiveIcons.BrowseOutlined),
     SEARCH("Search", ExpressiveIcons.Search, ExpressiveIcons.SearchOutlined),
+    HISTORY("History", ExpressiveIcons.History, ExpressiveIcons.HistoryOutlined),
     SETTINGS("Settings", ExpressiveIcons.Settings, ExpressiveIcons.SettingsOutlined),
     ACCOUNT("Account", ExpressiveIcons.Account, ExpressiveIcons.AccountOutlined),
 }

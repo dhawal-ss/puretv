@@ -18,6 +18,8 @@ import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.emotes.EmoteRepository
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.MutedSegment
+import com.puretv.twitch.core.model.VideoInfo
+import com.puretv.twitch.core.history.WatchHistory
 import com.puretv.twitch.core.repository.ChannelRepository
 import com.puretv.twitch.core.repository.VodRepository
 import com.puretv.twitch.core.stream.Storyboard
@@ -91,6 +93,7 @@ class VodPlayerViewModel(
     private val progressDao: VodProgressDao,
     channelRepository: ChannelRepository,
     emoteRepository: EmoteRepository,
+    private val watchHistory: WatchHistory,
 ) : ViewModel() {
     private val _state = MutableStateFlow(VodPlayerUiState())
     val state: StateFlow<VodPlayerUiState> = _state.asStateFlow()
@@ -116,6 +119,9 @@ class VodPlayerViewModel(
     // Where to start once the video resolves, when Resume was tapped before it had.
     private var startAtMs: Long? = launch.startAtMs
 
+    // The video'"'"'s Helix details, once looked up; null until then or if that fails.
+    @Volatile private var videoInfo: VideoInfo? = null
+
     // Where the viewer was when something else (a go-live stream) took the player.
     private var lastPositionMs = 0L
 
@@ -139,8 +145,10 @@ class VodPlayerViewModel(
                 .onSuccess { sb -> _state.update { it.copy(storyboard = sb) } }
         }
         viewModelScope.launch {
-            // Only for the muted marks, so a failed lookup just leaves the bar plain.
-            runCatching { vodRepository.videoById(launch.vodId) }.getOrNull()?.mutedSegments
+            // For the muted marks and the history entry'"'"'s channel name, so a failed
+            // lookup just leaves the bar plain.
+            videoInfo = runCatching { vodRepository.videoById(launch.vodId) }.getOrNull()
+            videoInfo?.mutedSegments
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { segments -> _state.update { it.copy(mutedSegments = segments) } }
         }
@@ -158,6 +166,7 @@ class VodPlayerViewModel(
                 if (twitchPlayer.ownsVod(owner) && twitchPlayer.exoPlayer.isPlaying) freshSessionRetries = 0
                 val progress = snapshot() ?: continue
                 runCatching { progressDao.upsert(progress.toEntity()) }
+                runCatching { watchHistory.recordVideo(progress, videoInfo) }
             }
         }
         viewModelScope.launch {
@@ -315,10 +324,15 @@ class VodPlayerViewModel(
         val last = snapshot()
         if (last != null) {
             val dao = progressDao
+            val history = watchHistory
+            val info = videoInfo
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 runCatching {
                     dao.upsert(last.toEntity())
                     dao.prune()
+                }
+                runCatching {
+                    history.recordVideo(last, info)
                 }
             }
         }

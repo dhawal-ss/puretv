@@ -97,6 +97,7 @@ fun TvFollowingScreen(
     onOpenBrowse: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenLogin: () -> Unit,
     viewModel: TvFollowingViewModel = koinViewModel(),
 ) {
@@ -153,6 +154,7 @@ fun TvFollowingScreen(
                     TvNavDestination.FOLLOWING -> Unit
                     TvNavDestination.BROWSE -> onOpenBrowse()
                     TvNavDestination.SEARCH -> onOpenSearch()
+                    TvNavDestination.HISTORY -> onOpenHistory()
                     TvNavDestination.SETTINGS -> onOpenSettings()
                     TvNavDestination.ACCOUNT -> if (state.isLoggedIn) onOpenSettings() else onOpenLogin()
                 }

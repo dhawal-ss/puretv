@@ -32,6 +32,8 @@ data class VideoInfo(
     val thumbnailUrl: String,
     val viewCount: Int,
     val mutedSegments: List<MutedSegment>,
+    /** The live broadcast an archive was recorded from (Helix `stream_id`); blank for other kinds or when unknown. */
+    val streamId: String = "",
 )
 
 /**

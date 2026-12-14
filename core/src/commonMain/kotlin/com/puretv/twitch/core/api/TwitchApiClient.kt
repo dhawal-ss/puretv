@@ -667,6 +667,7 @@ data class HelixVideo(
     val type: String = "",
     val duration: String = "",
     @SerialName("muted_segments") val mutedSegments: List<HelixMutedSegment>? = null,
+    @SerialName("stream_id") val streamId: String? = null,
 )
 
 fun HelixVideo.toDomain(): VideoInfo =
@@ -686,6 +687,7 @@ fun HelixVideo.toDomain(): VideoInfo =
         mutedSegments = (mutedSegments ?: emptyList()).map {
             MutedSegment(durationSeconds = it.duration, offsetSeconds = it.offset)
         },
+        streamId = streamId.orEmpty(),
     )
 
 /** A page of videos plus the cursor for the next page (null when no more). */

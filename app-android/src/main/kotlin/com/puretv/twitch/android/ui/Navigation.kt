@@ -53,6 +53,7 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import android.net.Uri
 import com.puretv.twitch.android.ui.screens.LinkScreen
+import com.puretv.twitch.android.ui.screens.HistoryScreen
 import com.puretv.twitch.android.ui.screens.VodPlayerScreen
 import com.puretv.twitch.core.link.OpenTarget
 import com.puretv.twitch.core.vod.VodFormat
@@ -129,6 +130,7 @@ object Routes {
     const val CATEGORY = "category/{gameId}?name={name}"
     const val VOD = "vod/{vodId}?login={login}&title={title}&thumb={thumb}&at={at}"
     const val LINK = "link?url={url}"
+    const val HISTORY = "history"
 
     fun stream(channelLogin: String) = "stream/$channelLogin"
     fun channel(channelLogin: String) = "channel/$channelLogin"
@@ -368,6 +370,7 @@ fun PureTvNavHost(navController: NavHostController, modifier: Modifier = Modifie
                 onOpenSearch = { navController.switchTab(Routes.SEARCH) },
                 onOpenVod = { navController.go(Routes.vod(it)) },
                 onOpenSettings = { navController.go(Routes.SETTINGS) },
+                onOpenHistory = { navController.go(Routes.HISTORY) },
                 onOpenLogin = { navController.go(Routes.LOGIN) },
             )
         }
@@ -385,6 +388,12 @@ fun PureTvNavHost(navController: NavHostController, modifier: Modifier = Modifie
                 onOpenStream = { navController.go(Routes.stream(it)) },
                 onOpenChannel = { navController.go(Routes.channel(it)) },
                 onOpenLogin = { navController.go(Routes.LOGIN) },
+            )
+        }
+        composable(Routes.HISTORY) {
+            HistoryScreen(
+                onOpen = { target -> target.route()?.let { navController.go(it) } },
+                onBack = navController::popBackStack,
             )
         }
         composable(Routes.SETTINGS) {

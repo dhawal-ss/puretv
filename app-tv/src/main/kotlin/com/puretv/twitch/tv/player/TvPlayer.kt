@@ -355,6 +355,13 @@ class TvPlayer(
     }
 
     /**
+     * How far behind the live edge playback is, from the player's own reading of the
+     * stream's clock, or the latency target when it has none yet. For watch history.
+     */
+    fun behindLiveMs(): Long =
+        exoPlayer.currentLiveOffset.takeIf { it != C.TIME_UNSET && it >= 0 } ?: LiveLatency.EXO_TARGET_OFFSET_MS
+
+    /**
      * Play or pause, as the button shows it (see [showsPause]). Not by isPlaying, which
      * is false while buffering: pressing then called play(), which did nothing.
      * An idle player (stopped, or after an error) is prepared again.

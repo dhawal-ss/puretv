@@ -10,6 +10,7 @@ import com.puretv.twitch.core.playback.FlipOrigin
 import com.puretv.twitch.core.emotes.EmoteCache
 import com.puretv.twitch.core.emotes.PersistentEmoteCache
 import com.puretv.twitch.core.storage.FileTextStore
+import com.puretv.twitch.core.history.WatchHistory
 import com.puretv.twitch.core.follows.FollowedChannelsService
 import com.puretv.twitch.core.follows.FollowedChannelsSource
 import com.puretv.twitch.core.follows.FollowStatus
@@ -30,6 +31,7 @@ import com.puretv.twitch.tv.ui.BrowseViewModel
 import com.puretv.twitch.tv.ui.CategoryViewModel
 import com.puretv.twitch.tv.ui.ChannelViewModel
 import com.puretv.twitch.tv.ui.HomeViewModel
+import com.puretv.twitch.tv.ui.TvHistoryViewModel
 import com.puretv.twitch.tv.ui.LoginViewModel
 import com.puretv.twitch.tv.ui.SearchViewModel
 import com.puretv.twitch.tv.ui.SettingsViewModel
@@ -83,6 +85,9 @@ val tvModule = module {
     single { get<PureTvTvDatabase>().cachedEmoteDao() }
     // Emote lists survive restarts so chat shows emotes on its first lines.
     single<EmoteCache> { PersistentEmoteCache(FileTextStore(File(androidContext().cacheDir, "emotes"))) }
+    // Watch history is the viewer's own data, so it lives in files/, not the cache
+    // folder the system may clear. Local only.
+    single { WatchHistory(FileTextStore(File(androidContext().filesDir, "history")), System::currentTimeMillis) }
     single { get<PureTvTvDatabase>().watchHistoryDao() }
     single { get<PureTvTvDatabase>().searchHistoryDao() }
     single { get<PureTvTvDatabase>().localFollowDao() }
@@ -183,6 +188,7 @@ val tvModule = module {
     // TvFollowingViewModel(followedChannelsSource, settings, followStatus): the Following
     // destination's own nav-rail screen, see TvFollowingScreen.
     viewModel { TvFollowingViewModel(get(), get(), get()) }
+    viewModel { TvHistoryViewModel(get(), get(), get()) }
     // BrowseViewModel(channelRepo, tokenRefresher, settings): tokenRefresher recovers
     // the expired-token 401 that used to blank the category grid; settings hold
     // the chosen order.
@@ -193,11 +199,11 @@ val tvModule = module {
     // remote can flip through it. Screens record it when a card is opened.
     single { FlipOrigin() }
     // StreamViewModel(login, streams, channels, chat, emotes, adBlock, settings, cache,
-    // badges, 7TV, liveFollows, flipOrigin, watchHistory): a channel flip switches inside
+    // badges, 7TV, liveFollows, flipOrigin, watchHistoryDao, player, watchHistory): a channel flip switches inside
     // this view model, and what is watched lands in the watch history.
-    viewModel { (channelLogin: String) -> StreamViewModel(channelLogin, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { (channelLogin: String) -> StreamViewModel(channelLogin, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { (channelLogin: String) -> ChannelViewModel(channelLogin, get(), get(), get(), get()) }
-    viewModel { (launch: VodLaunch) -> TvVodViewModel(launch, get(), get(), get(), get(), get(), get()) }
+    viewModel { (launch: VodLaunch) -> TvVodViewModel(launch, get(), get(), get(), get(), get(), get(), get()) }
     viewModel { SettingsViewModel(get()) }
     // Device Code Grant flow: (httpClient, settingsStore, userRepository).
     viewModel { LoginViewModel(get(), get(), get()) }

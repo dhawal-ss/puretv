@@ -106,6 +106,7 @@ fun TvHomeScreen(
     onOpenBrowse: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenLogin: () -> Unit,
     viewModel: HomeViewModel = koinViewModel(),
 ) {
@@ -167,6 +168,7 @@ fun TvHomeScreen(
                     TvNavDestination.FOLLOWING -> onOpenFollowing()
                     TvNavDestination.BROWSE -> onOpenBrowse()
                     TvNavDestination.SEARCH -> onOpenSearch()
+                    TvNavDestination.HISTORY -> onOpenHistory()
                     TvNavDestination.SETTINGS -> onOpenSettings()
                     TvNavDestination.ACCOUNT -> if (state.isLoggedIn) onOpenSettings() else onOpenLogin()
                 }

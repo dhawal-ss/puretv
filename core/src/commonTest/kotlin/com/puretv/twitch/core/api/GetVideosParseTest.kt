@@ -23,6 +23,7 @@ class GetVideosParseTest {
         "view_count": 1863062,
         "type": "archive",
         "duration": "3h8m33s",
+        "stream_id": "40078987165",
         "muted_segments": [{"duration": 30, "offset": 120}]
       }],
       "pagination": {"cursor": "eyJiIjpudWxsf"}
@@ -38,5 +39,6 @@ class GetVideosParseTest {
         assertEquals(11313L, v.durationSeconds)
         assertEquals(1, v.mutedSegments.size)
         assertEquals(120, v.mutedSegments[0].offsetSeconds)
+        assertEquals("40078987165", v.streamId)
     }
 }

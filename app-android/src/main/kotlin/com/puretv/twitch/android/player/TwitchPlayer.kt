@@ -431,6 +431,16 @@ class TwitchPlayer(
         if (isVod) exoPlayer.setPlaybackSpeed(VodSpeed.coerce(speed))
     }
 
+    /** True while [ticket]'s live stream is the one the player plays. */
+    fun ownsStream(ticket: PlayTicket): Boolean = !isVod && ownership.isOwner(ticket)
+
+    /**
+     * How far behind the live edge playback is, from the player's own reading of the
+     * stream's clock, or the latency target when it has none yet. For watch history.
+     */
+    fun behindLiveMs(): Long =
+        exoPlayer.currentLiveOffset.takeIf { it != C.TIME_UNSET && it >= 0 } ?: LiveLatency.EXO_TARGET_OFFSET_MS
+
     /** True while [owner] (a VOD view model) is the one the player plays for. */
     fun ownsVod(owner: Any): Boolean = ownership.isOwner(owner)
 

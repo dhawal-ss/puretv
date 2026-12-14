@@ -107,6 +107,7 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenVod: (VodLaunch) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenLogin: () -> Unit,
     viewModel: HomeViewModel = koinViewModel(),
 ) {
@@ -128,6 +129,7 @@ fun HomeScreen(
                 },
                 actions = {
                     ExpressiveIconButton(icon = ExpressiveIcons.Search, contentDescription = "Search", onClick = onOpenSearch)
+                    ExpressiveIconButton(icon = ExpressiveIcons.History, contentDescription = "History", onClick = onOpenHistory)
                     ExpressiveIconButton(icon = ExpressiveIcons.Settings, contentDescription = "Settings", onClick = onOpenSettings)
                     ExpressiveIconButton(
                         icon = ExpressiveIcons.Account,

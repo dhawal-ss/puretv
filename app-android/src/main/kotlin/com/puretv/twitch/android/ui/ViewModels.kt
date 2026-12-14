@@ -111,6 +111,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import com.puretv.twitch.core.history.WatchHistory
 import kotlinx.coroutines.flow.flowOn
 import com.puretv.twitch.core.model.ChatEvent
 
@@ -630,6 +633,7 @@ class StreamViewModel(
     private val imageUploader: ImageUploader,
     private val chatCommands: ChatCommandHandler,
     private val userEmoteRepository: UserEmoteRepository,
+    private val watchHistory: WatchHistory,
 ) : ViewModel() {
     private val _state = MutableStateFlow(StreamUiState())
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
@@ -707,6 +711,14 @@ class StreamViewModel(
         // Playback first: resolving the stream does not need the channel info
         // below, so the player starts while the metadata and emotes load.
         viewModelScope.launch { resolvePlayable() }
+        // Watch history: where in the broadcast the viewer is, every so often while it
+        // plays, so an ended broadcast can pick up in its VOD (see core WatchHistory).
+        viewModelScope.launch {
+            while (true) {
+                delay(HISTORY_EVERY_MS)
+                liveHistoryPoint()?.let { (info, behind) -> runCatching { watchHistory.recordLive(info, behind) } }
+            }
+        }
         viewModelScope.launch {
             val channelLookup = async { runCatching { channelRepository.getChannel(channelLogin) }.getOrNull() }
             val liveLookup = async {
@@ -1090,8 +1102,24 @@ class StreamViewModel(
         settingsStore.update { it.copy(audioNormalizer = !it.audioNormalizer) }
     }
 
+    /**
+     * The stream and how far behind live it plays, read from the player now (main
+     * thread). Null unless this screen'"'"'s stream is actually playing: a paused or
+     * hidden stream has no meaningful "where in the broadcast".
+     */
+    private fun liveHistoryPoint(): Pair<StreamInfo, Long>? {
+        val info = _state.value.streamInfo ?: return null
+        if (!twitchPlayer.ownsStream(playTicket) || !twitchPlayer.exoPlayer.isPlaying) return null
+        return info to twitchPlayer.behindLiveMs()
+    }
+
     override fun onCleared() {
         super.onCleared()
+        // The last position, read before the player is stopped below. viewModelScope is
+        // already cancelled, so the write goes through a scope that outlives this one.
+        liveHistoryPoint()?.let { (info, behind) ->
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { watchHistory.recordLive(info, behind) } }
+        }
         chatClient.disconnect()
         sevenTvEventClient.disconnect()
         // Teardown lives here, not in PlayerSurface.onDispose: onCleared fires only
@@ -1110,6 +1138,7 @@ class StreamViewModel(
     private companion object {
         val ALL_THIRD_PARTY = setOf(EmoteProvider.SEVENTV, EmoteProvider.BTTV, EmoteProvider.FFZ)
         const val MAX_FRESH_SESSION_RETRIES = 1
+        const val HISTORY_EVERY_MS = 30_000L
         const val STOPPED_PLAYING =
             "This stream stopped playing. PureTV tried to reconnect but couldn't. Check your connection, then try again."
     }
