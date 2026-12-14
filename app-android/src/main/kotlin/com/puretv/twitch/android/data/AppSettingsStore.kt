@@ -14,6 +14,7 @@ import com.puretv.twitch.core.di.TokenHolder
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.core.model.CategorySort
+import com.puretv.twitch.core.vod.VodSpeed
 import com.puretv.twitch.core.session.SessionState
 import com.puretv.twitch.core.session.deriveSessionState
 import kotlinx.coroutines.flow.Flow
@@ -83,6 +84,9 @@ class AppSettingsStore(
 
         // Browse order (issue #41).
         val BROWSE_SORT = stringPreferencesKey("browse_sort")
+
+        // Past broadcast playback speed.
+        val VOD_PLAYBACK_SPEED = floatPreferencesKey("vod_playback_speed")
 
         // Per-channel go-live alerts: the channels the viewer turned the bell on for.
         val NOTIFY_CHANNELS = stringSetPreferencesKey("notify_channels")
@@ -154,6 +158,7 @@ class AppSettingsStore(
             audioNormalizer = prefs[Keys.AUDIO_NORMALIZER] ?: AppSettings().audioNormalizer,
             audioLevelling = AudioLevelling.parse(prefs[Keys.AUDIO_LEVELLING]),
             browseSort = CategorySort.parse(prefs[Keys.BROWSE_SORT]),
+            vodPlaybackSpeed = VodSpeed.coerce(prefs[Keys.VOD_PLAYBACK_SPEED] ?: AppSettings().vodPlaybackSpeed),
             // Per-channel go-live alerts.
             notifyChannels = prefs[Keys.NOTIFY_CHANNELS] ?: emptySet(),
             perChannelNoteDismissed = prefs[Keys.PER_CHANNEL_NOTE_DISMISSED] ?: false,
@@ -211,6 +216,7 @@ class AppSettingsStore(
             prefs[Keys.AUDIO_NORMALIZER] = next.audioNormalizer
             prefs[Keys.AUDIO_LEVELLING] = next.audioLevelling.key
             prefs[Keys.BROWSE_SORT] = next.browseSort.key
+            prefs[Keys.VOD_PLAYBACK_SPEED] = VodSpeed.coerce(next.vodPlaybackSpeed)
             // Per-channel go-live alerts.
             prefs[Keys.NOTIFY_CHANNELS] = next.notifyChannels.mapTo(HashSet()) { it.lowercase() }
             prefs[Keys.PER_CHANNEL_NOTE_DISMISSED] = next.perChannelNoteDismissed

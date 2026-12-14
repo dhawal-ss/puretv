@@ -25,6 +25,7 @@ import com.puretv.twitch.core.vod.VodChatReplayController
 import com.puretv.twitch.core.vod.VodFailures
 import com.puretv.twitch.core.vod.loadVodEmoteIndex
 import com.puretv.twitch.core.vod.WatchProgress
+import com.puretv.twitch.core.vod.VodSpeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,6 +66,8 @@ data class VodPlayerUiState(
     val storyboard: Storyboard? = null,
     /** Settings > Even out loud and quiet audio, also switchable from the player controls. */
     val audioNormalizer: Boolean = false,
+    /** How fast the video plays (see [VodSpeed]); the saved choice on open. */
+    val speed: Float = VodSpeed.NORMAL,
 )
 
 /**
@@ -146,10 +149,11 @@ class VodPlayerViewModel(
         }
         viewModelScope.launch {
             // Audio only is a live-stream choice: a VOD always opens with its picture.
-            val preferred = StreamQuality.fromSetting(settingsStore.flow.first().preferredQuality)
+            val settings = settingsStore.flow.first()
+            val preferred = StreamQuality.fromSetting(settings.preferredQuality)
                 .takeIf { it != StreamQuality.AUDIO_ONLY } ?: StreamQuality.AUTO
             twitchPlayer.setQuality(preferred)
-            _state.update { it.copy(quality = preferred) }
+            _state.update { it.copy(quality = preferred, speed = VodSpeed.coerce(settings.vodPlaybackSpeed)) }
             play(startPositionMs = 0L)
         }
     }
@@ -166,7 +170,7 @@ class VodPlayerViewModel(
                 // A Resume tapped before the video loaded takes over the start.
                 val start = startAtMs ?: startPositionMs
                 startAtMs = null
-                twitchPlayer.playVod(master.masterUrl, metadata, start, owner)
+                twitchPlayer.playVod(master.masterUrl, metadata, start, owner, _state.value.speed)
                 twitchPlayer.onGaveUp = gaveUpListener
                 _state.update { it.copy(playableUrl = master.masterUrl) }
             }
@@ -209,7 +213,7 @@ class VodPlayerViewModel(
     fun onScreenResumed() {
         val url = _state.value.playableUrl ?: return
         if (_state.value.error != null || twitchPlayer.ownsVod(owner)) return
-        twitchPlayer.playVod(url, metadata, lastPositionMs, owner)
+        twitchPlayer.playVod(url, metadata, lastPositionMs, owner, _state.value.speed)
         twitchPlayer.setQuality(_state.value.quality)
         twitchPlayer.onGaveUp = gaveUpListener
         backgroundPlayback.startService()
@@ -248,6 +252,14 @@ class VodPlayerViewModel(
         StreamQuality.preferenceFor(quality)?.let { preference ->
             viewModelScope.launch { settingsStore.update { it.copy(preferredQuality = preference) } }
         }
+    }
+
+    /** A speed picked in the player: applied now and kept for the next video. */
+    fun setSpeed(speed: Float) {
+        val s = VodSpeed.coerce(speed)
+        if (twitchPlayer.ownsVod(owner)) twitchPlayer.setVodSpeed(s)
+        _state.update { it.copy(speed = s) }
+        viewModelScope.launch { settingsStore.update { it.copy(vodPlaybackSpeed = s) } }
     }
 
     /** The player's audio levelling button: flips the saved setting, applied live by the app. */

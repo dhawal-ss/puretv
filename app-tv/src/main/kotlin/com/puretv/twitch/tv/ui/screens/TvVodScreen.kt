@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +71,7 @@ import androidx.tv.material3.Text
 import com.puretv.twitch.core.stream.Storyboard
 import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.core.vod.VodScrub
+import com.puretv.twitch.core.vod.VodSpeed
 import com.puretv.twitch.tv.player.TvPlayer
 import com.puretv.twitch.tv.ui.TvVodViewModel
 import com.puretv.twitch.tv.ui.VodLaunch
@@ -78,6 +80,7 @@ import com.puretv.twitch.tv.ui.components.StoryboardPreview
 import com.puretv.twitch.tv.ui.components.TvChatOverlay
 import com.puretv.twitch.tv.ui.components.TvButtonStyle
 import com.puretv.twitch.tv.ui.components.TvExpressiveButton
+import com.puretv.twitch.tv.ui.components.TvFilterChip
 import com.puretv.twitch.tv.ui.components.TvVideoSurface
 import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
@@ -93,6 +96,7 @@ import org.koin.core.parameter.parametersOf
  *
  *   OK / Play-Pause   play or pause (with a scrub pending, jump there now)
  *   Left / Right      move a pending position 10 s, faster while held
+ *   Down              open the speed row (with chat hidden); BACK closes it
  *   Rewind / FF       move it 60 s
  *   BACK              cancel a pending scrub first, then leave
  *
@@ -123,6 +127,9 @@ fun TvVodScreen(
     // Where Left/Right/FF/RW have moved to; the seek fires after the keys settle.
     var pendingMs by remember { mutableStateOf<Long?>(null) }
     var chatVisible by remember { mutableStateOf(false) }
+    // The speed chips under the bar, picked with the D-pad while open.
+    var speedOpen by remember { mutableStateOf(false) }
+    val speedFocusRequester = remember { FocusRequester() }
     val chatMessages by viewModel.chatMessages.collectAsState()
 
     // The chat replay follows the playback position. Polled once a second, and
@@ -167,11 +174,20 @@ fun TvVodScreen(
         runCatching { if (offerShown) resumeFocusRequester.requestFocus() else rootFocusRequester.requestFocus() }
     }
 
+    // The speed row takes focus on the current speed while open and hands the
+    // remote back to the root when it closes. One frame first: the chips only
+    // exist once the bar has composed them.
+    LaunchedEffect(speedOpen) {
+        if (speedOpen) controlsVisible = true
+        withFrameNanos { }
+        runCatching { if (speedOpen) speedFocusRequester.requestFocus() else rootFocusRequester.requestFocus() }
+    }
+
     // Auto-hide 3 s after the last key, but never while paused or mid-scrub.
-    LaunchedEffect(lastInputAt, isPlaying, pendingMs == null) {
+    LaunchedEffect(lastInputAt, isPlaying, pendingMs == null, speedOpen) {
         if (lastInputAt == 0L) return@LaunchedEffect
         controlsVisible = true
-        if (!isPlaying || pendingMs != null) return@LaunchedEffect
+        if (!isPlaying || pendingMs != null || speedOpen) return@LaunchedEffect
         delay(CONTROLS_TIMEOUT_MS)
         controlsVisible = false
     }
@@ -248,7 +264,11 @@ fun TvVodScreen(
                 // BACK never counts as activity (see TvStreamScreen): a pending
                 // scrub is cancelled first, then the screen is left.
                 if (event.key == Key.Back) {
-                    if (pendingMs != null) pendingMs = null else onBack()
+                    when {
+                        speedOpen -> speedOpen = false
+                        pendingMs != null -> pendingMs = null
+                        else -> onBack()
+                    }
                     return@onKeyEvent true
                 }
 
@@ -266,12 +286,17 @@ fun TvVodScreen(
 
                 // While the offer is up, the two buttons use the D-pad and OK themselves.
                 if (offer != null) return@onKeyEvent false
+                // The open speed row moves focus and picks with the D-pad and OK itself.
+                if (speedOpen) return@onKeyEvent false
 
                 when (event.key) {
                     Key.DirectionRight -> { scrub(VodScrub.stepFor(event.nativeKeyEvent.repeatCount)); true }
                     Key.DirectionLeft -> { scrub(-VodScrub.stepFor(event.nativeKeyEvent.repeatCount)); true }
                     Key.DirectionUp -> { if (!chatVisible) { chatVisible = true; true } else false }
-                    Key.DirectionDown -> { if (chatVisible) { chatVisible = false; true } else false }
+                    Key.DirectionDown -> {
+                        if (chatVisible) chatVisible = false else speedOpen = true
+                        true
+                    }
                     Key.Menu -> { chatVisible = !chatVisible; true }
                     Key.MediaFastForward -> { scrub(VodScrub.JUMP_MS); true }
                     Key.MediaRewind -> { scrub(-VodScrub.JUMP_MS); true }
@@ -368,7 +393,7 @@ fun TvVodScreen(
         }
 
         AnimatedVisibility(
-            visible = error == null && (controlsVisible || pendingMs != null),
+            visible = error == null && (controlsVisible || pendingMs != null || speedOpen),
             enter = PureTvTvMotion.ControlsEnter,
             exit = PureTvTvMotion.ControlsExit,
             modifier = Modifier.fillMaxSize(),
@@ -381,6 +406,13 @@ fun TvVodScreen(
                 durationMs = durationMs,
                 pendingMs = pendingMs,
                 storyboard = state.storyboard,
+                speed = state.speed,
+                speedOpen = speedOpen,
+                speedFocusRequester = speedFocusRequester,
+                onSelectSpeed = { picked ->
+                    viewModel.setSpeed(picked)
+                    speedOpen = false
+                },
             )
         }
     }
@@ -396,6 +428,10 @@ private fun VodBar(
     durationMs: Long,
     pendingMs: Long?,
     storyboard: Storyboard?,
+    speed: Float,
+    speedOpen: Boolean,
+    speedFocusRequester: FocusRequester,
+    onSelectSpeed: (Float) -> Unit,
 ) {
     val c = PureTvTvTheme.colors
     Box(modifier = Modifier.fillMaxSize()) {
@@ -447,15 +483,35 @@ private fun VodBar(
                 }
             }
             ProgressTrack(positionMs = positionMs, durationMs = durationMs, pendingMs = pendingMs)
+            if (speedOpen) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    VodSpeed.OPTIONS.forEach { option ->
+                        TvFilterChip(
+                            label = VodSpeed.label(option),
+                            selected = option == speed,
+                            onClick = { onSelectSpeed(option) },
+                            modifier = if (option == speed) Modifier.focusRequester(speedFocusRequester) else Modifier,
+                        )
+                    }
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "${VodFormat.timecode(positionMs)} / ${VodFormat.timecode(durationMs)}",
                     style = PureTvTvType.data,
                     color = Color.White,
                 )
+                // A non-normal speed stays in sight, so a forgotten 2x isn't a mystery.
+                if (speed != VodSpeed.NORMAL) {
+                    Text(
+                        text = "  ${VodSpeed.label(speed)}",
+                        style = PureTvTvType.data,
+                        color = c.primary,
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "Left and right to skip, OK to pause, up for chat",
+                    text = if (speedOpen) "Pick a speed, BACK to close" else "Left and right to skip, OK to pause, up for chat, down for speed",
                     style = PureTvTvType.data,
                     color = Color.White.copy(alpha = 0.6f),
                 )

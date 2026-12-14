@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -91,6 +92,7 @@ import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
 import com.puretv.twitch.core.model.StreamQuality
+import com.puretv.twitch.core.vod.VodSpeed
 import com.puretv.twitch.core.vod.VodFormat
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
@@ -203,6 +205,7 @@ fun VodPlayerScreen(launch: VodLaunch, onBack: () -> Unit) {
             onToggleAudioNormalizer = { viewModel.toggleAudioNormalizer() },
             onRetry = viewModel::retry,
             onSelectQuality = viewModel::setQuality,
+            onSelectSpeed = viewModel::setSpeed,
             onResume = viewModel::resume,
             onStartOver = viewModel::startOver,
             swipe = swipe,
@@ -269,6 +272,7 @@ private fun VodPlayerArea(
     onToggleAudioNormalizer: () -> Unit,
     onRetry: () -> Unit,
     onSelectQuality: (StreamQuality) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
     onResume: () -> Unit,
     onStartOver: () -> Unit,
     swipe: PlayerSwipeState,
@@ -449,7 +453,12 @@ private fun VodPlayerArea(
                             onClick = onToggleAudioNormalizer,
                             tint = if (state.audioNormalizer) PureTvTheme.colors.primary else Color.White,
                         )
-                        VodQualityButton(quality = state.quality, onSelect = onSelectQuality)
+                        VodQualityButton(
+                            quality = state.quality,
+                            onSelect = onSelectQuality,
+                            speed = state.speed,
+                            onSelectSpeed = onSelectSpeed,
+                        )
                         VodScrimButton(
                             icon = if (fullscreen) ExpressiveIcons.FullscreenExit else ExpressiveIcons.Fullscreen,
                             contentDescription = if (fullscreen) "Exit fullscreen" else "Fullscreen",
@@ -563,17 +572,23 @@ private fun VodErrorPanel(message: String, permanent: Boolean, onRetry: () -> Un
 /**
  * Picks the video quality. Audio only is left out: it is a live-stream choice,
  * and a VOD keeps its picture. The pick is kept for next time, like on live.
+ * The same menu sets the playback speed, which only past broadcasts have.
  */
 @Composable
-private fun VodQualityButton(quality: StreamQuality, onSelect: (StreamQuality) -> Unit) {
+private fun VodQualityButton(
+    quality: StreamQuality,
+    onSelect: (StreamQuality) -> Unit,
+    speed: Float,
+    onSelectSpeed: (Float) -> Unit,
+) {
     val c = PureTvTheme.colors
     var open by remember { mutableStateOf(false) }
     Box {
         VodScrimButton(
             icon = ExpressiveIcons.Quality,
-            contentDescription = "Quality: ${quality.label}",
+            contentDescription = "Quality: ${quality.label}, speed: ${VodSpeed.label(speed)}",
             onClick = { open = true },
-            tint = if (quality != StreamQuality.AUTO) c.primary else Color.White,
+            tint = if (quality != StreamQuality.AUTO || speed != VodSpeed.NORMAL) c.primary else Color.White,
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = c.surfaceHigh) {
             StreamQuality.entries.filter { it != StreamQuality.AUDIO_ONLY }.sortedBy { it.sortOrder }.forEach { option ->
@@ -588,6 +603,28 @@ private fun VodQualityButton(quality: StreamQuality, onSelect: (StreamQuality) -
                     onClick = {
                         open = false
                         if (option != quality) onSelect(option)
+                    },
+                )
+            }
+            HorizontalDivider(color = c.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
+            Text(
+                "Speed",
+                style = MaterialTheme.typography.labelMedium,
+                color = c.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+            VodSpeed.OPTIONS.forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            VodSpeed.label(option),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (option == speed) c.primary else c.onSurface,
+                        )
+                    },
+                    onClick = {
+                        open = false
+                        if (option != speed) onSelectSpeed(option)
                     },
                 )
             }

@@ -8,6 +8,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -18,6 +19,7 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.audio.AudioLevelling
+import com.puretv.twitch.core.vod.VodSpeed
 import com.puretv.twitch.core.adblock.AdMarkers
 import okhttp3.Protocol
 import io.ktor.client.HttpClient
@@ -378,6 +380,9 @@ class TwitchPlayer(
         isVod = false
         this.lowLatency = lowLatency
         with(exoPlayer) {
+            // A VOD may have left a custom speed behind; live runs at 1x and lets the
+            // live speed control make its own small adjustments for latency.
+            setPlaybackParameters(PlaybackParameters.DEFAULT)
             setMediaItem(
                 MediaItem.Builder()
                     .setUri(url)
@@ -401,6 +406,7 @@ class TwitchPlayer(
         metadata: MediaMetadata = MediaMetadata.EMPTY,
         startPositionMs: Long = 0L,
         owner: Any? = null,
+        speed: Float = VodSpeed.NORMAL,
     ) {
         owner?.let(ownership::claim)
         // A failed VOD is prepared again by the player itself; the stream screen below is not told.
@@ -412,10 +418,17 @@ class TwitchPlayer(
         lowLatency = false
         val item = MediaItem.Builder().setUri(url).setMediaMetadata(metadata).build()
         with(exoPlayer) {
+            // Media3 keeps the pitch at any speed (its audio processor stretches time).
+            setPlaybackSpeed(VodSpeed.coerce(speed))
             setMediaSource(vodSourceFactory.createMediaSource(item), startPositionMs.coerceAtLeast(0L))
             prepare()
             play()
         }
+    }
+
+    /** Changes the playing VOD's speed. Ignored while a live stream has the player. */
+    fun setVodSpeed(speed: Float) {
+        if (isVod) exoPlayer.setPlaybackSpeed(VodSpeed.coerce(speed))
     }
 
     /** True while [owner] (a VOD view model) is the one the player plays for. */

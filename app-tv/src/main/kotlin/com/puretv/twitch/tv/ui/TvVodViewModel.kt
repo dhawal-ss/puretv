@@ -17,6 +17,7 @@ import com.puretv.twitch.core.vod.VodChatReplayController
 import com.puretv.twitch.core.vod.VodFailures
 import com.puretv.twitch.core.vod.loadVodEmoteIndex
 import com.puretv.twitch.core.vod.WatchProgress
+import com.puretv.twitch.core.vod.VodSpeed
 import com.puretv.twitch.tv.data.db.VodProgressDao
 import com.puretv.twitch.tv.data.db.toCore
 import com.puretv.twitch.tv.data.db.toEntity
@@ -56,6 +57,8 @@ data class TvVodUiState(
     val resumeOfferMs: Long? = null,
     /** Seek preview frames, loaded once per video; null when it has none. */
     val storyboard: Storyboard? = null,
+    /** How fast the video plays (see [VodSpeed]); the saved choice on open. */
+    val speed: Float = VodSpeed.NORMAL,
 )
 
 /**
@@ -124,9 +127,11 @@ class TvVodViewModel(
         }
         viewModelScope.launch {
             // Audio only is a live-stream choice: a VOD always opens with its picture.
-            val preferred = StreamQuality.fromSetting(settingsStore.flow.first().preferredQuality)
+            val settings = settingsStore.flow.first()
+            val preferred = StreamQuality.fromSetting(settings.preferredQuality)
                 .takeIf { it != StreamQuality.AUDIO_ONLY } ?: StreamQuality.AUTO
             quality = preferred
+            _state.update { it.copy(speed = VodSpeed.coerce(settings.vodPlaybackSpeed)) }
             runCatching { tvPlayer.setQuality(preferred) }
             play(startPositionMs = 0L)
         }
@@ -140,7 +145,7 @@ class TvVodViewModel(
                 // A Resume tapped before the video loaded takes over the start.
                 val start = startAtMs ?: startPositionMs
                 startAtMs = null
-                tvPlayer.playVod(master.masterUrl, start)
+                tvPlayer.playVod(master.masterUrl, start, _state.value.speed)
                 tvPlayer.onGaveUp = gaveUpListener
                 _state.update { it.copy(playableUrl = master.masterUrl) }
             }
@@ -183,12 +188,20 @@ class TvVodViewModel(
     fun onScreenResumed() {
         val url = _state.value.playableUrl ?: return
         if (_state.value.error != null || playerIsOurs()) return
-        tvPlayer.playVod(url, lastPositionMs)
+        tvPlayer.playVod(url, lastPositionMs, _state.value.speed)
         runCatching { tvPlayer.setQuality(quality) }
         tvPlayer.onGaveUp = gaveUpListener
     }
 
     fun startOver() = _state.update { it.copy(resumeOfferMs = null) }
+
+    /** A speed picked in the player: applied now and kept for the next video. */
+    fun setSpeed(speed: Float) {
+        val s = VodSpeed.coerce(speed)
+        if (playerIsOurs()) tvPlayer.setVodSpeed(s)
+        _state.update { it.copy(speed = s) }
+        viewModelScope.launch { settingsStore.update { it.copy(vodPlaybackSpeed = s) } }
+    }
 
     /** After a failure (OK on the remote): a fresh session, picking up where playback stopped. */
     fun retry() {

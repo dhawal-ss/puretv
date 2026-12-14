@@ -384,4 +384,9 @@ data class AppSettings(
     // Phone player (issue #46): a vertical swipe on the left half of the video sets
     // the screen brightness, on the right half the volume. Android phone only.
     val playerSwipeGestures: Boolean = true,
+
+    // How fast past broadcasts play, 0.5x to 2x (see vod.VodSpeed). VODs only: live
+    // keeps its own small speed changes for latency. Phone and TV for now; older
+    // settings files load at normal speed.
+    val vodPlaybackSpeed: Float = 1f,
 )
