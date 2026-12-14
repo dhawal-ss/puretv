@@ -10,6 +10,7 @@ import com.puretv.twitch.core.api.ChannelSearchResult
 import com.puretv.twitch.core.api.DeviceAuth
 import com.puretv.twitch.core.api.DevicePollResult
 import com.puretv.twitch.core.api.GamesPage
+import com.puretv.twitch.tv.ui.components.EmoteStills
 import com.puretv.twitch.core.chat.BadgeIndex
 import com.puretv.twitch.core.chat.BadgeRepository
 import com.puretv.twitch.core.chat.ChatChange
@@ -1055,7 +1056,7 @@ class StreamViewModel(
                 channel?.let {
                     liveEmoteChannelId = it.id
                     // Behind the launcher it waits for onAppStarted, which connects it.
-                    if (!inBackground) sevenTvEventClient.connect(it.id)
+                    if (!inBackground) sevenTvEventClient.connect(it.id, knownSet = emoteRepository.sevenTvEmoteSet(it.id))
                 }
             }
         }
@@ -1117,7 +1118,9 @@ class StreamViewModel(
     fun onAppStarted() {
         if (!inBackground) return
         inBackground = false
-        liveEmoteChannelId?.let { sevenTvEventClient.connect(it) }
+        liveEmoteChannelId?.let { id ->
+            viewModelScope.launch { sevenTvEventClient.connect(id, knownSet = emoteRepository.sevenTvEmoteSet(id)) }
+        }
         startChat(currentLogin)
         retry()
     }
@@ -1256,10 +1259,13 @@ class StreamViewModel(
         val globalIn = tpGlobalEmotes
         val shown = _state.value.emotes
         val map = withContext(Dispatchers.Default) {
-            buildEmoteIndex(
+            val index = buildEmoteIndex(
                 prioritizeThirdParty(channelIn, ALL_THIRD_PARTY),
                 prioritizeThirdParty(globalIn, ALL_THIRD_PARTY),
-            ).mapValues { it.value.url }.let { if (it == shown) shown else it }
+            )
+            // Rows match by name to a URL, so the stills for animation off are kept by URL.
+            index.values.forEach { EmoteStills.record(it.url, it.staticUrl) }
+            index.mapValues { it.value.url }.let { if (it == shown) shown else it }
         }
         if (generation != emoteGeneration) return
         _state.update { it.copy(emotes = map) }

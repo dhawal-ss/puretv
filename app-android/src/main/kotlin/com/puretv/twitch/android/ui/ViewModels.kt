@@ -19,6 +19,7 @@ import com.puretv.twitch.android.data.db.toCore
 import com.puretv.twitch.android.data.db.toStreamInfo
 import com.puretv.twitch.android.player.BackgroundPlayback
 import com.puretv.twitch.android.player.TwitchPlayer
+import com.puretv.twitch.android.ui.components.EmoteStills
 import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.adblock.AdBlockStatus
 import com.puretv.twitch.core.audio.AudioLevelling
@@ -760,7 +761,8 @@ class StreamViewModel(
             // fresh lists are in, as on desktop: connecting looks up the channel's 7TV set,
             // a payload of up to a few MB, and doing that alongside the emote lists
             // fetched the same thing twice at the moment chat needed it most.
-            channel?.let { sevenTvEventClient.connect(it.id) }
+            // With the set the emote load already found, so the socket does not look it up again.
+            channel?.let { sevenTvEventClient.connect(it.id, knownSet = emoteRepository.sevenTvEmoteSet(it.id)) }
 
             // First-party Twitch emotes (Helix; best-effort, empty without a token)
             // then join the picker, autocomplete and self-echo only, never incoming rows.
@@ -1051,7 +1053,10 @@ class StreamViewModel(
             val tpGlobal = prioritizeThirdParty(tpGlobalIn, ALL_THIRD_PARTY)
             val echoIndex = buildEmoteIndex(tpChannel, tpGlobal, ownTwitchEmotes(twitchChannel, twitchUser), twitchGlobal)
             // Unchanged maps keep their instance, so chat rows keyed on them are not rebuilt.
-            val rowEmotes = buildEmoteIndex(tpChannel, tpGlobal).mapValues { it.value.url }
+            val rowIndex = buildEmoteIndex(tpChannel, tpGlobal)
+            // Rows match by name to a URL, so the stills for animation off are kept by URL.
+            rowIndex.values.forEach { EmoteStills.record(it.url, it.staticUrl) }
+            val rowEmotes = rowIndex.mapValues { it.value.url }
                 .let { if (it == shown.emotes) shown.emotes else it }
             val picks = buildPickableEmotes(twitchChannel, tpChannel, twitchGlobal, tpGlobal, twitchUser = twitchUser)
                 .let { if (it == shown.pickableEmotes) shown.pickableEmotes else it }

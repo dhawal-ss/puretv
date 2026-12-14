@@ -33,19 +33,46 @@ class TvEmotePrefetchTest {
         assertEquals(listOf("c", "a"), generateSequence { order.next() }.toList())
     }
 
+    private val animated = "https://cdn.7tv.app/emote/01ABC/3x.webp"
+    private val still = "https://cdn.7tv.app/emote/01ABC/3x_static.webp"
+
     @Test
-    fun sevenTvAnimatedEmotesFallBackWhereWebpCannotPlay() {
-        val url = "https://cdn.7tv.app/emote/01ABC/3x.webp"
-        assertEquals(url, emoteImageUrl(url, animate = true, animatedWebp = true))
-        assertEquals("https://cdn.7tv.app/emote/01ABC/3x.gif", emoteImageUrl(url, animate = true, animatedWebp = false))
-        assertEquals("https://cdn.7tv.app/emote/01ABC/3x_static.png", emoteImageUrl(url, animate = false, animatedWebp = true))
+    fun animatedEmotesPlayWhereWebpCan() {
+        assertEquals(animated, emoteImageUrl(animated, still, animate = true, animatedWebp = true))
     }
 
     @Test
-    fun otherEmotesAreLeftAlone() {
-        val stillSevenTv = "https://cdn.7tv.app/emote/01ABC/3x.png"
+    fun animationOffLoadsTheStill() {
+        assertEquals(still, emoteImageUrl(animated, still, animate = false, animatedWebp = true))
+    }
+
+    @Test
+    fun olderAndroidGetsSevenTvsGif() {
+        assertEquals("https://cdn.7tv.app/emote/01ABC/3x.gif", emoteImageUrl(animated, still, animate = true, animatedWebp = false))
+    }
+
+    @Test
+    fun olderAndroidGetsAStillForOtherAnimatedWebp() {
+        val webp = "https://cdn.example/emote/9/3x.webp"
+        assertEquals("s.png", emoteImageUrl(webp, "s.png", animate = true, animatedWebp = false))
+        val gif = "https://cdn.example/emote/9/3x.gif"
+        assertEquals(gif, emoteImageUrl(gif, "s.png", animate = true, animatedWebp = false))
+    }
+
+    @Test
+    fun emotesWithNoStillAreLeftAlone() {
+        // 7TV's still emotes are WebP too, and have no separate still.
+        val stillEmote = "https://cdn.7tv.app/emote/01DEF/3x.webp"
+        assertEquals(stillEmote, emoteImageUrl(stillEmote, null, animate = false, animatedWebp = false))
         val twitch = "https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0"
-        assertEquals(stillSevenTv, emoteImageUrl(stillSevenTv, animate = false, animatedWebp = false))
-        assertEquals(twitch, emoteImageUrl(twitch, animate = true, animatedWebp = false))
+        assertEquals(twitch, emoteImageUrl(twitch, null, animate = true, animatedWebp = false))
+    }
+
+    @Test
+    fun stillsAreRememberedByUrl() {
+        EmoteStills.record("https://x/a.webp", "https://x/a_static.webp")
+        EmoteStills.record("https://x/b.webp", null)
+        assertEquals("https://x/a_static.webp", EmoteStills.of("https://x/a.webp"))
+        assertEquals(null, EmoteStills.of("https://x/b.webp"))
     }
 }

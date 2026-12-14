@@ -53,11 +53,11 @@ val LocalAnimateEmotes = staticCompositionLocalOf { true }
  * memory-cache key, so an animated drawable cached earlier is never reused for it.
  */
 @Composable
-fun emoteModel(url: String): Any {
+fun emoteModel(url: String, staticUrl: String? = EmoteStills.of(url)): Any {
     val animate = LocalAnimateEmotes.current
     val context = LocalContext.current
-    return remember(url, animate, context) {
-        val source = emoteImageUrl(url, animate)
+    return remember(url, staticUrl, animate, context) {
+        val source = emoteImageUrl(url, staticUrl, animate)
         ImageRequest.Builder(context)
             .data(source)
             .size(Size.ORIGINAL)
@@ -126,7 +126,7 @@ fun PrefetchChatEmotes(messages: List<ChatMessage>, emotes: Map<String, String>)
     LaunchedEffect(messages.lastOrNull()?.id, emotes, animate) {
         // Oldest of the window first, so the newest lines end up at the front.
         for (i in maxOf(0, messages.size - PREFETCH_WINDOW)..messages.lastIndex) {
-            for (url in chatEmoteUrls(messages[i], emotes)) order.offer(emoteImageUrl(url, animate))
+            for (url in chatEmoteUrls(messages[i], emotes)) order.offer(emoteImageUrl(url, EmoteStills.of(url), animate))
         }
         if (order.hasPending) wake.trySend(Unit)
     }
@@ -221,23 +221,38 @@ private object EmptyImage : Image {
     override fun draw(canvas: Canvas) = Unit
 }
 
-/** 7TV animated emotes as the core lists them: `https://cdn.7tv.app/emote/<id>/<n>x.webp`. */
-private val SevenTvAnimated = Regex("""(https://cdn\.7tv\.app/emote/[^/]+)/(\d)x\.webp""")
+/**
+ * Stills of animated emotes, by the animated emote's URL (core's `staticUrl`). Rows
+ * match emotes by name against a name-to-URL map, so the still is looked up here;
+ * the stream screens record every third-party emote set they load.
+ */
+object EmoteStills {
+    private val stills = ConcurrentHashMap<String, String>()
+
+    fun record(url: String, staticUrl: String?) {
+        if (staticUrl != null && staticUrl != url) stills[url] = staticUrl
+    }
+
+    fun of(url: String): String? = stills[url]
+}
+
+/** 7TV's animated emotes, served as animated WebP: `https://cdn.7tv.app/emote/<id>/<n>x.webp`. */
+private val SevenTvWebp = Regex("""(https://cdn\.7tv\.app/emote/[^/]+)/(\d)x\.webp""")
 
 /**
- * The URL to load for an emote. 7TV serves its animated emotes as animated WebP,
- * which only ImageDecoder (Android 9+) can play; older Android gets 7TV's GIF of
- * the same emote, which Coil's GIF decoder plays. With animation off, 7TV's own
- * still frame, which is a fraction of the size. Anything else is left alone.
+ * The URL to load for an emote. An emote with no [staticUrl] is a still (or not
+ * known to move) and loads as it is. With animation off an animated one loads its
+ * still, a fraction of the download. Animated WebP only plays through ImageDecoder
+ * (Android 9+), so older Android gets 7TV's GIF of the same emote, which Coil's GIF
+ * decoder plays, and any other animated emote its still rather than nothing.
  */
-internal fun emoteImageUrl(url: String, animate: Boolean, animatedWebp: Boolean = ANIMATED_WEBP): String {
-    val match = SevenTvAnimated.matchEntire(url) ?: return url
-    val (base, scale) = match.destructured
-    return when {
-        !animate -> "$base/${scale}x_static.png"
-        !animatedWebp -> "$base/${scale}x.gif"
-        else -> url
-    }
+internal fun emoteImageUrl(url: String, staticUrl: String?, animate: Boolean, animatedWebp: Boolean = ANIMATED_WEBP): String {
+    if (staticUrl == null) return url
+    if (!animate) return staticUrl
+    if (animatedWebp) return url
+    val sevenTv = SevenTvWebp.matchEntire(url) ?: return if (url.endsWith(".webp")) staticUrl else url
+    val (base, scale) = sevenTv.destructured
+    return "$base/${scale}x.gif"
 }
 
 private val ANIMATED_WEBP = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P

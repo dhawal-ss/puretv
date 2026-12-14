@@ -973,7 +973,7 @@ private fun EmotePicker(emotes: List<PickableEmote>, onPick: (String) -> Unit, m
                     // buildPickableEmotes de-dupes codes, so source + code is unique.
                     items(group, key = { it.source.name + ":" + it.code }) { emote ->
                         AsyncImage(
-                            model = emoteModel(emote.imageUrl),
+                            model = emoteModel(emote.imageUrl, emote.staticUrl),
                             contentDescription = emote.code,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
@@ -1017,7 +1017,7 @@ private fun SuggestionStrip(
             ) {
                 if (s is ComposerSuggestion.Emote) {
                     AsyncImage(
-                        model = emoteModel(s.emote.imageUrl),
+                        model = emoteModel(s.emote.imageUrl, s.emote.staticUrl),
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.size(22.dp),
@@ -1040,7 +1040,10 @@ internal fun buildChatBody(message: ChatMessage, emotes: Map<String, String>): P
             when (part) {
                 is MessagePart.Text -> appendChatWords(part.content, emotes, inline)
                 is MessagePart.TwitchEmote -> appendChatEmote("tw_${part.id}", part.name, twitchEmoteUrl(part.id), inline)
-                is MessagePart.ThirdPartyEmote -> appendChatEmote("tp_${part.name}", part.name, part.url, inline)
+                is MessagePart.ThirdPartyEmote -> {
+                    EmoteStills.record(part.url, part.staticUrl)
+                    appendChatEmote("tp_${part.name}", part.name, part.url, inline)
+                }
             }
         }
     }
