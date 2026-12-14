@@ -307,7 +307,12 @@ compose.desktop {
         // Native memory (VLC/mpv, skia bitmaps) is off-heap and unaffected by -Xmx; this only
         // bounds on-heap churn (Compose, chat, image cache):
         //  - more headroom so collections are rarer,
-        //  - a 50ms pause target so a collection costs ~3 frames, not ~12,
+        //  - a 10ms pause target, so a young collection fits inside a frame (50ms cost about
+        //    3 frames at 60 Hz and 7 at 144 Hz, seen as a hitch mid-animation),
+        //  - a periodic collection every minute while idle, so heap the app no longer uses
+        //    goes back to the OS instead of sitting committed until the next burst,
+        //  - parallel reference processing (the image and emote caches hold many soft and
+        //    weak references, which otherwise stretch the remark pause),
         //  - string dedup (chat produces many duplicate short strings).
         jvmArgs += listOf(
             "-Xms256m",
@@ -317,7 +322,9 @@ compose.desktop {
             // 1024m that tipped over into OutOfMemoryError mid-update. Native VLC/mpv is off-heap.
             "-Xmx1536m",
             "-XX:+UseG1GC",
-            "-XX:MaxGCPauseMillis=50",
+            "-XX:MaxGCPauseMillis=10",
+            "-XX:G1PeriodicGCInterval=60000",
+            "-XX:+ParallelRefProcEnabled",
             "-XX:+UseStringDeduplication",
         )
     }

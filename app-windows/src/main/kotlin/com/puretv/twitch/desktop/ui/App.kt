@@ -118,6 +118,10 @@ import com.puretv.twitch.desktop.ui.theme.ThemeVariant
 import com.puretv.twitch.desktop.player.WindowPlayback
 import java.awt.Frame
 import java.awt.AWTEvent
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.awt.ComposeWindow
+import com.puretv.twitch.core.perf.TimingLog
+import com.puretv.twitch.desktop.platform.TimingFileSink
 import java.awt.KeyEventDispatcher
 import java.awt.Toolkit
 import java.awt.event.AWTEventListener
@@ -236,6 +240,14 @@ fun App(
     val updateState by updateManager.state.collectAsState()
     var updateDismissed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (isPrimary) updateManager.checkForUpdates() }
+    // Which Skia backend (Direct3D, OpenGL, Metal or software) drew the first frame, once a
+    // run, so a report of jank can be read against it. Logging only; nothing is changed.
+    LaunchedEffect(Unit) {
+        if (!isPrimary) return@LaunchedEffect
+        withFrameNanos { }
+        val api = (awtWindow as? ComposeWindow)?.renderApi ?: return@LaunchedEffect
+        TimingLog.log("app.render_api", TimingFileSink.sinceProcessStartMs(), api.name)
+    }
 
     // The Windows animation-effects switch decides whether things move. Read at start and again
     // whenever the window regains focus, which is when someone who just flipped it comes back.
