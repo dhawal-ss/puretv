@@ -63,8 +63,8 @@ import org.koin.core.parameter.parametersOf
 
 /**
  * Browse -> category drill-down: the live streams in one game, in the same
- * Cinematheque Expressive card as Home. Tapping a stream routes to the channel
- * page via [onOpenChannel], exactly like Home and Search.
+ * Cinematheque Expressive card as Home. Clicking a stream plays it ([onOpenStream]),
+ * as Home's live cards do.
  *
  * The whole screen is one lazy grid: a full-bleed 260dp header (art, back
  * button, box-art tile, name and live stats) sits as a full-span row so it
@@ -82,7 +82,7 @@ fun CategoryContent(
     koin: Koin,
     gameId: String,
     gameName: String,
-    onOpenChannel: (String) -> Unit,
+    onOpenStream: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     val viewModel = rememberDesktopViewModel(gameId) {
@@ -146,7 +146,7 @@ fun CategoryContent(
                     onClick = {
                         // PageUp/PageDown in the player flip through this category.
                         flipOrigin.record(state.streams.map { it.userLogin })
-                        onOpenChannel(stream.userLogin)
+                        onOpenStream(stream.userLogin)
                     },
                 )
             }

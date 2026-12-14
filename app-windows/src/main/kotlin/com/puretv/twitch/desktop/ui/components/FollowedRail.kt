@@ -43,7 +43,8 @@ import com.puretv.twitch.desktop.ui.theme.PureTvType
 
 /**
  * The followed "Live now" rail rendered inside NavigationRail, expanded state only.
- * [onOpenChannel] opens a channel page (same target as Following's card grid).
+ * [onOpenChannel] opens a channel page and [onOpenStream] a live channel's stream: a
+ * live row plays, as on Twitch, and an offline one shows the channel.
  * [onSignIn] switches the shell to the Account tab.
  *
  * The parent already supplies the section's top padding and paints the
@@ -60,6 +61,7 @@ fun FollowedRail(
     onOpenChannel: (String) -> Unit,
     onSignIn: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenStream: (String) -> Unit = onOpenChannel,
     alertLogins: Set<String> = emptySet(),
     onToggleAlerts: ((String) -> Unit)? = null,
 ) {
@@ -67,7 +69,7 @@ fun FollowedRail(
     fun RailEntry(row: FollowRow) {
         val alerts = row.login.lowercase() in alertLogins
         if (onToggleAlerts == null) {
-            FollowRowItem(row, alerts, onClick = { onOpenChannel(row.login) })
+            FollowRowItem(row, alerts, onClick = { if (row.isLive) onOpenStream(row.login) else onOpenChannel(row.login) })
             return
         }
         ContextMenuArea(
@@ -75,7 +77,7 @@ fun FollowedRail(
                 listOf(ContextMenuItem(if (alerts) "Turn off go-live alerts" else "Tell me when they go live") { onToggleAlerts(row.login) })
             },
         ) {
-            FollowRowItem(row, alerts, onClick = { onOpenChannel(row.login) })
+            FollowRowItem(row, alerts, onClick = { if (row.isLive) onOpenStream(row.login) else onOpenChannel(row.login) })
         }
     }
     val c = PureTvTheme.colors

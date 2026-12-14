@@ -243,7 +243,16 @@ fun App(
     }
 
     val startScreen = remember { start.toStartScreen() }
-    var route by remember { mutableStateOf(startScreen.route) }
+    // Where the window is, with Back and Forward history (see NavHistory). Read route and
+    // destination in composition; long-lived callbacks read history.current instead.
+    val history = remember { NavHistory(NavEntry(startScreen.route, startScreen.tab)) }
+    val route = history.current.route
+    fun go(to: Route) = history.navigate(NavEntry(to, history.current.tab))
+    fun goTab(tab: Destination) = history.navigate(NavEntry(Route.Top, tab))
+    // Swaps the screen without a history entry: flipping channels, resuming from the tray.
+    fun swap(to: Route) = history.replace(NavEntry(to, history.current.tab))
+    // Back to wherever the viewer came from; a window that opened here goes to [fallback].
+    fun goBack(fallback: Route) { if (!history.back()) swap(fallback) }
     // Text for the search box when a window opens on a search (see WindowDestination.Search).
     var searchSeed by remember { mutableStateOf(startScreen.searchQuery) }
     val windowNotice by registry.notice.collectAsState()
@@ -277,7 +286,6 @@ fun App(
             // Decoration that loops (the LIVE pulse) stops while a video is playing.
             LocalQuietMotion provides (route is Route.Stream || route is Route.Multi || route is Route.Vod),
         ) {
-            var destination by remember { mutableStateOf(startScreen.tab) }
             var railExpanded by remember { mutableStateOf(true) }
             val c = PureTvTheme.colors
             val shapes = PureTvTheme.shapes
@@ -287,17 +295,26 @@ fun App(
 
             // What the rest of the app can ask of this window: a go-live toast opening a stream, a
             // card opening a screen, coming forward, showing the multi-stream grid.
-            val showTab: (Destination) -> Unit = { destination = it }
             // The OS title names the screen, so Alt+Tab tells the windows apart.
+            val destination = history.current.tab
             LaunchedEffect(route, destination) { registry.setTitle(windowId, windowTitle(slot, screenName(route, destination))) }
             // Ctrl (Cmd on macOS) held while a card is clicked opens it in a new window instead of here.
             val windowInfo = LocalWindowInfo.current
             fun ctrlHeld() = ShortcutKey.isHeld(windowInfo.keyboardModifiers)
             fun openChannel(login: String) {
-                if (ctrlHeld()) openInNewWindow(WindowDestination.Channel(login)) else route = Route.Channel(login)
+                if (ctrlHeld()) openInNewWindow(WindowDestination.Channel(login)) else go(Route.Channel(login))
             }
             fun openCategory(gameId: String, gameName: String) {
-                if (ctrlHeld()) openInNewWindow(WindowDestination.Category(gameId, gameName)) else route = Route.Category(gameId, gameName)
+                if (ctrlHeld()) openInNewWindow(WindowDestination.Category(gameId, gameName)) else go(Route.Category(gameId, gameName))
+            }
+            // Live cards, the hero, live rail rows and live follows play the stream directly.
+            // Already watching, another live follow from the rail swaps the stream in place.
+            fun openStream(login: String) {
+                when {
+                    ctrlHeld() -> openInNewWindow(WindowDestination.Stream(login))
+                    history.current.route is Route.Stream -> swap(Route.Stream(login))
+                    else -> go(Route.Stream(login))
+                }
             }
             DisposableEffect(registry, windowId) {
                 fun front() {
@@ -313,18 +330,16 @@ fun App(
                         val target = where.toStartScreen()
                         shell.exitImmersive()
                         flipOrigin.record(emptyList()) // opened from a notification or menu, not from a row
-                        route = target.route
                         // A screen opened on top of a tab keeps the tab; a tab destination switches to it.
-                        if (where is WindowDestination.Home || where is WindowDestination.Search || where is WindowDestination.Category) {
-                            showTab(target.tab)
-                        }
+                        val switchesTab = where is WindowDestination.Home || where is WindowDestination.Search || where is WindowDestination.Category
+                        history.navigate(NavEntry(target.route, if (switchesTab) target.tab else history.current.tab))
                         if (where is WindowDestination.Search) searchSeed = target.searchQuery
                     }
                     override fun bringToFront() = onUiThread { front() }
                     override fun openMultiGrid() = onUiThread {
                         if (!registry.claimMultiGrid(windowId)) return@onUiThread
                         shell.exitImmersive()
-                        if (route !is Route.Multi) route = Route.Multi("")
+                        if (history.current.route !is Route.Multi) go(Route.Multi(""))
                         front()
                     }
                 }
@@ -378,10 +393,11 @@ fun App(
                 if (!expiryGate.take(expiries)) return@LaunchedEffect
                 shell.exitImmersive() // fullscreen, theater and the mini player
                 multiSession.end()
-                when (val r = route) {
-                    is Route.Stream -> route = Route.Channel(r.login)
-                    is Route.Vod -> route = Route.Channel(r.launch.channelLogin)
-                    is Route.Multi -> route = if (r.login.isBlank()) Route.Top else Route.Channel(r.login)
+                // In place: the player gives way to its channel, and Back still leads where it did.
+                when (val r = history.current.route) {
+                    is Route.Stream -> swap(Route.Channel(r.login))
+                    is Route.Vod -> swap(Route.Channel(r.launch.channelLogin))
+                    is Route.Multi -> swap(if (r.login.isBlank()) Route.Top else Route.Channel(r.login))
                     else -> Unit
                 }
             }
@@ -405,18 +421,18 @@ fun App(
                     // Only while still on the Home the hide left: a go-live toast or a
                     // `--channel` launch that brought the window back has already opened
                     // its own stream, and that one wins.
-                    if (route == Route.Top) resumeRoute?.let { route = it }
+                    if (history.current.route == Route.Top) resumeRoute?.let { swap(it) }
                     resumeRoute = null
                     return@LaunchedEffect
                 }
                 // Streams in their own windows stop too: the session ends and its windows close.
                 if (isPrimary) multiSession.end()
-                val playing = route
+                val playing = history.current.route
                 if (playing is Route.Stream || playing is Route.Multi || playing is Route.Vod) {
                     shell.exitImmersive()
                     // Multi-stream ended with its session, so the window comes back on the stream it started from.
                     resumeRoute = if (playing is Route.Multi) Route.Stream(playing.login) else playing
-                    route = Route.Top
+                    swap(Route.Top)
                 }
             }
 
@@ -480,19 +496,17 @@ fun App(
                                 animateWidth = route !is Route.Stream && route !is Route.Multi && route !is Route.Vod,
                                 onToggleExpanded = { railExpanded = !railExpanded },
                                 selected = destination,
-                                onSelect = {
-                                    destination = it
-                                    route = Route.Top
-                                },
+                                onSelect = { goTab(it) },
                                 onOpenChannel = { login ->
                                     flipOrigin.record(emptyList()) // the rail has no row to flip through
                                     openChannel(login)
                                 },
-                                onResumeVod = { launch -> route = Route.Vod(launch) },
-                                onSignIn = {
-                                    destination = Destination.ACCOUNT
-                                    route = Route.Top
+                                onOpenStream = { login ->
+                                    flipOrigin.record(emptyList()) // the rail has no row to flip through
+                                    openStream(login)
                                 },
+                                onResumeVod = { launch -> go(Route.Vod(launch)) },
+                                onSignIn = { goTab(Destination.ACCOUNT) },
                             )
                         }
 
@@ -521,17 +535,15 @@ fun App(
                                 is Route.Stream -> StreamContent(
                                     koin = koin,
                                     channelLogin = r.login,
-                                    onBack = { route = Route.Channel(r.login) },
-                                    onRequestSignIn = {
-                                        destination = Destination.ACCOUNT
-                                        route = Route.Top
-                                    },
+                                    // Back to wherever the stream was opened from; a window opened on it goes to its channel.
+                                    onBack = { goBack(Route.Channel(r.login)) },
+                                    onRequestSignIn = { goTab(Destination.ACCOUNT) },
                                     // Channel flipping swaps the stream in place.
-                                    onFlip = { login -> route = Route.Stream(login) },
+                                    onFlip = { login -> swap(Route.Stream(login)) },
                                     onOpenMultiView = {
                                         shell.exitImmersive()
                                         if (registry.claimMultiGrid(windowId)) {
-                                            route = Route.Multi(r.login)
+                                            go(Route.Multi(r.login))
                                         } else {
                                             // Multi-stream is one session: it is open in another window.
                                             registry.postNotice("Multi-stream is open in another window.")
@@ -543,26 +555,23 @@ fun App(
                                 is Route.Multi -> MultiViewContent(
                                     koin = koin,
                                     initialLogin = r.login,
-                                    onBack = { route = if (r.login.isBlank()) Route.Top else Route.Channel(r.login) },
-                                    onWatchSingle = { login -> route = Route.Stream(login) },
+                                    onBack = { goBack(if (r.login.isBlank()) Route.Top else Route.Channel(r.login)) },
+                                    onWatchSingle = { login -> go(Route.Stream(login)) },
                                     sleep = sleep,
-                                    onRequestSignIn = {
-                                        destination = Destination.ACCOUNT
-                                        route = Route.Top
-                                    },
+                                    onRequestSignIn = { goTab(Destination.ACCOUNT) },
                                 )
                                 is Route.Vod -> VodPlayerContent(
                                     koin = koin,
                                     launch = r.launch,
-                                    onBack = { route = Route.Channel(r.launch.channelLogin) },
+                                    onBack = { goBack(Route.Channel(r.launch.channelLogin)) },
                                 )
                                 is Route.Channel -> RouteTransition(routeKey, direction) {
                                     ChannelContent(
                                         koin = koin,
                                         channelLogin = r.login,
-                                        onWatch = { route = Route.Stream(r.login) },
-                                        onPlayVod = { launch -> route = Route.Vod(launch) },
-                                        onBack = { route = Route.Top },
+                                        onWatch = { go(Route.Stream(r.login)) },
+                                        onPlayVod = { launch -> go(Route.Vod(launch)) },
+                                        onBack = { goBack(Route.Top) },
                                     )
                                 }
                                 is Route.Category -> RouteTransition(routeKey, direction) {
@@ -570,8 +579,8 @@ fun App(
                                         koin = koin,
                                         gameId = r.gameId,
                                         gameName = r.gameName,
-                                        onOpenChannel = { login -> openChannel(login) },
-                                        onBack = { route = Route.Top },
+                                        onOpenStream = { login -> openStream(login) },
+                                        onBack = { goBack(Route.Top) },
                                     )
                                 }
                                 Route.Top -> RouteTransition(routeKey, direction) { when (destination) {
@@ -581,10 +590,11 @@ fun App(
                                         gridState = retained.homeGrid,
                                         stagger = retained.homeStagger,
                                         onOpenChannel = { login -> openChannel(login) },
-                                        onResumeVod = { launch -> route = Route.Vod(launch) },
+                                        onOpenStream = { login -> openStream(login) },
+                                        onResumeVod = { launch -> go(Route.Vod(launch)) },
                                         onOpenCategory = { gameId, gameName -> openCategory(gameId, gameName) },
-                                        onOpenBrowse = { destination = Destination.BROWSE },
-                                        onSignIn = { destination = Destination.ACCOUNT },
+                                        onOpenBrowse = { goTab(Destination.BROWSE) },
+                                        onSignIn = { goTab(Destination.ACCOUNT) },
                                     )
                                     Destination.FOLLOWING -> FollowingContent(
                                         viewModel = railVm,
@@ -594,9 +604,9 @@ fun App(
                                         },
                                         onOpenStream = { login ->
                                             flipOrigin.record(emptyList()) // flips use the live follows
-                                            openChannel(login)
+                                            openStream(login)
                                         },
-                                        onSignIn = { destination = Destination.ACCOUNT },
+                                        onSignIn = { goTab(Destination.ACCOUNT) },
                                         gridState = retained.followingGrid,
                                     )
                                     Destination.BROWSE -> BrowseContent(
@@ -922,6 +932,7 @@ private fun NavigationRail(
     selected: Destination,
     onSelect: (Destination) -> Unit,
     onOpenChannel: (String) -> Unit,
+    onOpenStream: (String) -> Unit,
     onResumeVod: (VodLaunch) -> Unit,
     onSignIn: () -> Unit,
 ) {
@@ -1040,6 +1051,7 @@ private fun NavigationRail(
                 state = railState,
                 onToggleOffline = { railVm.toggleOffline() },
                 onOpenChannel = onOpenChannel,
+                onOpenStream = onOpenStream,
                 onSignIn = onSignIn,
                 alertLogins = railSettings.notifyChannels,
                 onToggleAlerts = { login ->

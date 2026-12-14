@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.composed
+import com.puretv.twitch.desktop.ui.components.handCursor
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -119,6 +122,8 @@ fun HomeContent(
     gridState: LazyGridState,
     stagger: StaggerLedger,
     onOpenChannel: (String) -> Unit,
+    // Live cards and the hero play the stream; offline cards, avatars and names open the channel.
+    onOpenStream: (String) -> Unit,
     onResumeVod: (VodLaunch) -> Unit,
     onOpenCategory: (gameId: String, gameName: String) -> Unit,
     onOpenBrowse: () -> Unit,
@@ -175,8 +180,9 @@ fun HomeContent(
                                 follow = follow,
                                 onWatch = {
                                     flipOrigin.record(emptyList()) // flips use the live follows
-                                    onOpenChannel(shown.login)
+                                    onOpenStream(shown.login)
                                 },
+                                onOpenChannel = { onOpenChannel(shown.login) },
                             )
                         }
                     }
@@ -226,8 +232,9 @@ fun HomeContent(
                                         title = ch.title,
                                         onClick = {
                                             flipOrigin.record(emptyList()) // flips use the live follows
-                                            onOpenChannel(ch.login)
+                                            if (ch.isLive) onOpenStream(ch.login) else onOpenChannel(ch.login)
                                         },
+                                        onOpenChannel = { onOpenChannel(ch.login) },
                                         modifier = Modifier
                                             .animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut())
                                             .width(240.dp).prewarmStreamOnHover(ch.login, live = ch.isLive).channelWindowMenu(ch.login, ch.isLive),
@@ -285,8 +292,9 @@ fun HomeContent(
                             onClick = {
                                 // PageUp/PageDown in the player flip through this row.
                                 flipOrigin.record(state.topStreams.map { it.userLogin })
-                                onOpenChannel(stream.userLogin)
+                                onOpenStream(stream.userLogin)
                             },
+                            onOpenChannel = { onOpenChannel(stream.userLogin) },
                             // staggerIn owns the entrance; the item's own fade-in would fade it twice.
                             modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = PureTvMotion.itemPlacement(), fadeOutSpec = PureTvMotion.itemFadeOut())
                                 .staggerIn(index, stream.id, stagger).prewarmStreamOnHover(stream.userLogin).channelWindowMenu(stream.userLogin, true),
@@ -411,6 +419,7 @@ private fun HomeHero(
     hero: Featured,
     follow: FollowControl?,
     onWatch: () -> Unit,
+    onOpenChannel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = PureTvTheme.colors
@@ -458,6 +467,7 @@ private fun HomeHero(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.channelLink(onOpenChannel),
                 )
                 if (hero.gameName.isNotBlank()) {
                     Text("·", color = c.onSurface.copy(alpha = 0.5f))
@@ -618,6 +628,8 @@ private fun StreamGridCard(
     game: String,
     title: String,
     onClick: () -> Unit,
+    // The avatar and name open the channel page; the rest of the card plays (or, offline, opens) it.
+    onOpenChannel: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val c = PureTvTheme.colors
@@ -652,7 +664,11 @@ private fun StreamGridCard(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = if (onOpenChannel != null) Modifier.channelLink(onOpenChannel) else Modifier,
+            ) {
                 Avatar(channelName, avatarUrl, size = 32)
                 Column(Modifier.fillMaxWidth()) {
                     Text(
@@ -722,3 +738,13 @@ private fun sizedThumbUrl(raw: String, width: Int, height: Int): String? =
  */
 private fun vodThumbUrl(raw: String): String? =
     raw.takeIf { it.isNotBlank() }?.replace("%{width}", "320")?.replace("%{height}", "180")
+
+/**
+ * A channel's name or avatar inside a card that plays its stream: a click here opens the
+ * channel page instead, as on twitch.tv. It takes the click, so the card underneath does
+ * not also start the stream.
+ */
+private fun Modifier.channelLink(onClick: () -> Unit): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    handCursor().clickable(interactionSource = interaction, indication = null, onClick = onClick)
+}
