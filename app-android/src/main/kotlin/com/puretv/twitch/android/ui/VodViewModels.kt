@@ -17,6 +17,7 @@ import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.emotes.EmoteRepository
 import com.puretv.twitch.core.model.ChatMessage
+import com.puretv.twitch.core.model.MutedSegment
 import com.puretv.twitch.core.repository.ChannelRepository
 import com.puretv.twitch.core.repository.VodRepository
 import com.puretv.twitch.core.stream.Storyboard
@@ -70,6 +71,8 @@ data class VodPlayerUiState(
     val audioNormalizer: Boolean = false,
     /** How fast the video plays (see [VodSpeed]); the saved choice on open. */
     val speed: Float = VodSpeed.NORMAL,
+    /** Where the audio was muted for copyright, marked on the seek bar. Display only. */
+    val mutedSegments: List<MutedSegment> = emptyList(),
 )
 
 /**
@@ -134,6 +137,12 @@ class VodPlayerViewModel(
         viewModelScope.launch {
             runCatching { vodRepository.loadStoryboard(launch.vodId) }
                 .onSuccess { sb -> _state.update { it.copy(storyboard = sb) } }
+        }
+        viewModelScope.launch {
+            // Only for the muted marks, so a failed lookup just leaves the bar plain.
+            runCatching { vodRepository.videoById(launch.vodId) }.getOrNull()?.mutedSegments
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { segments -> _state.update { it.copy(mutedSegments = segments) } }
         }
         viewModelScope.launch {
             settingsStore.flow.map { it.audioNormalizer }.distinctUntilChanged().collect { on ->

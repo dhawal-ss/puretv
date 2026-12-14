@@ -94,6 +94,11 @@ import com.puretv.twitch.android.ui.theme.PureTvType
 import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.vod.VodSpeed
 import com.puretv.twitch.core.vod.VodFormat
+import com.puretv.twitch.core.vod.MutedStretches
+import com.puretv.twitch.core.model.MutedSegment
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
@@ -497,7 +502,8 @@ private fun VodPlayerArea(
                     }
                     VodSeekBar(
                         positionMs = scrubMs ?: positionMs,
-                                        durationMs = durationMs,
+                        durationMs = durationMs,
+                        mutedSegments = state.mutedSegments,
                         onScrub = { scrubMs = it },
                         onScrubDone = {
                             scrubMs?.let { target ->
@@ -521,16 +527,29 @@ private fun VodPlayerArea(
     }
 }
 
-/** The scrubber over the whole video, with the position and length either side. */
+/**
+ * The scrubber over the whole video, with the position and length either side.
+ * Stretches whose audio Twitch muted for copyright are marked on the track, so a
+ * silent patch isn't mistaken for a broken player. Display only.
+ */
 @Composable
 private fun VodSeekBar(
     positionMs: Long,
     durationMs: Long,
+    mutedSegments: List<MutedSegment>,
     onScrub: (Long) -> Unit,
     onScrubDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = PureTvTheme.colors
+    val colors = SliderDefaults.colors(
+        thumbColor = c.primary,
+        activeTrackColor = c.primary,
+        inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val muted = remember(mutedSegments, durationMs) { MutedStretches.onBar(mutedSegments, durationMs) }
+    val mutedColor = c.tertiary.copy(alpha = 0.85f)
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(VodFormat.timecode(positionMs), style = PureTvType.dataSmall, color = Color.White)
         Slider(
@@ -539,11 +558,28 @@ private fun VodSeekBar(
             onValueChangeFinished = onScrubDone,
             valueRange = 0f..(durationMs.coerceAtLeast(1L).toFloat()),
             enabled = durationMs > 0,
-            colors = SliderDefaults.colors(
-                thumbColor = c.primary,
-                activeTrackColor = c.primary,
-                inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-            ),
+            colors = colors,
+            interactionSource = interaction,
+            thumb = { SliderDefaults.Thumb(interactionSource = interaction, colors = colors, enabled = durationMs > 0) },
+            track = { sliderState ->
+                SliderDefaults.Track(
+                    sliderState = sliderState,
+                    colors = colors,
+                    enabled = durationMs > 0,
+                    // A thin band along the bottom of the track, under the thumb's reach.
+                    modifier = Modifier.drawWithContent {
+                        drawContent()
+                        val band = 3.dp.toPx()
+                        muted.forEach { s ->
+                            drawRect(
+                                color = mutedColor,
+                                topLeft = Offset(size.width * s.start, size.height - band),
+                                size = Size(size.width * (s.end - s.start), band),
+                            )
+                        }
+                    },
+                )
+            },
             modifier = Modifier.weight(1f),
         )
         Text(VodFormat.timecode(durationMs), style = PureTvType.dataSmall, color = Color.White)

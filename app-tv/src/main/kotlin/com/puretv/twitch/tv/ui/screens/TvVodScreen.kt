@@ -13,6 +13,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
 import com.puretv.twitch.tv.ui.theme.LocalReducedMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -72,6 +73,8 @@ import com.puretv.twitch.core.stream.Storyboard
 import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.core.vod.VodScrub
 import com.puretv.twitch.core.vod.VodSpeed
+import com.puretv.twitch.core.vod.MutedStretches
+import com.puretv.twitch.core.model.MutedSegment
 import com.puretv.twitch.tv.player.TvPlayer
 import com.puretv.twitch.tv.ui.TvVodViewModel
 import com.puretv.twitch.tv.ui.VodLaunch
@@ -406,6 +409,7 @@ fun TvVodScreen(
                 durationMs = durationMs,
                 pendingMs = pendingMs,
                 storyboard = state.storyboard,
+                mutedSegments = state.mutedSegments,
                 speed = state.speed,
                 speedOpen = speedOpen,
                 speedFocusRequester = speedFocusRequester,
@@ -428,6 +432,7 @@ private fun VodBar(
     durationMs: Long,
     pendingMs: Long?,
     storyboard: Storyboard?,
+    mutedSegments: List<MutedSegment>,
     speed: Float,
     speedOpen: Boolean,
     speedFocusRequester: FocusRequester,
@@ -482,7 +487,7 @@ private fun VodBar(
                     )
                 }
             }
-            ProgressTrack(positionMs = positionMs, durationMs = durationMs, pendingMs = pendingMs)
+            ProgressTrack(positionMs = positionMs, durationMs = durationMs, pendingMs = pendingMs, mutedSegments = mutedSegments)
             if (speedOpen) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     VodSpeed.OPTIONS.forEach { option ->
@@ -520,9 +525,13 @@ private fun VodBar(
     }
 }
 
-/** The played part in white, the pending scrub as a marker in the accent colour. */
+/**
+ * The played part in white, the pending scrub as a marker in the accent colour,
+ * and the stretches Twitch muted for copyright as a thin band along the bottom
+ * (display only), so a silent patch isn't mistaken for a fault.
+ */
 @Composable
-private fun ProgressTrack(positionMs: Long, durationMs: Long, pendingMs: Long?) {
+private fun ProgressTrack(positionMs: Long, durationMs: Long, pendingMs: Long?, mutedSegments: List<MutedSegment>) {
     val c = PureTvTvTheme.colors
     fun fraction(ms: Long): Float = if (durationMs > 0) (ms.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(14.dp), contentAlignment = Alignment.CenterStart) {
@@ -550,6 +559,26 @@ private fun ProgressTrack(positionMs: Long, durationMs: Long, pendingMs: Long?) 
                     drawRoundRect(Color.White, size = Size(size.width * played.value, size.height), cornerRadius = r)
                 },
         )
+        val muted = remember(mutedSegments, durationMs) { MutedStretches.onBar(mutedSegments, durationMs) }
+        if (muted.isNotEmpty()) {
+            val mutedColor = c.tertiary.copy(alpha = 0.9f)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .drawBehind {
+                        // The bottom half of the track, so the played white still reads above it.
+                        val band = size.height / 2f
+                        muted.forEach { s ->
+                            drawRect(
+                                color = mutedColor,
+                                topLeft = Offset(size.width * s.start, size.height - band),
+                                size = Size(size.width * (s.end - s.start), band),
+                            )
+                        }
+                    },
+            )
+        }
         if (pendingMs != null) {
             Box(
                 Modifier

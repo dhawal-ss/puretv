@@ -9,6 +9,7 @@ import androidx.media3.common.util.UnstableApi
 import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.emotes.EmoteRepository
 import com.puretv.twitch.core.model.ChatMessage
+import com.puretv.twitch.core.model.MutedSegment
 import com.puretv.twitch.core.repository.ChannelRepository
 import com.puretv.twitch.core.repository.VodRepository
 import com.puretv.twitch.core.stream.Storyboard
@@ -61,6 +62,8 @@ data class TvVodUiState(
     val storyboard: Storyboard? = null,
     /** How fast the video plays (see [VodSpeed]); the saved choice on open. */
     val speed: Float = VodSpeed.NORMAL,
+    /** Where the audio was muted for copyright, marked on the seek bar. Display only. */
+    val mutedSegments: List<MutedSegment> = emptyList(),
 )
 
 /**
@@ -117,6 +120,12 @@ class TvVodViewModel(
         viewModelScope.launch {
             runCatching { vodRepository.loadStoryboard(launch.vodId) }
                 .onSuccess { sb -> _state.update { it.copy(storyboard = sb) } }
+        }
+        viewModelScope.launch {
+            // Only for the muted marks, so a failed lookup just leaves the bar plain.
+            runCatching { vodRepository.videoById(launch.vodId) }.getOrNull()?.mutedSegments
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { segments -> _state.update { it.copy(mutedSegments = segments) } }
         }
         // Save every 10 s while playing. Each save is guarded, so one failed write
         // does not end the loop for the rest of the video.
