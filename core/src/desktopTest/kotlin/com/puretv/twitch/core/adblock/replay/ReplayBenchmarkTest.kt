@@ -57,6 +57,8 @@ class ReplayBenchmarkTest {
         val holdEmptyWindows: Boolean,
         val lowLatency: Boolean,
         val singleRendition: Boolean,
+        /** Serve a backup when the primary variant answers 4xx (the desktop proxy does). */
+        val failover: Boolean,
     )
 
     /** The player types the code under test asks for, primary first. */
@@ -66,6 +68,8 @@ class ReplayBenchmarkTest {
         val name: String,
         val description: String,
         val durationMs: Long,
+        /** Profiles this applies to; null for all. */
+        val profiles: Set<String>? = null,
         val sessions: (Roles) -> Map<String, SessionSpec>,
     )
 
@@ -76,7 +80,7 @@ class ReplayBenchmarkTest {
     fun replayAllScenarios() = runTest(timeout = 10.minutes) {
         val results = LinkedHashMap<String, Map<String, Double>>()
         for (profile in PROFILES) {
-            for (scenario in scenarios()) {
+            for (scenario in scenarios().filter { it.profiles == null || profile.name in it.profiles }) {
                 results["${scenario.name}/${profile.name}"] = run(scenario, profile).toMap()
             }
             for (mix in mixes()) {
@@ -194,6 +198,9 @@ class ReplayBenchmarkTest {
                 player.metrics.refreshNanos += System.nanoTime() - t0
                 if (trace) println("replay trace t=${clock() - OPEN_MS} strategy=${cleaned.strategy} backup=${cleaned.backupPlayerType}\n--- raw\n$raw\n--- served\n${cleaned.content}")
                 player.load(cleaned.content, clock())
+            } else if (profile.failover && response.status.value in 400..499) {
+                cleaner.failover(primaryUrl, CHANNEL, PRIMARY_QUALITY, profile.singleRendition)
+                    ?.let { player.load(it.content, clock()) }
             }
             val next = startedAt + SyntheticPodGenerator.SLOT_MS
             if (clock() < next) delay(next - clock()) else player.advanceTo(clock())
@@ -311,6 +318,17 @@ class ReplayBenchmarkTest {
                     roles.backups.first() -> SessionSpec(type, pods = listOf(midroll(100_000, 1)), edgeLagMs = 2_000)
                     else -> SessionSpec(type, edgeLagMs = 4_000)
                 }
+            }
+        },
+        Scenario(
+            "primary_session_expires",
+            "The primary's media playlist answers 403 from 60 s on; backups clean. Desktop only (the phone and TV players restart).",
+            150_000,
+            profiles = setOf("desktop"),
+        ) { roles ->
+            everyType(roles) { type ->
+                if (type == roles.primary) SessionSpec(type, mediaStatus = { if (it >= OPEN_MS + 60_000) 403 else 200 })
+                else SessionSpec(type, edgeLagMs = 2_000)
             }
         },
         longSession(),
@@ -476,7 +494,7 @@ class ReplayBenchmarkTest {
             for (scenario in listOf("preroll_backup_clean", "slow_first_backup_mint")) {
                 gate("$scenario/$profile", "time_to_first_content_ms", 5_000.0)
             }
-            for (scenario in listOf("midroll_backup_clean", "six_spot_midroll", "backup_media_hangs")) {
+            for (scenario in listOf("midroll_backup_clean", "six_spot_midroll", "backup_media_hangs", "primary_session_expires")) {
                 gate("$scenario/$profile", "longest_stall_ms", 6_000.0)
                 gate("$scenario/$profile", "content_segments_dropped", 2.0)
             }
@@ -495,9 +513,9 @@ class ReplayBenchmarkTest {
 
         val PROFILES = listOf(
             // LocalStreamProxy: VLC/mpv, low latency on, one rendition.
-            Profile("desktop", holdEmptyWindows = false, lowLatency = true, singleRendition = true),
+            Profile("desktop", holdEmptyWindows = true, lowLatency = true, singleRendition = true, failover = true),
             // Phone and TV: ExoPlayer, automatic quality.
-            Profile("exoplayer", holdEmptyWindows = true, lowLatency = false, singleRendition = false),
+            Profile("exoplayer", holdEmptyWindows = true, lowLatency = false, singleRendition = false, failover = false),
         )
 
         val ALL_TYPES = listOf("site", "embed", "frontpage", "popout", "thunderdome", "autoplay", "picture-by-picture")
@@ -514,7 +532,6 @@ class ReplayBenchmarkTest {
          */
         val KNOWN_GAPS: Set<String> = gaps(
             "ad_segments_leaked" to "backup_flaky_403/desktop backup_gets_its_own_ad/desktop backup_media_hangs/desktop midroll_backup_clean/desktop midroll_backup_lags_4s/desktop midroll_daterange_scrolls_out/desktop midroll_no_backup/desktop midroll_titles_only/desktop six_spot_midroll/desktop",
-            "empty_playlists" to "entry_mix/desktop midroll_daterange_scrolls_out/desktop midroll_no_backup/desktop midroll_titles_only/desktop preroll_no_clean_backup/desktop preroll_unknown_titles/desktop",
         )
 
         private fun gaps(vararg byMetric: Pair<String, String>): Set<String> =

@@ -1,26 +1,45 @@
 package com.puretv.twitch.desktop.player
 
 /**
- * Detects a live player that still reports PLAYING but whose clock has stopped.
- * A recovery request reloads the local /stream URL, minting a fresh Twitch
- * playlist without requiring the user to leave and re-enter the channel.
+ * Detects a live player that still reports PLAYING but whose clock has stopped,
+ * or one that never got going at all. A recovery request reloads the local
+ * /stream URL, minting a fresh Twitch playlist without requiring the user to
+ * leave and re-enter the channel.
  */
 internal class PlaybackStallWatchdog(
     private val stallThresholdMs: Long = 15_000,
+    /**
+     * How long a stream may buffer from the start without ever playing. Longer
+     * than the proxy holds an all-ad window for (40 s, see `MediaPlaylistCleaner`),
+     * so a pre-roll that is being waited out is never restarted.
+     */
+    private val startupThresholdMs: Long = 45_000,
 ) {
     private var lastPositionMs: Long? = null
     private var lastProgressAtMs: Long? = null
     private var hasObservedProgress = false
+    private var bufferingSinceMs: Long? = null
 
     fun sample(status: PlayerStatus, nowMs: Long): Boolean {
-        if (!status.isPlaying) {
+        // Buffering counts as trying to play: a stream that stalls before its
+        // first frame may never report PLAYING at all.
+        if (!status.isPlaying && !status.isBuffering) {
             reset()
             return false
         }
+        if (!hasObservedProgress && startedStalled(status, nowMs)) {
+            // Give the restarted player a full startup window of its own.
+            bufferingSinceMs = nowMs
+            return true
+        }
+        if (!status.isPlaying) return false
 
         val previousPosition = lastPositionMs
         if (previousPosition == null || status.positionMs != previousPosition) {
-            if (previousPosition != null) hasObservedProgress = true
+            if (previousPosition != null) {
+                hasObservedProgress = true
+                bufferingSinceMs = null
+            }
             lastPositionMs = status.positionMs
             lastProgressAtMs = nowMs
             return false
@@ -28,7 +47,7 @@ internal class PlaybackStallWatchdog(
 
         // Some live backends may never expose a useful clock. Do not restart a
         // healthy stream merely because its reported position stays at zero;
-        // recovery is armed only after this playback actually advanced once.
+        // this check is armed only after this playback actually advanced once.
         if (!hasObservedProgress) return false
 
         val progressAt = lastProgressAtMs ?: nowMs.also { lastProgressAtMs = it }
@@ -40,9 +59,24 @@ internal class PlaybackStallWatchdog(
         return true
     }
 
+    /**
+     * True once the player has buffered without a break since it started and
+     * nothing has played. A clock-less backend that is playing reports no
+     * buffering, so it never trips this.
+     */
+    private fun startedStalled(status: PlayerStatus, nowMs: Long): Boolean {
+        if (!status.isBuffering) {
+            bufferingSinceMs = null
+            return false
+        }
+        val since = bufferingSinceMs ?: nowMs.also { bufferingSinceMs = it }
+        return nowMs - since >= startupThresholdMs
+    }
+
     fun reset() {
         lastPositionMs = null
         lastProgressAtMs = null
         hasObservedProgress = false
+        bufferingSinceMs = null
     }
 }

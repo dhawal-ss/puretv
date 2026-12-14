@@ -32,6 +32,8 @@ import kotlinx.coroutines.sync.withLock
 import io.ktor.client.plugins.timeout
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
@@ -268,15 +270,17 @@ class LocalStreamProxy(
     // The same idea as a browser blocker's ad-simulation switch.
     private val simulateAds = AtomicBoolean(false)
 
-    // The ad-blocking rules shared with the phone and TV apps. VLC copes with an
-    // empty window on its own (and the stream screen has a stall watchdog), so
-    // the issue #22 hold is an ExoPlayer-only behaviour.
+    // The ad-blocking rules shared with the phone and TV apps, including the
+    // issue #22 hold: an all-ad window with no clean backup is held (re-fetched
+    // until content appears) rather than served. VLC read an empty playlist as a
+    // stream with nothing left in it, and for a 30 s pre-roll that was 15 empty
+    // refreshes in a row, ending in an offline error or a frozen picture.
     private val cleaner = MediaPlaylistCleaner(
         adBlockEngine = adBlockEngine,
         backupStreamResolver = backupStreamResolver,
         httpClient = httpClient,
         nowMs = System::currentTimeMillis,
-        holdEmptyWindows = false,
+        holdEmptyWindows = true,
         lowLatency = lowLatency,
     )
 
@@ -447,9 +451,38 @@ class LocalStreamProxy(
                     val resolution = call.request.queryParameters["res"].orEmpty()
                     val frameRate = call.request.queryParameters["fps"]?.toDoubleOrNull() ?: 0.0
                     variantFetches.incrementAndGet()
+                    val callJob = currentCoroutineContext()[Job]
                     val fetched = fetchVariant(originalUrl)
                     if (fetched is VariantFetch.Failed) {
                         variantFailures.incrementAndGet()
+                        // A 4xx means this session is gone (expired, or Twitch moved the
+                        // stream). A backup session of the same stream can carry on at the
+                        // same quality, on the same timeline, without restarting VLC.
+                        if (fetched.status.value in 400..499) {
+                            val failover = cleaner.failover(
+                                variantUrl = originalUrl,
+                                channelLogin = channel.ifBlank { null },
+                                quality = MediaPlaylistCleaner.VariantQuality(resolution, frameRate),
+                                singleRendition = call.request.queryParameters["single"] == "1",
+                            )
+                            if (failover != null) {
+                                variantBackupSwaps.incrementAndGet()
+                                lastVariant.set(
+                                    FetchSnapshot(
+                                        channel = channel.ifBlank { "(variant)" },
+                                        strategy = "FAILOVER_${failover.backupPlayerType?.uppercase()}",
+                                        contentLength = failover.content.length,
+                                        containsStitchedAdMarker = false,
+                                        sample = failover.content.take(800),
+                                        timestampMs = System.currentTimeMillis(),
+                                        errorMessage = fetched.reason,
+                                    ),
+                                )
+                                variantFallback.remember(originalUrl, failover.content)
+                                call.respondText(text = failover.content, contentType = ContentType.parse("application/vnd.apple.mpegurl"))
+                                return@get
+                            }
+                        }
                         val stale = variantFallback.fallback(originalUrl)
                         lastVariant.set(
                             FetchSnapshot(
@@ -485,6 +518,9 @@ class LocalStreamProxy(
                             channelLogin = channel.ifBlank { null },
                             quality = MediaPlaylistCleaner.VariantQuality(resolution, frameRate),
                             forceAd = simulateAds.get(),
+                            // A hold ends as soon as VLC drops this request (a quality
+                            // change, a stop, its own timeout): Ktor cancels the call.
+                            isCancelled = { callJob?.isActive == false },
                             singleRendition = call.request.queryParameters["single"] == "1",
                         )
                         when (cleaned.strategy) {

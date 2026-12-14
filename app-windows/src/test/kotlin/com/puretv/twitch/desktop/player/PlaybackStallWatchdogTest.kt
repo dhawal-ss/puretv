@@ -43,4 +43,38 @@ class PlaybackStallWatchdogTest {
         assertFalse(watchdog.sample(playingWithoutClock, 0))
         assertFalse(watchdog.sample(playingWithoutClock, 60_000))
     }
+
+    @Test
+    fun aStreamThatNeverStartsIsRecovered() {
+        val watchdog = PlaybackStallWatchdog(startupThresholdMs = 45_000)
+        val starting = PlayerStatus(isPlaying = false, isBuffering = true, positionMs = 0)
+
+        assertFalse(watchdog.sample(starting, 0))
+        assertFalse(watchdog.sample(starting, 44_999))
+        assertTrue(watchdog.sample(starting, 45_000))
+        // The restart gets a whole startup window of its own.
+        assertFalse(watchdog.sample(starting, 47_000))
+        assertTrue(watchdog.sample(starting, 90_000))
+    }
+
+    @Test
+    fun aPrerollBeingWaitedOutIsNotRestarted() {
+        val watchdog = PlaybackStallWatchdog(startupThresholdMs = 45_000)
+        // The proxy holds an all-ad window for up to 40 s; then the picture starts.
+        assertFalse(watchdog.sample(PlayerStatus(isPlaying = false, isBuffering = true), 0))
+        assertFalse(watchdog.sample(PlayerStatus(isPlaying = false, isBuffering = true), 40_000))
+        assertFalse(watchdog.sample(PlayerStatus(isPlaying = true, positionMs = 1_000), 42_000))
+        assertFalse(watchdog.sample(PlayerStatus(isPlaying = true, positionMs = 3_000), 44_000))
+        assertFalse(watchdog.sample(PlayerStatus(isPlaying = true, isBuffering = true, positionMs = 5_000), 50_000))
+    }
+
+    @Test
+    fun aBreakInBufferingStartsTheStartupWindowOver() {
+        val watchdog = PlaybackStallWatchdog(startupThresholdMs = 45_000)
+        assertFalse(watchdog.sample(PlayerStatus(isPlaying = true, isBuffering = true), 0))
+        assertFalse(watchdog.sample(PlayerStatus(isPlaying = true, isBuffering = false), 30_000))
+        assertFalse(watchdog.sample(PlayerStatus(isPlaying = true, isBuffering = true), 32_000))
+        assertFalse(watchdog.sample(PlayerStatus(isPlaying = true, isBuffering = true), 76_999))
+        assertTrue(watchdog.sample(PlayerStatus(isPlaying = true, isBuffering = true), 77_000))
+    }
 }

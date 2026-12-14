@@ -143,6 +143,37 @@ class MediaPlaylistCleaner(
         )
     }
 
+    /**
+     * A clean backup playlist to serve in place of [variantUrl] when the primary
+     * session refused it (a 4xx: the session expired or was reassigned), or null
+     * if no backup has one. The backup becomes the served session exactly as
+     * after an ad, so the timeline stays continuous; the player only has to be
+     * restarted once the backups fail too.
+     */
+    suspend fun failover(
+        variantUrl: String,
+        channelLogin: String?,
+        quality: VariantQuality?,
+        singleRendition: Boolean = false,
+    ): Result? {
+        if (channelLogin.isNullOrBlank() || quality == null) return null
+        val (state, _) = stateFor(variantUrl)
+        val refresh = Refresh(channelLogin, quality, forceAd = false, singleRendition = singleRendition, state = state)
+        val backup = state.stickyBackup?.let { resolveBackup(channelLogin, quality, fullWindowBudgetMs, only = it) }
+            ?: resolveBackup(channelLogin, quality, fullWindowBudgetMs, only = null)
+            ?: return null.also { state.stickyBackup = null }
+        state.stickyBackup = backup.playerType
+        val result = backupResult(backup, refresh, AdVerdict.CLEAN)
+        state.lastSource = backup.playerType
+        state.lastVerdict = AdVerdict.CLEAN
+        val normalized = timeline.normalize(variantUrl, result.content, backup.playerType)
+        return result.copy(
+            content = normalized.content,
+            sequenceNormalized = normalized.sequenceNormalized,
+            segmentsTrimmed = normalized.segmentsTrimmed,
+        )
+    }
+
     private suspend fun cleanOnce(raw: String, refresh: Refresh, firstEntry: Boolean): Result {
         val state = refresh.state
         val channelLogin = refresh.channelLogin
