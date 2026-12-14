@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -217,13 +218,16 @@ fun PlayerSurface(
         }
 
         val reduced = LocalReducedMotion.current
-        val veil by animateFloatAsState(
+        // Read in the layer, not here: reading it in composition re-ran this whole
+        // surface, AndroidView update included, on every frame of the fade.
+        val veil = animateFloatAsState(
             targetValue = if (framed) 0f else 1f,
             animationSpec = tween(if (reduced) 0 else PureTvMotion.FirstFrameFadeMs, easing = PureTvMotion.Standard),
             label = "firstFrameVeil",
         )
-        if (veil > 0f) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = veil }.background(Color.Black))
+        val veiled by remember { derivedStateOf { veil.value > 0f } }
+        if (veiled) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = veil.value }.background(Color.Black))
         }
 
         PlayerBufferingIndicator(

@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,14 +122,17 @@ fun TvVideoSurface(
         }
 
         val reduced = LocalReducedMotion.current
-        val veil by animateFloatAsState(
+        // Read in the layer, not here: reading it in composition re-ran this whole
+        // surface, AndroidView update included, on every frame of the fade.
+        val veil = animateFloatAsState(
             targetValue = if (framed) 0f else 1f,
             // Back to black at once for a new stream; up out of it gently.
             animationSpec = if (!framed || reduced) snap() else tween(PureTvTvMotion.FirstFrameFadeMs, easing = PureTvTvMotion.Standard),
             label = "tvFirstFrameVeil",
         )
-        if (veil > 0f) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = veil }.background(Color.Black))
+        val veiled by remember { derivedStateOf { veil.value > 0f } }
+        if (veiled) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = veil.value }.background(Color.Black))
         }
 
         TvBufferingIndicator(

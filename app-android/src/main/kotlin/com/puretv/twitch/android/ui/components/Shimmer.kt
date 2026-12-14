@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
@@ -40,7 +41,9 @@ import com.puretv.twitch.android.ui.theme.PureTvTheme
 fun Modifier.shimmer(): Modifier {
     val c = PureTvTheme.colors
     val transition = rememberInfiniteTransition(label = "shimmer")
-    val translate by transition.animateFloat(
+    // Read only while drawing: in composition it recomposed every skeleton block on
+    // every frame of the sweep, where this only redraws it.
+    val translate = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1000f,
         animationSpec = infiniteRepeatable(
@@ -49,12 +52,11 @@ fun Modifier.shimmer(): Modifier {
         ),
         label = "shimmer-translate",
     )
-    val brush = Brush.linearGradient(
-        colors = listOf(c.surfaceLow, c.surfaceHighest, c.surfaceLow),
-        start = Offset(translate - 300f, translate - 300f),
-        end = Offset(translate, translate),
-    )
-    return this.background(brush)
+    val colors = listOf(c.surfaceLow, c.surfaceHighest, c.surfaceLow)
+    return this.drawBehind {
+        val t = translate.value
+        drawRect(Brush.linearGradient(colors = colors, start = Offset(t - 300f, t - 300f), end = Offset(t, t)))
+    }
 }
 
 /** A single shimmering block of the given shape. */
