@@ -17,7 +17,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   common setting, so they keep motion on.
  *
  * Reading the macOS and Linux settings runs a small command, so that happens in the
- * background and [enabled] answers with the last value read.
+ * background and [enabled] answers with the last value read. It is asked on every focus
+ * gain, so the command runs at most once a [REFRESH_MS] (audit D21): a process spawn
+ * each time a window came forward was a lot to pay for a setting that rarely changes.
  */
 object SystemAnimations {
     private const val SPI_GETCLIENTAREAANIMATION = 0x1042
@@ -32,6 +34,12 @@ object SystemAnimations {
 
     @Volatile private var lastRead: Boolean = true
     private val reading = AtomicBoolean(false)
+
+    // When the last background read started (System.nanoTime), or null before the first.
+    @Volatile private var lastStarted: Long? = null
+
+    /** How stale the macOS and Linux answer may get before it is read again. */
+    const val REFRESH_MS = 60_000L
 
     /** True when animation effects are on, and also when the answer cannot be read. */
     fun enabled(): Boolean = when (HostOs.current) {
@@ -50,7 +58,9 @@ object SystemAnimations {
     }
 
     private fun refreshInBackground() {
+        if (!dueForRead(lastStarted, System.nanoTime())) return
         if (!reading.compareAndSet(false, true)) return
+        lastStarted = System.nanoTime()
         Thread({
             try {
                 lastRead = when (HostOs.current) {
@@ -71,6 +81,10 @@ object SystemAnimations {
         }
         if (p.exitValue() != 0) null else p.inputStream.bufferedReader().readText()
     }.getOrNull()
+
+    /** Whether a read started at [lastStartedNanos] (null: never) is old enough to repeat at [nowNanos]. */
+    internal fun dueForRead(lastStartedNanos: Long?, nowNanos: Long): Boolean =
+        lastStartedNanos == null || nowNanos - lastStartedNanos >= REFRESH_MS * 1_000_000
 
     /** `defaults` prints 1 when Reduce motion is on. Null when it could not be read. */
     internal fun parseMacReduceMotion(output: String?): Boolean? = when (output?.trim()) {

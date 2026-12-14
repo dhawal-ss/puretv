@@ -3,6 +3,8 @@ package com.puretv.twitch.desktop.platform
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class MotionPreferenceTest {
     @Test
@@ -26,5 +28,12 @@ class MotionPreferenceTest {
         assertEquals("Cmd", ShortcutKey.label(HostOs.MACOS))
         assertEquals("Ctrl", ShortcutKey.label(HostOs.WINDOWS))
         assertEquals("Ctrl", ShortcutKey.label(HostOs.LINUX))
+    }
+
+    @Test fun theMacAndLinuxPreferenceIsReadAtMostOnceAMinute() {
+        val minute = SystemAnimations.REFRESH_MS * 1_000_000
+        assertTrue(SystemAnimations.dueForRead(null, 0))
+        assertFalse(SystemAnimations.dueForRead(1_000, 1_000 + minute - 1))
+        assertTrue(SystemAnimations.dueForRead(1_000, 1_000 + minute))
     }
 }

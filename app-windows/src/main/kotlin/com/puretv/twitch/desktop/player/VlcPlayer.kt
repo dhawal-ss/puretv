@@ -86,6 +86,8 @@ class VlcPlayer(
                 // own default (~30-50% perceived) until the user first drags the slider.
                 // The audio output usually does not exist yet at this moment, so this
                 // can be dropped; timeChanged below repeats it until it sticks.
+                // A new media has a new audio output: check closely again (audit D6).
+                audioAgreed = 0
                 syncAudioLater(mediaPlayer)
             }
 
@@ -143,7 +145,9 @@ class VlcPlayer(
                 // that output muted: measured on a live tile, VLC read back volume 0 and
                 // muted while this player held 60 and unmuted, so the tile was silent.
                 // Every new media gets a new output, so this also covers each reload.
-                syncAudioLater(mediaPlayer)
+                // Once libVLC has agreed for a while, only every AUDIO_RECHECK_TICKS-th tick
+                // asks again: two native calls at 4 Hz for a whole session was the cost (D6).
+                if (audioAgreed < AUDIO_SETTLED_TICKS || ++audioTick % AUDIO_RECHECK_TICKS == 0) syncAudioLater(mediaPlayer)
             }
 
             override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) {
@@ -928,13 +932,28 @@ class VlcPlayer(
         val want = if (s.isMuted) 0 else s.volume
         runCatching {
             val audio = mp.audio()
-            if (audio.volume() != want) audio.setVolume(want)
-            if (!s.isMuted && audio.isMute) audio.setMute(false)
+            val volumeOff = audio.volume() != want
+            val muteOff = !s.isMuted && audio.isMute
+            if (volumeOff) audio.setVolume(want)
+            if (muteOff) audio.setMute(false)
+            // Counts readbacks that already agreed; any disagreement starts the count over.
+            audioAgreed = if (volumeOff || muteOff) 0 else audioAgreed + 1
         }
     }
 
+    // Consecutive syncAudio readbacks where libVLC already matched, and time ticks seen since
+    // (see timeChanged). Reset when new media starts.
+    @Volatile private var audioAgreed = 0
+    @Volatile private var audioTick = 0
+
 
     companion object {
+        /** Agreeing readbacks (about two seconds of time ticks) before the check backs off. */
+        private const val AUDIO_SETTLED_TICKS = 8
+
+        /** Once settled, every this many time ticks (about five seconds) it checks again. */
+        private const val AUDIO_RECHECK_TICKS = 20
+
         // Every player's worker, so shutdown can wait for them before libVLC itself goes.
         private val workers: MutableSet<ExecutorService> = ConcurrentHashMap.newKeySet()
 
