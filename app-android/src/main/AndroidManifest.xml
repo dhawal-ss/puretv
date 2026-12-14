@@ -57,6 +57,31 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!-- Twitch links (channels, videos, clips). No autoVerify: these aren't
+                 our domains, so Android offers PureTV in the chooser, or the viewer
+                 turns the links on under App info > Open by default. The link is
+                 checked again by the shared parser before anything opens. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="twitch.tv" />
+                <data android:host="www.twitch.tv" />
+                <data android:host="m.twitch.tv" />
+                <data android:host="clips.twitch.tv" />
+            </intent-filter>
+
+            <!-- PureTV's own links: puretv://channel/<login>, puretv://video/<id>?t=1h2m3s. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="puretv" android:host="channel" />
+                <data android:scheme="puretv" android:host="video" />
+            </intent-filter>
         </activity>
 
         <!-- PackageInstaller session callbacks for the in-app updater. Not

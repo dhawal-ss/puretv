@@ -18,6 +18,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.compose.rememberNavController
+import com.puretv.twitch.core.link.TwitchLinkParser
 import com.puretv.twitch.android.notify.GoLiveMonitor
 import com.puretv.twitch.android.notify.GoLiveNotifications
 import com.puretv.twitch.android.player.BackgroundPlayback
@@ -238,7 +239,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** A go-live notification tapped while PureTV was already running (singleTop). */
+    /** A go-live notification or a link tapped while PureTV was already running (singleTop). */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -246,7 +247,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Reads where a go-live notification wants to go, once: the extras are removed
+     * Reads where a go-live notification or a link wants to go, once: the extras (and link) are removed
      * so nothing that re-reads this intent later opens it again.
      */
     private fun takeOpenRequest(intent: Intent?) {
@@ -256,9 +257,15 @@ class MainActivity : ComponentActivity() {
         val following = intent.getBooleanExtra(GoLiveNotifications.EXTRA_OPEN_FOLLOWING, false)
         intent.removeExtra(GoLiveNotifications.EXTRA_OPEN_CHANNEL)
         intent.removeExtra(GoLiveNotifications.EXTRA_OPEN_FOLLOWING)
+        // A twitch.tv or puretv:// link (see the intent filters in the manifest). Only
+        // links the shared parser understands get through; the link screen looks them up.
+        val link = intent.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
+            ?.takeIf { TwitchLinkParser.parse(it) != null }
+        if (link != null) intent.data = null
         when {
             channel != null -> pendingOpen.value = Routes.stream(channel)
             following -> pendingOpen.value = Routes.FOLLOWING
+            link != null -> pendingOpen.value = Routes.link(link)
         }
     }
 

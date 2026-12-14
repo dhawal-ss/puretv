@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.compose.rememberNavController
+import com.puretv.twitch.core.link.TwitchLinkParser
 import com.puretv.twitch.core.stream.PlayableStreamCache
 import com.puretv.twitch.tv.data.AppSettingsStore
 import com.puretv.twitch.tv.notify.TvGoLiveMonitor
@@ -34,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -75,6 +77,9 @@ class TvMainActivity : ComponentActivity() {
     private val themeVariant = mutableStateOf(ThemeVariant.VIOLET_DUSK)
     private val animateEmotes = mutableStateOf(true)
 
+    /** A route a twitch.tv or puretv:// link asked for, waiting for the nav host to open it. */
+    private val pendingOpen = MutableStateFlow<String?>(null)
+
     // A settings read is never worth losing the Activity for, so failures land
     // in the log and the default palette stays.
     private val uiScope = CoroutineScope(
@@ -85,6 +90,7 @@ class TvMainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleAuthRedirect(intent)
+        if (savedInstanceState == null) takeLink(intent)
         restoreLastTheme()
         observeTheme()
 
@@ -114,7 +120,7 @@ class TvMainActivity : ComponentActivity() {
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         // One minute tick shared by every live card's uptime badge.
-                        ProvideTvMinuteClock { PureTvTvNavHost(navController = navController) }
+                        ProvideTvMinuteClock { PureTvTvNavHost(navController = navController, pendingOpen = pendingOpen) }
                         // Drawn above every screen and never focusable (see TvGoLiveBanner),
                         // so it shows over Home, Following or a playing stream without
                         // touching where the D-pad is.
@@ -206,6 +212,7 @@ class TvMainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAuthRedirect(intent)
+        takeLink(intent)
     }
 
     /** Section 3.2: extracts `code`/`state` from the `puretv-twitch://auth` deep link. */
@@ -218,6 +225,20 @@ class TvMainActivity : ComponentActivity() {
         if (code != null && state != null) {
             AuthRedirectBus.emit(code, state)
         }
+    }
+
+    /**
+     * A twitch.tv or puretv:// link (see the intent filters in the manifest), read
+     * once: the data is cleared so a later re-read of this intent opens nothing.
+     * Only links the shared parser understands get through.
+     */
+    private fun takeLink(intent: Intent?) {
+        intent ?: return
+        if (intent.action != Intent.ACTION_VIEW) return
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val link = intent.dataString?.takeIf { TwitchLinkParser.parse(it) != null } ?: return
+        intent.data = null
+        pendingOpen.value = Routes.link(link)
     }
 
     private companion object {

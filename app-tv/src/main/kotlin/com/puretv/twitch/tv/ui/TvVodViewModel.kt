@@ -44,6 +44,8 @@ data class VodLaunch(
     val channelLogin: String,
     val title: String,
     val thumbnailUrl: String,
+    /** Where to start, from a link's `t` or a history entry. Null starts at the top and offers Resume. */
+    val startAtMs: Long? = null,
 )
 
 data class TvVodUiState(
@@ -98,7 +100,7 @@ class TvVodViewModel(
     private var freshSessionRetries = 0
 
     // Where to start once the video resolves, when Resume was tapped before it had.
-    private var startAtMs: Long? = null
+    private var startAtMs: Long? = launch.startAtMs
 
     // Where the viewer was when something else (a go-live stream) took the player.
     private var lastPositionMs = 0L
@@ -108,6 +110,8 @@ class TvVodViewModel(
         tvPlayer.onGaveUp = gaveUpListener
         viewModelScope.launch {
             val saved = runCatching { progressDao.get(launch.vodId)?.toCore() }.getOrNull()
+            // A link or history entry that says where to start has already answered "resume?".
+            if (launch.startAtMs != null) return@launch
             _state.update { it.copy(resumeOfferMs = saved?.let(ResumePolicy::resumePositionMs)) }
         }
         viewModelScope.launch {

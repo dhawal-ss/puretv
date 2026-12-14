@@ -52,7 +52,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import android.net.Uri
+import com.puretv.twitch.android.ui.screens.LinkScreen
 import com.puretv.twitch.android.ui.screens.VodPlayerScreen
+import com.puretv.twitch.core.link.OpenTarget
+import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.android.ui.components.AskForGoLiveNotifications
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
 import com.puretv.twitch.android.ui.components.expressiveClickable
@@ -75,6 +78,28 @@ import com.puretv.twitch.android.ui.theme.PureTvTheme
  * for the stream route, two attach cycles on the shared ExoPlayer).
  */
 private fun NavHostController.go(route: String) = navigate(route) { launchSingleTop = true }
+
+/** The route that shows [target]. Null for [OpenTarget.Unavailable], which has no screen. */
+internal fun OpenTarget.route(): String? = when (this) {
+    is OpenTarget.Stream -> Routes.stream(login)
+    is OpenTarget.Channel -> Routes.channel(login)
+    is OpenTarget.Vod -> Routes.vod(
+        VodLaunch(
+            vodId = video.id,
+            channelLogin = video.userLogin,
+            title = video.title,
+            thumbnailUrl = VodFormat.thumbnail(video.thumbnailUrl),
+            startAtMs = startSeconds * 1000,
+        ),
+    )
+    is OpenTarget.Unavailable -> null
+}
+
+/** Opens [target] in place of the [placeholder] screen that looked it up, so Back skips it. */
+private fun NavHostController.openInsteadOf(placeholder: String, target: OpenTarget) {
+    val route = target.route() ?: return
+    navigate(route) { popUpTo(placeholder) { inclusive = true } }
+}
 
 /**
  * Switch bottom-nav tabs, preserving each tab's own back stack and scroll state.
@@ -102,7 +127,8 @@ object Routes {
     const val STREAM = "stream/{channelLogin}"
     const val CHANNEL = "channel/{channelLogin}"
     const val CATEGORY = "category/{gameId}?name={name}"
-    const val VOD = "vod/{vodId}?login={login}&title={title}&thumb={thumb}"
+    const val VOD = "vod/{vodId}?login={login}&title={title}&thumb={thumb}&at={at}"
+    const val LINK = "link?url={url}"
 
     fun stream(channelLogin: String) = "stream/$channelLogin"
     fun channel(channelLogin: String) = "channel/$channelLogin"
@@ -118,7 +144,11 @@ object Routes {
     /** A past broadcast. Titles carry spaces, slashes and ampersands, so every value is encoded. */
     fun vod(launch: VodLaunch) =
         "vod/${Uri.encode(launch.vodId)}?login=${Uri.encode(launch.channelLogin)}" +
-            "&title=${Uri.encode(launch.title)}&thumb=${Uri.encode(launch.thumbnailUrl)}"
+            "&title=${Uri.encode(launch.title)}&thumb=${Uri.encode(launch.thumbnailUrl)}" +
+            (launch.startAtMs?.let { "&at=$it" } ?: "")
+
+    /** A twitch.tv or puretv:// link from another app, looked up by [LinkScreen]. */
+    fun link(url: String) = "link?url=${Uri.encode(url)}"
 }
 
 /** [filledIcon] marks the selected destination, [outlinedIcon] every other tab. */
@@ -383,6 +413,7 @@ fun PureTvNavHost(navController: NavHostController, modifier: Modifier = Modifie
                 navArgument("login") { type = NavType.StringType; defaultValue = "" },
                 navArgument("title") { type = NavType.StringType; defaultValue = "" },
                 navArgument("thumb") { type = NavType.StringType; defaultValue = "" },
+                navArgument("at") { type = NavType.LongType; defaultValue = -1L },
             ),
         ) { backStackEntry ->
             val args = backStackEntry.arguments
@@ -391,8 +422,19 @@ fun PureTvNavHost(navController: NavHostController, modifier: Modifier = Modifie
                 channelLogin = args?.getString("login").orEmpty(),
                 title = args?.getString("title").orEmpty(),
                 thumbnailUrl = args?.getString("thumb").orEmpty(),
+                startAtMs = args?.getLong("at")?.takeIf { it >= 0 },
             )
             VodPlayerScreen(launch = launch, onBack = navController::popBackStack)
+        }
+        composable(
+            Routes.LINK,
+            arguments = listOf(navArgument("url") { type = NavType.StringType; defaultValue = "" }),
+        ) { backStackEntry ->
+            LinkScreen(
+                url = backStackEntry.arguments?.getString("url").orEmpty(),
+                onOpen = { navController.openInsteadOf(Routes.LINK, it) },
+                onBack = navController::popBackStack,
+            )
         }
         composable(
             Routes.CATEGORY,
