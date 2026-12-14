@@ -4,6 +4,9 @@ import kotlin.jvm.Synchronized
 import kotlin.math.max
 import kotlin.math.roundToLong
 
+/** The [HlsTimelineNormalizer.normalize] source of the primary stream (backups are named by player type). */
+internal const val PRIMARY_SESSION = "primary"
+
 /** Result of making one Twitch media playlist safe to serve at a stable local URL. */
 data class HlsTimelineResult(
     val content: String,
@@ -33,8 +36,23 @@ class HlsTimelineNormalizer(private val maxEntries: Int = 32) {
     // so the first entry is always the least recently used one to evict.
     private val sequenceFloors = LinkedHashMap<String, Long>()
 
+    private val continuities = LinkedHashMap<String, Continuity>()
+
+    /**
+     * [source] names the session [playlist] came from (the primary, or a backup
+     * player type); a change of source between refreshes of one [key] is marked
+     * with a single discontinuity (see [Continuity]).
+     */
     @Synchronized
-    fun normalize(key: String, playlist: String): HlsTimelineResult {
+    fun normalize(key: String, playlist: String, source: String = PRIMARY_SESSION): HlsTimelineResult {
+        val result = alignSequence(key, playlist)
+        val continuity = continuities.remove(key) ?: Continuity()
+        continuities[key] = continuity
+        while (continuities.size > maxEntries) continuities.remove(continuities.entries.first().key)
+        return result.copy(content = continuity.renumber(result.content, source))
+    }
+
+    private fun alignSequence(key: String, playlist: String): HlsTimelineResult {
         val mediaSequence = parseLongHeader(playlist, MEDIA_SEQUENCE)
             ?: return HlsTimelineResult(playlist, false, 0, null)
         val canonicalSequence = parseLongHeader(playlist, TWITCH_LIVE_SEQUENCE)
@@ -104,8 +122,106 @@ class HlsTimelineNormalizer(private val maxEntries: Int = 32) {
         return (headers + suffix).joinToString("\n") to dropCount
     }
 
+
+    /**
+     * Discontinuity numbering for one served URL. Each segment keeps the number
+     * it was first served with, and a new segment starts a new one when the
+     * session serving it changed, or when its own session marked a
+     * discontinuity before it. Without this a switch between player-type
+     * sessions reached the player with no discontinuity at all (two sessions'
+     * timestamps run in one timeline), and each session's own
+     * DISCONTINUITY-SEQUENCE could move the count backward.
+     */
+    private class Continuity {
+        class Served(val number: Long, val source: String, val upstream: Long)
+
+        val served = LinkedHashMap<Long, Served>()
+        var highest = -1L
+
+        fun renumber(content: String, source: String): String {
+            val first = parseLongHeader(content, MEDIA_SEQUENCE) ?: return content
+            val lines = content.lines()
+            // Each segment's sequence and its session's own discontinuity number.
+            var upstream = parseLongHeader(content, DISCONTINUITY_SEQUENCE) ?: 0L
+            val uriLines = ArrayList<Int>()
+            val upstreams = ArrayList<Long>()
+            var pendingTag = false
+            for ((index, raw) in lines.withIndex()) {
+                val line = raw.trim()
+                when {
+                    line == DISCONTINUITY -> pendingTag = true
+                    line.isEmpty() || line.startsWith("#") -> Unit
+                    else -> {
+                        if (pendingTag && uriLines.isNotEmpty()) upstream++
+                        pendingTag = false
+                        uriLines += index
+                        upstreams += upstream
+                    }
+                }
+            }
+            if (uriLines.isEmpty()) {
+                if (highest < 0) return content
+                return rebuild(lines, emptyList(), emptyList(), header = highest)
+            }
+
+            val numbers = LongArray(uriLines.size)
+            for (i in uriLines.indices) {
+                val seq = first + i
+                val known = served[seq]
+                val number = when {
+                    known != null -> known.number
+                    i > 0 -> {
+                        // In this window the previous segment came just before it.
+                        val prior = served.getValue(seq - 1)
+                        val boundary = prior.source != source || upstreams[i] != upstreams[i - 1]
+                        prior.number + if (boundary) 1 else 0
+                    }
+                    else -> {
+                        val prior = served[seq - 1]
+                        when {
+                            prior == null -> if (highest < 0) upstreams[0] else highest + 1
+                            prior.source != source || prior.upstream != upstreams[0] -> prior.number + 1
+                            else -> prior.number
+                        }
+                    }
+                }.coerceAtLeast(if (i > 0) numbers[i - 1] else 0)
+                numbers[i] = number
+                if (known == null) served[seq] = Served(number, source, upstreams[i])
+                if (number > highest) highest = number
+            }
+            served.keys.filter { it < first - KEEP_BEHIND }.forEach { served.remove(it) }
+            return rebuild(lines, uriLines, numbers.toList(), header = numbers[0])
+        }
+
+        private fun rebuild(lines: List<String>, uriLines: List<Int>, numbers: List<Long>, header: Long): String {
+            val tagBefore = HashSet<Int>()
+            for (i in 1 until uriLines.size) if (numbers[i] > numbers[i - 1]) tagBefore += uriLines[i - 1] + 1
+            val out = ArrayList<String>(lines.size + 2)
+            var headerWritten = false
+            for ((index, line) in lines.withIndex()) {
+                if (index in tagBefore) out += DISCONTINUITY
+                val trimmed = line.trim()
+                when {
+                    trimmed == DISCONTINUITY || trimmed.startsWith(DISCONTINUITY_SEQUENCE) -> Unit
+                    trimmed.startsWith(MEDIA_SEQUENCE) -> {
+                        out += line
+                        if (header > 0) out += "$DISCONTINUITY_SEQUENCE$header"
+                        headerWritten = true
+                    }
+                    else -> out += line
+                }
+            }
+            if (!headerWritten && header > 0) out.add(1.coerceAtMost(out.size), "$DISCONTINUITY_SEQUENCE$header")
+            return out.joinToString("\n")
+        }
+    }
+
     private companion object {
         const val MEDIA_SEQUENCE = "#EXT-X-MEDIA-SEQUENCE:"
+        const val DISCONTINUITY = "#EXT-X-DISCONTINUITY"
+
+        /** Served segments remembered behind the window, for a window that slides back a little. */
+        const val KEEP_BEHIND = 16L
         const val DISCONTINUITY_SEQUENCE = "#EXT-X-DISCONTINUITY-SEQUENCE:"
         const val TWITCH_LIVE_SEQUENCE = "#EXT-X-TWITCH-LIVE-SEQUENCE:"
         const val TWITCH_ELAPSED_SECONDS = "#EXT-X-TWITCH-ELAPSED-SECS:"

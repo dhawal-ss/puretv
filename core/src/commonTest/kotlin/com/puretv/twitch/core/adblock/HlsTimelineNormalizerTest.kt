@@ -62,6 +62,38 @@ class HlsTimelineNormalizerTest {
     }
 
     @Test
+    fun aSessionSwitchIsMarkedOnceAndStaysMarkedAsTheWindowSlides() {
+        val normalizer = HlsTimelineNormalizer()
+        normalizer.normalize("v", playlist(10, 100, 200.0, 100, count = 3), source = "primary")
+
+        // The backup session numbers its own discontinuities from 7.
+        val backup = { first: Long ->
+            playlist(50, first, first * 2.0, first, count = 3)
+                .replace("#EXT-X-MEDIA-SEQUENCE:50", "#EXT-X-MEDIA-SEQUENCE:50\n#EXT-X-DISCONTINUITY-SEQUENCE:7")
+        }
+        val switched = normalizer.normalize("v", backup(101), source = "frontpage").content
+        // 101 and 102 were already served from the primary; 103 is the first
+        // backup segment the player takes, and the switch is marked before it.
+        val lines = switched.lines()
+        assertEquals(1, lines.count { it == "#EXT-X-DISCONTINUITY" }, switched)
+        assertEquals("#EXT-X-DISCONTINUITY", lines[lines.indexOfFirst { it.endsWith("segment-103.ts") } - 3], switched)
+        assertFalse("DISCONTINUITY-SEQUENCE:7" in switched, "the backup's own count must not leak through:\n$switched")
+
+        // Once the boundary slides out of the window, the count carries it.
+        val later = normalizer.normalize("v", backup(103), source = "frontpage").content
+        assertTrue("#EXT-X-DISCONTINUITY-SEQUENCE:1" in later, later)
+        assertFalse(later.lines().any { it == "#EXT-X-DISCONTINUITY" }, later)
+    }
+
+    @Test
+    fun aCleanSingleSessionStreamIsLeftAlone() {
+        val normalizer = HlsTimelineNormalizer()
+        val first = normalizer.normalize("v", playlist(100, 100, 200.0, 100)).content
+        val second = normalizer.normalize("v", playlist(101, 101, 202.0, 101)).content
+        assertFalse("DISCONTINUITY" in first + second)
+    }
+
+    @Test
     fun aNewUpstreamVariantGetsAnIndependentTimeline() {
         val normalizer = HlsTimelineNormalizer()
         normalizer.normalize("old-url", playlist(900, 900, 1_800.0, 900))

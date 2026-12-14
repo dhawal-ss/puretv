@@ -115,9 +115,12 @@ class BackupStreamResolver(
         nowMs: Long,
         oauthToken: String? = null,
         budgetMs: Long = Long.MAX_VALUE,
+        /** Ask this one player type only (the backup already being served). */
+        onlyPlayerType: String? = null,
     ): BackupResult? = coroutineScope {
-        val answers = arrayOfNulls<BackupResult>(backupPlayerTypes.size)
-        val attempts = backupPlayerTypes.mapIndexed { index, playerType ->
+        val types = onlyPlayerType?.let { listOf(it) } ?: backupPlayerTypes
+        val answers = arrayOfNulls<BackupResult>(types.size)
+        val attempts = types.mapIndexed { index, playerType ->
             async {
                 tryPlayerType(channelLogin, playerType, targetResolution, targetFrameRate, nowMs, oauthToken)
                     ?.also { answers[index] = it }

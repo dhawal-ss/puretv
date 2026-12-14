@@ -57,15 +57,26 @@ class MediaPlaylistCleaner(
 ) {
     private val timeline = HlsTimelineNormalizer()
 
-    // Variants refreshed so far, oldest first, so a stream's first refresh can be told apart.
-    private val seenVariants = LinkedHashSet<String>()
+    /** What one variant URL was last served, so the next refresh can stay consistent with it. */
+    private class VariantState {
+        /** The backup player type being served, kept until it shows an ad or fails. */
+        var stickyBackup: String? = null
+        /** The session the last refresh was served from ([PRIMARY_SESSION] or a backup type). */
+        var lastSource: String? = null
+        var lastVerdict: AdVerdict = AdVerdict.CLEAN
+    }
 
-    /** True the first time [variantUrl] is cleaned (or after it aged out). */
+    // Insertion ordered, oldest first; bounded like the timeline state.
+    private val variants = LinkedHashMap<String, VariantState>()
+
+    /** [variantUrl]'s state, and whether this is its first refresh (or the first since it aged out). */
     @Synchronized
-    private fun firstRefresh(variantUrl: String): Boolean {
-        if (!seenVariants.add(variantUrl)) return false
-        while (seenVariants.size > MAX_VARIANTS) seenVariants.remove(seenVariants.first())
-        return true
+    private fun stateFor(variantUrl: String): Pair<VariantState, Boolean> {
+        variants[variantUrl]?.let { return it to false }
+        val state = VariantState()
+        variants[variantUrl] = state
+        while (variants.size > MAX_VARIANTS) variants.remove(variants.keys.first())
+        return state to true
     }
 
     enum class Strategy { CLEAN, BACKUP, STRIP, FAILED }
@@ -86,6 +97,15 @@ class MediaPlaylistCleaner(
         val verdict: AdVerdict = AdVerdict.CLEAN,
     )
 
+    /** Per-refresh inputs that do not change while a refresh is held. */
+    private class Refresh(
+        val channelLogin: String?,
+        val quality: VariantQuality?,
+        val forceAd: Boolean,
+        val singleRendition: Boolean,
+        val state: VariantState,
+    )
+
     /**
      * Cleans one media playlist. [variantUrl] is the URL the player asked for; it
      * keys the timeline state and is re-fetched while holding. Without both
@@ -104,14 +124,18 @@ class MediaPlaylistCleaner(
         isCancelled: () -> Boolean = { false },
         singleRendition: Boolean = false,
     ): Result {
-        val firstEntry = firstRefresh(variantUrl)
+        val (state, firstEntry) = stateFor(variantUrl)
         // Mint the backups now, so the first ad finds them ready.
         if (firstEntry && !channelLogin.isNullOrBlank()) backupStreamResolver.prewarm(channelLogin, nowMs())
-        var result = cleanOnce(raw, channelLogin, quality, forceAd, singleRendition, firstEntry)
+        val refresh = Refresh(channelLogin, quality, forceAd, singleRendition, state)
+        var result = cleanOnce(raw, refresh, firstEntry)
         if (holdEmptyWindows && result.strategy == Strategy.STRIP && segmentCount(result.content) == 0) {
-            result = hold(variantUrl, result, channelLogin, quality, forceAd, isCancelled, singleRendition)
+            result = hold(variantUrl, result, refresh, isCancelled)
         }
-        val normalized = timeline.normalize(variantUrl, result.content)
+        val source = result.backupPlayerType ?: PRIMARY_SESSION
+        state.lastSource = source
+        state.lastVerdict = result.verdict
+        val normalized = timeline.normalize(variantUrl, result.content, source)
         return result.copy(
             content = normalized.content,
             sequenceNormalized = normalized.sequenceNormalized,
@@ -119,46 +143,42 @@ class MediaPlaylistCleaner(
         )
     }
 
-    private suspend fun cleanOnce(
-        raw: String,
-        channelLogin: String?,
-        quality: VariantQuality?,
-        forceAd: Boolean,
-        singleRendition: Boolean,
-        firstEntry: Boolean,
-    ): Result {
-        if (!forceAd && !AdMarkers.containsAds(raw)) {
-            adBlockEngine.reportAdBlocked(channelLogin)
-            return Result(atLiveEdge(raw, singleRendition), Strategy.CLEAN)
-        }
+    private suspend fun cleanOnce(raw: String, refresh: Refresh, firstEntry: Boolean): Result {
+        val state = refresh.state
+        val channelLogin = refresh.channelLogin
+        val quality = refresh.quality
+        val primaryHasAds = refresh.forceAd || AdMarkers.containsAds(raw)
         // The simulation hook has a clean window count as partly ad.
-        val verdict = adBlockEngine.classify(raw).takeUnless { it == AdVerdict.CLEAN } ?: AdVerdict.PARTIAL
+        val verdict = when {
+            !primaryHasAds -> AdVerdict.CLEAN
+            else -> adBlockEngine.classify(raw).takeUnless { it == AdVerdict.CLEAN } ?: AdVerdict.PARTIAL
+        }
+
+        // Once a backup is serving, stay on it until it shows an ad or fails,
+        // even after the primary is clean again. Its live edge can sit a few
+        // seconds from the primary's, and every switch back and forth was a
+        // jump the player could see.
+        val sticky = state.stickyBackup
+        if (sticky != null && !channelLogin.isNullOrBlank() && quality != null) {
+            val kept = resolveBackup(channelLogin, quality, if (verdict == AdVerdict.FULL) fullWindowBudgetMs else partialWindowBudgetMs, sticky)
+            if (kept != null) return backupResult(kept, refresh, verdict)
+            state.stickyBackup = null
+        }
+
+        if (!primaryHasAds) {
+            adBlockEngine.reportAdBlocked(channelLogin)
+            return Result(atLiveEdge(raw, refresh, PRIMARY_SESSION), Strategy.CLEAN)
+        }
 
         if (!channelLogin.isNullOrBlank() && quality != null) {
             // An all-ad window (a pre-roll, or the stream just opened) has nothing
             // to play without a backup, so waiting longer for one is worth it. A
             // partial window still has content to serve while the backup lands.
             val budget = if (firstEntry || verdict == AdVerdict.FULL) fullWindowBudgetMs else partialWindowBudgetMs
-            // Cancellation has to get through here: caught as an error, a timeout
-            // once ended the wait but not the resolution, which then recorded every
-            // backup type as failed (see BackupStreamResolver).
-            val backup = attempt {
-                backupStreamResolver.resolveAdFreeMediaPlaylist(
-                    channelLogin = channelLogin,
-                    targetResolution = quality.resolution,
-                    targetFrameRate = quality.frameRate,
-                    nowMs = nowMs(),
-                    budgetMs = budget,
-                )
-            }
+            val backup = resolveBackup(channelLogin, quality, budget, only = null)
             if (backup != null) {
-                adBlockEngine.reportAdBlocked(channelLogin)
-                return Result(
-                    atLiveEdge(backup.mediaPlaylist, singleRendition),
-                    Strategy.BACKUP,
-                    backupPlayerType = backup.playerType,
-                    verdict = verdict,
-                )
+                state.stickyBackup = backup.playerType
+                return backupResult(backup, refresh, verdict)
             }
         }
 
@@ -166,7 +186,7 @@ class MediaPlaylistCleaner(
             val filtered = adBlockEngine.filterPlaylist(raw)
             adBlockEngine.reportFiltered(filtered, channelLogin)
             Result(
-                TwitchPrefetch.strip(filtered.content),
+                withoutStart(TwitchPrefetch.strip(filtered.content)),
                 Strategy.STRIP,
                 adSegmentsRemoved = filtered.adSegmentsRemoved,
                 verdict = verdict,
@@ -175,22 +195,63 @@ class MediaPlaylistCleaner(
             // Never pass ads off as success: the pill goes red, and the raw
             // playlist keeps playback alive instead of dead-ending.
             adBlockEngine.reportResolutionFailure(channelLogin)
-            Result(TwitchPrefetch.strip(raw), Strategy.FAILED, verdict = verdict)
+            Result(withoutStart(TwitchPrefetch.strip(raw)), Strategy.FAILED, verdict = verdict)
         }
     }
 
-    /** An ad-free playlist, reaching as close to live as the low-latency setting allows. */
-    private fun atLiveEdge(playlist: String, singleRendition: Boolean): String =
-        if (lowLatency()) TwitchPrefetch.liveEdge(playlist, promotePrefetch = singleRendition) else playlist
+    // Cancellation has to get through here: caught as an error, a timeout once
+    // ended the wait but not the resolution, which then recorded every backup
+    // type as failed (see BackupStreamResolver).
+    private suspend fun resolveBackup(channelLogin: String, quality: VariantQuality, budgetMs: Long, only: String?) =
+        attempt {
+            backupStreamResolver.resolveAdFreeMediaPlaylist(
+                channelLogin = channelLogin,
+                targetResolution = quality.resolution,
+                targetFrameRate = quality.frameRate,
+                nowMs = nowMs(),
+                budgetMs = budgetMs,
+                onlyPlayerType = only,
+            )
+        }
+
+    private fun backupResult(backup: BackupStreamResolver.BackupResult, refresh: Refresh, verdict: AdVerdict): Result {
+        adBlockEngine.reportAdBlocked(refresh.channelLogin)
+        return Result(
+            atLiveEdge(backup.mediaPlaylist, refresh, backup.playerType),
+            Strategy.BACKUP,
+            backupPlayerType = backup.playerType,
+            verdict = verdict,
+        )
+    }
+
+    /**
+     * An ad-free playlist, reaching as close to live as the low-latency setting
+     * allows. Prefetch hints are only promoted once the same session has served
+     * a clean window before: on the first refresh after a switch, or after an ad,
+     * a hint can still be an ad segment whose markers have not reached the window.
+     */
+    private fun atLiveEdge(playlist: String, refresh: Refresh, source: String): String {
+        if (!lowLatency()) return playlist
+        val last = refresh.state.lastSource
+        val settled = (last == null || last == source) && refresh.state.lastVerdict == AdVerdict.CLEAN
+        return TwitchPrefetch.liveEdge(playlist, promotePrefetch = refresh.singleRendition && settled)
+    }
+
+    /**
+     * Drops `#EXT-X-START` from a window that had ads. Twitch adds it during a
+     * pod to start the player at the top of the window, which is where the ad
+     * begins; once the ad is cut it would only start the player further from
+     * live than it needs to be.
+     */
+    private fun withoutStart(playlist: String): String =
+        if ("#EXT-X-START" !in playlist) playlist
+        else playlist.lines().filterNot { it.startsWith("#EXT-X-START") }.joinToString("\n")
 
     private suspend fun hold(
         variantUrl: String,
         emptyWindow: Result,
-        channelLogin: String?,
-        quality: VariantQuality?,
-        forceAd: Boolean,
+        refresh: Refresh,
         isCancelled: () -> Boolean,
-        singleRendition: Boolean,
     ): Result {
         val startedAt = nowMs()
         var latest = emptyWindow
@@ -202,7 +263,7 @@ class MediaPlaylistCleaner(
             // holding and let the player's own error handling take over.
             if (!response.status.isSuccess()) break
             val fresh = attempt { response.bodyAsText() } ?: continue
-            latest = cleanOnce(fresh, channelLogin, quality, forceAd, singleRendition, firstEntry = true)
+            latest = cleanOnce(fresh, refresh, firstEntry = true)
             if (segmentCount(latest.content) > 0) break
         }
         return latest.copy(heldMs = nowMs() - startedAt)
