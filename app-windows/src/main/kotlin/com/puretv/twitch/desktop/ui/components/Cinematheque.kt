@@ -27,16 +27,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -45,9 +50,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -403,16 +405,26 @@ class ChatRowActions(
     }
 }
 
-/** A row's latest layout, read only when it is clicked (no state, so scrolling writes nothing). */
-private class RowPlacement {
-    var coordinates: LayoutCoordinates? = null
+/**
+ * What a chat list shares with its rows: the row under the pointer and where a row sits
+ * in the window. One pointer handler on the list tracks both, so a row needs no hover
+ * coroutine, pointer handler or layout callback of its own. Chat rows arrive by the dozen
+ * every second, and each of those used to cost every row.
+ */
+@Stable
+class ChatRowHost(
+    private val hovered: State<String?>,
+    private val anchors: (ChatMessage) -> ChatRowAnchor?,
+) {
+    /** The id of the row under the pointer, or null. Reading it subscribes. */
+    val hoveredId: String? get() = hovered.value
 
-    fun anchor(message: ChatMessage): ChatRowAnchor? {
-        val coords = coordinates?.takeIf { it.isAttached } ?: return null
-        val bounds = coords.boundsInWindow()
-        return ChatRowAnchor(message, bounds.top.toInt(), bounds.bottom.toInt())
-    }
+    /** Where [message]'s row is in the window, for a user card to line up with; null when it is off screen. */
+    fun anchorOf(message: ChatMessage): ChatRowAnchor? = anchors(message)
 }
+
+/** Provided by a chat list for its rows; null outside one (the user card's own list). */
+val LocalChatRowHost = staticCompositionLocalOf<ChatRowHost?> { null }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -429,13 +441,15 @@ fun ChatMessageRow(
 ) {
     val c = PureTvTheme.colors
     val appearance = LocalChatAppearance.current
+    // Over the video the panel is see-through: a soft shadow keeps the words readable on any picture.
+    val shadow = if (appearance.overVideo) CHAT_TEXT_SHADOW else null
 
     // System rows (subs, raids, "chat cleared") carry no user identity, so render a
     // single centred, muted line and skip the whole badge/username/emote pipeline.
     if (message.isSystem) {
         Text(
             message.message,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(shadow = shadow),
             color = c.onSurfaceVariant,
             modifier = modifier
                 .fillMaxWidth()
@@ -452,39 +466,32 @@ fun ChatMessageRow(
     // Every row is its own rounded container rather than a flat line in a list. A
     // mention fills with the primary container so being pinged is legible at a
     // glance while scrolling; everything else stays transparent until hovered.
-    // The hover fill is instant on purpose: chat rows are created many times a second,
-    // and an animated colour per row is a state holder and a coroutine per message.
-    val rowInteraction = remember { MutableInteractionSource() }
-    val rowHovered by rowInteraction.collectIsHoveredAsState()
-    val rowFill = when {
-        message.mentionsSelf -> c.primaryContainer
-        rowHovered -> c.surfaceHigh
-        else -> Color.Transparent
-    }
-    val placement = remember { RowPlacement() }
+    // The hover fill is instant and drawn, not composed: the list says which row the
+    // pointer is over, and only the two rows whose fill changes redraw.
+    val host = LocalChatRowHost.current
+    val shape = PureTvTheme.shapes.mdShape
+    val mentionFill = c.primaryContainer
+    val hoverFill = c.surfaceHigh
     val rowModifier = modifier
         .fillMaxWidth()
-        .then(
-            if (actions == null) {
-                Modifier
-            } else {
-                Modifier
-                    .onPlaced { placement.coordinates = it }
-                    .contextMenu(actions = { actions.menuFor(message) { placement.anchor(message) } })
-            },
-        )
         // Lines from before the viewer joined (recent-messages history) sit back a little.
         .alpha(if (message.isHistory) CHAT_HISTORY_ALPHA else 1f)
-        .clip(PureTvTheme.shapes.mdShape)
-        .background(rowFill)
-        .hoverable(rowInteraction)
+        .drawBehind {
+            val fill = when {
+                message.mentionsSelf -> mentionFill
+                host != null && host.hoveredId == message.id -> hoverFill
+                else -> return@drawBehind
+            }
+            drawOutline(shape.createOutline(size, layoutDirection, this), fill)
+        }
         .padding(horizontal = if (appearance.compact) 8.dp else 12.dp, vertical = if (appearance.compact) 2.dp else 7.dp)
-    Column(modifier = rowModifier) {
+    Box(modifier = rowModifier) {
+    Column(Modifier.fillMaxWidth()) {
         val parentName = message.replyParentDisplayName
         if (parentName != null && showAuthor) {
             Text(
                 "replying to @" + parentName,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(shadow = shadow),
                 color = c.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -498,11 +505,14 @@ fun ChatMessageRow(
         ) {
         if (showTimestamps) {
             val ts = remember(message.timestamp) { formatClock(message.timestamp) }
-            Text(ts, style = PureTvType.dataSmall, color = c.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.padding(end = 2.dp))
+            Text(ts, style = PureTvType.dataSmall.copy(shadow = shadow), color = c.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.padding(end = 2.dp))
         }
         val badgeIndex = LocalBadgeIndex.current
-        val resolvedBadges = if (badgeIndex === BadgeIndex.EMPTY || !showAuthor) emptyList()
+        // Resolved once per row: this ran again on every recomposition of every row.
+        val resolvedBadges = remember(message.badges, badgeIndex, showAuthor) {
+            if (badgeIndex === BadgeIndex.EMPTY || !showAuthor) emptyList()
             else message.badges.mapNotNull { badgeIndex.resolve(it.setId, it.version) }
+        }
         if (!appearance.showBadges || !showAuthor) {
             // Badges turned off in Settings > Chat: name and message only.
         } else if (resolvedBadges.isNotEmpty()) {
@@ -528,22 +538,23 @@ fun ChatMessageRow(
         }
         // A click on the name opens their user card.
         val openCard = actions?.onOpenUserCard
-        val nameModifier = if (openCard == null) {
+        val nameModifier = if (openCard == null || host == null) {
             Modifier
         } else {
             Modifier
                 .pointerHoverIcon(PointerIcon.Hand)
                 .clickable(interactionSource = null, indication = null, onClickLabel = "Show user card") {
-                    placement.anchor(message)?.let(openCard)
+                    host.anchorOf(message)?.let(openCard)
                 }
         }
+        val nameStyle = MaterialTheme.typography.labelLarge.copy(shadow = shadow)
         if (!showAuthor) {
             // The user card's list: the time and the words only.
         } else if (paintedName != null) {
             Text(
                 paintedName,
                 color = nameColor,
-                style = MaterialTheme.typography.labelLarge,
+                style = nameStyle,
                 fontWeight = FontWeight.Bold,
                 modifier = nameModifier,
             )
@@ -551,7 +562,7 @@ fun ChatMessageRow(
             Text(
                 message.displayName,
                 color = nameColor,
-                style = MaterialTheme.typography.labelLarge,
+                style = nameStyle,
                 fontWeight = FontWeight.Bold,
                 modifier = nameModifier,
             )
@@ -563,14 +574,15 @@ fun ChatMessageRow(
             Text(
                 "<message deleted>",
                 color = c.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(shadow = shadow),
                 fontStyle = FontStyle.Italic,
             )
         } else {
+            val bodyStyle = MaterialTheme.typography.bodyLarge.copy(shadow = shadow)
             val parts = message.parsedParts.ifEmpty { listOf(MessagePart.Text(message.message)) }
             parts.forEach { part ->
                 when (part) {
-                    is MessagePart.Text -> Text(part.content, color = c.onSurface, style = MaterialTheme.typography.bodyLarge)
+                    is MessagePart.Text -> Text(part.content, color = c.onSurface, style = bodyStyle)
                     is MessagePart.TwitchEmote -> StackedEmote(
                         "https://static-cdn.jtvnw.net/emoticons/v2/${part.id}/default/dark/2.0",
                         part.name,
@@ -587,25 +599,38 @@ fun ChatMessageRow(
                 }
             }
         }
-        // Only a real Twitch message takes a reply: not our own echoed lines (no Twitch
-        // id yet) nor a deleted one. Twitch refuses any other parent id.
-        val onReply = actions?.onReply
-        if (onReply != null && message.canReplyTo()) {
-            IconButton(
-                onClick = { onReply(message) },
-                modifier = Modifier.size(18.dp),
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.Reply,
-                    contentDescription = "Reply",
-                    tint = c.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
         }
+    }
+        // Only a real Twitch message takes a reply: not our own echoed lines (no Twitch
+        // id yet) nor a deleted one. Twitch refuses any other parent id. Shown on the
+        // row under the pointer only, floating in its corner, so it never reflows the line.
+        val onReply = actions?.onReply
+        if (onReply != null && host != null && message.canReplyTo()) {
+            val showReply by remember(host, message.id) { derivedStateOf { host.hoveredId == message.id } }
+            if (showReply) ReplyChip(onClick = { onReply(message) }, modifier = Modifier.align(Alignment.TopEnd))
         }
     }
 }
+
+/** The small Reply button on the hovered row. */
+@Composable
+private fun ReplyChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = PureTvTheme.colors
+    Box(
+        modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(c.surfaceHighest)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClickLabel = "Reply", onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = "Reply", tint = c.onSurfaceVariant, modifier = Modifier.size(16.dp))
+    }
+}
+
+/** Behind chat text over the video, so it reads over bright and busy pictures alike. */
+private val CHAT_TEXT_SHADOW = Shadow(Color.Black.copy(alpha = 0.8f), Offset(0f, 1f), blurRadius = 3f)
 
 @Composable
 private fun ChatBadge(text: String, bg: Color, fg: Color) {

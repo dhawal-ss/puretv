@@ -11,6 +11,8 @@ data class ChatAppearance(
     val showTimestamps: Boolean = false,
     val showBadges: Boolean = true,
     val compact: Boolean = false,
+    /** The panel floats see-through over the video: text gets a shadow to stay readable. */
+    val overVideo: Boolean = false,
 )
 
 val LocalChatAppearance = staticCompositionLocalOf { ChatAppearance() }

@@ -54,6 +54,20 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyListItemInfo
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import com.puretv.twitch.desktop.ui.components.ChatRowHost
+import com.puretv.twitch.desktop.ui.components.LocalChatRowHost
+import com.puretv.twitch.desktop.ui.components.LocalContextMenuHost
+import com.puretv.twitch.desktop.ui.components.MenuRequest
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -1459,15 +1473,64 @@ internal fun ChatMessageList(
         }
     }
 
+    // One pointer handler for the whole list instead of one per row: where the pointer is
+    // (list pixels), which row that is, and right-clicks. Scrolling and new rows move the
+    // row under a still pointer, so the hovered row is worked out from both.
+    var pointerY by remember { mutableStateOf<Float?>(null) }
+    val listCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val hovered = remember(listState) {
+        derivedStateOf { pointerY?.let { y -> rowAt(listState, y)?.key as? String } }
+    }
+    val latestMessages by rememberUpdatedState(messages)
+    val latestActions by rememberUpdatedState(actions)
+    val rowHost = remember(listState) {
+        ChatRowHost(hovered) { message ->
+            val coords = listCoords[0]?.takeIf { it.isAttached } ?: return@ChatRowHost null
+            val info = listState.layoutInfo
+            val item = info.visibleItemsInfo.firstOrNull { it.key == message.id } ?: return@ChatRowHost null
+            val top = coords.positionInWindow().y + item.offset - info.viewportStartOffset
+            ChatRowAnchor(message, top.toInt(), (top + item.size).toInt())
+        }
+    }
+    val menuHost = LocalContextMenuHost.current
+
     Box(modifier) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp)
+                .onPlaced { listCoords[0] = it }
+                .pointerInput(listState, menuHost) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val position = event.changes.firstOrNull()?.position
+                            when (event.type) {
+                                PointerEventType.Exit -> pointerY = null
+                                PointerEventType.Move, PointerEventType.Enter, PointerEventType.Scroll -> pointerY = position?.y
+                                PointerEventType.Press -> {
+                                    val acts = latestActions
+                                    if (!event.buttons.isSecondaryPressed || acts == null || menuHost == null || position == null) continue
+                                    val id = rowAt(listState, position.y)?.key as? String ?: continue
+                                    val message = latestMessages.firstOrNull { it.id == id } ?: continue
+                                    val shown = acts.menuFor(message) { rowHost.anchorOf(message) }
+                                    if (shown.isEmpty()) continue
+                                    val origin = listCoords[0]?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
+                                    menuHost.show(MenuRequest(origin + position, shown))
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        }
+                    }
+                },
             verticalArrangement = Arrangement.spacedBy(2.dp),
             contentPadding = PaddingValues(vertical = 14.dp),
         ) {
-            items(messages, key = { it.id }) {
-                ChatMessageRow(message = it, actions = actions, namePaint = namePaints[it.userId])
+            items(messages, key = { it.id }, contentType = { if (it.isSystem) 1 else 0 }) {
+                CompositionLocalProvider(LocalChatRowHost provides rowHost) {
+                    ChatMessageRow(message = it, actions = actions, namePaint = namePaints[it.userId])
+                }
             }
         }
         // Twitch parity: paused while scrolled up. Clicking snaps to the bottom and resumes
@@ -1498,6 +1561,13 @@ internal fun ChatMessageList(
             }
         }
     }
+}
+
+/** The visible row at [y] pixels from the top of the list, or null between or past rows. */
+private fun rowAt(listState: LazyListState, y: Float): LazyListItemInfo? {
+    val info = listState.layoutInfo
+    val at = y.toInt() + info.viewportStartOffset
+    return info.visibleItemsInfo.firstOrNull { at >= it.offset && at < it.offset + it.size }
 }
 
 /**
