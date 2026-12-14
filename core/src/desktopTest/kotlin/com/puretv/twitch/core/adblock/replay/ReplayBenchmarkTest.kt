@@ -509,9 +509,9 @@ class ReplayBenchmarkTest {
          * deleted by the change that fixes it.
          */
         val KNOWN_GAPS: Set<String> = gaps(
-            "ad_segments_leaked" to "backup_flaky_403/desktop backup_gets_its_own_ad/desktop backup_media_hangs/desktop long_session/desktop midroll_backup_clean/desktop midroll_backup_lags_4s/desktop midroll_daterange_scrolls_out/desktop midroll_no_backup/desktop midroll_titles_only/desktop six_spot_midroll/desktop",
+            "ad_segments_leaked" to "backup_flaky_403/desktop backup_gets_its_own_ad/desktop backup_media_hangs/desktop midroll_backup_clean/desktop midroll_backup_lags_4s/desktop midroll_daterange_scrolls_out/desktop midroll_no_backup/desktop midroll_titles_only/desktop six_spot_midroll/desktop",
             "empty_playlists" to "backup_media_hangs/desktop entry_mix/desktop midroll_daterange_scrolls_out/desktop midroll_no_backup/desktop midroll_titles_only/desktop preroll_no_clean_backup/desktop preroll_unknown_titles/desktop",
-            "unmarked_source_switches" to "backup_flaky_403/desktop backup_flaky_403/exoplayer backup_gets_its_own_ad/desktop backup_gets_its_own_ad/exoplayer entry_mix/desktop entry_mix/exoplayer long_session/desktop long_session/exoplayer midroll_backup_clean/desktop midroll_backup_clean/exoplayer midroll_backup_lags_4s/desktop midroll_backup_lags_4s/exoplayer midroll_daterange_scrolls_out/exoplayer midroll_no_backup/exoplayer preroll_backup_clean/desktop preroll_backup_clean/exoplayer six_spot_midroll/desktop six_spot_midroll/exoplayer slow_first_backup_mint/desktop slow_first_backup_mint/exoplayer",
+            "unmarked_source_switches" to "backup_flaky_403/desktop backup_flaky_403/exoplayer backup_gets_its_own_ad/desktop backup_gets_its_own_ad/exoplayer entry_mix/desktop entry_mix/exoplayer midroll_backup_clean/desktop midroll_backup_clean/exoplayer midroll_backup_lags_4s/desktop midroll_backup_lags_4s/exoplayer midroll_daterange_scrolls_out/exoplayer midroll_no_backup/exoplayer preroll_backup_clean/desktop preroll_backup_clean/exoplayer six_spot_midroll/desktop six_spot_midroll/exoplayer slow_first_backup_mint/desktop slow_first_backup_mint/exoplayer",
             "content_segments_dropped" to "backup_media_hangs/desktop backup_media_hangs/exoplayer",
             "longest_stall_ms" to "backup_media_hangs/desktop backup_media_hangs/exoplayer",
         )

@@ -1,5 +1,6 @@
 package com.puretv.twitch.core.adblock
 
+import com.puretv.twitch.core.stream.PlayerTypeOrder
 import com.puretv.twitch.core.stream.StreamResolver
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
@@ -48,13 +49,10 @@ class BackupStreamResolver(
     private val httpClient: HttpClient,
     private val streamResolver: StreamResolver,
     /**
-     * Player types to try, in order. Every app now resolves its PRIMARY stream as
-     * [com.puretv.twitch.core.stream.StreamResolver.PRIMARY_PLAYER_TYPE]
-     * (`popout`), so trying `popout` again here would only re-ask the session
-     * that just served the ad. `embed` is the usual clean alternative; `site`
-     * (the web player) is a last try. Both deliver Source quality on the default
-     * `web` platform, so they need no GQL hash or variable changes. `autoplay` is
-     * left out: it needs `platform=android` and only yields 360p.
+     * Player types to try, in order of preference ([PlayerTypeOrder.BACKUPS]).
+     * Never the primary's own type, which would only re-ask the session that
+     * just served the ad. All of them deliver Source quality on the default
+     * `web` platform, so they need no GQL hash or variable changes.
      */
     private val backupPlayerTypes: List<String> = DEFAULT_BACKUP_PLAYER_TYPES,
     private val cacheTtlMs: Long = 90_000,
@@ -198,7 +196,7 @@ class BackupStreamResolver(
 
     companion object {
         /** The backup order every app ships with (see the constructor). */
-        val DEFAULT_BACKUP_PLAYER_TYPES: List<String> = listOf("embed", "site")
+        val DEFAULT_BACKUP_PLAYER_TYPES: List<String> = PlayerTypeOrder.BACKUPS
     }
 }
 

@@ -1,6 +1,7 @@
 package com.puretv.twitch.core.adblock
 
 import com.puretv.twitch.core.CallCounter
+import com.puretv.twitch.core.stream.PlayerTypeOrder
 import com.puretv.twitch.core.stream.StreamResolver
 import com.puretv.twitch.core.stream.TwitchGqlClient
 import io.ktor.client.HttpClient
@@ -199,7 +200,7 @@ class MediaPlaylistCleanerTest {
             )
 
             assertEquals(MediaPlaylistCleaner.Strategy.BACKUP, result.strategy)
-            assertEquals("embed", result.backupPlayerType)
+            assertEquals(PlayerTypeOrder.BACKUPS.first(), result.backupPlayerType)
             assertFalse(AdMarkers.containsAds(result.content))
             assertEquals(AdBlockStatus.AD_BLOCKED, engine.status.value)
         }

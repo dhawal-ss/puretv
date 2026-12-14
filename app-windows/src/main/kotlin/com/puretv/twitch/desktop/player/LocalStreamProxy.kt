@@ -263,9 +263,9 @@ class LocalStreamProxy(
 
     // Test hook (see GET /simulate): when true, EVERY variant is treated as if
     // it contained an ad, forcing the backup player-type swap so the whole path
-    // (embed/popout token mint → master fetch → same-quality match → clean
+    // (backup token mint → master fetch → same-quality match → clean
     // check → serve) can be exercised live without waiting for a real midroll.
-    // Mirrors vaft's window.simulateAds().
+    // The same idea as a browser blocker's ad-simulation switch.
     private val simulateAds = AtomicBoolean(false)
 
     // The ad-blocking rules shared with the phone and TV apps. VLC copes with an
@@ -415,7 +415,7 @@ class LocalStreamProxy(
                 // SECTION 4 IN PRACTICE — every variant (per-quality media) playlist
                 // VLC requests comes through here. When it contains a stitched ad we
                 // first try the BACKUP PLAYER-TYPE SWAP (Section 4.1): fetch the same
-                // quality from an `embed`/`popout` manifest and, if that one is clean,
+                // quality from a backup player type's manifest and, if that one is clean,
                 // serve it verbatim — seamless, no stall. Only if every backup is also
                 // ad-showing do we fall back to ManifestRewriter stripping (Section 4.3,
                 // which freezes through the ad). Clean playlists pass straight through.
@@ -526,7 +526,7 @@ class LocalStreamProxy(
                 //   http://localhost:7979/simulate?ads=on   (then watch /diag)
                 //   http://localhost:7979/simulate?ads=off
                 // With it on, variant_backup_swaps should climb and playback
-                // should keep going (we serve the clean embed/popout playlist).
+                // should keep going (we serve the clean backup playlist).
                 get("/simulate") {
                     when (call.request.queryParameters["ads"]?.lowercase()) {
                         "on", "true", "1" -> simulateAds.set(true)
@@ -768,7 +768,7 @@ class LocalStreamProxy(
                 "variant_timeline_segments_trimmed > 0 means overlapping backup segments were removed to keep the served timeline monotonic.",
                 "variant_ad_segments_stripped > 0 means every backup player type was also showing the ad, so ad segments were removed and HLS sequence metadata was repaired.",
                 "variant_fetches grows at roughly 1/sec per active stream once VLC settles, since live variants refresh every 2s.",
-                "the primary stream is resolved with playerType='popout', which is targeted with far fewer ads than the default 'site' web player — many streams never trigger a swap at all."
+                "the primary stream is resolved with playerType='${StreamResolver.PRIMARY_PLAYER_TYPE}', which Twitch targets with far fewer ads than the default 'site' web player, so many streams never trigger a swap at all."
             ]
         }
         """.trimIndent()

@@ -43,8 +43,8 @@ class TwitchGqlClient(
 
     /**
      * @param playerType the GQL `playerType` Twitch fingerprints for ad targeting.
-     *   `"site"` (the web player) gets the most ads; `"popout"`/`"embed"` get far
-     *   fewer or none. The ad-block backup-swap (see `BackupStreamResolver`) calls
+     *   `"site"` (the web player) gets the most ads; `"embed"` and the others in
+     *   [PlayerTypeOrder] get far fewer or none. The ad-block backup-swap (see `BackupStreamResolver`) calls
      *   this repeatedly with different player types to find an ad-free manifest —
      *   this is the single most effective lever for actually removing Twitch ads.
      */
