@@ -1,5 +1,6 @@
 package com.puretv.twitch.desktop.ui.screens
 
+import javax.swing.SwingUtilities
 import androidx.compose.runtime.State
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
@@ -324,6 +325,18 @@ private fun StreamScreen(
     val overlaySupported = remember(myWindow) { myWindow != null && VideoOverlay.supportedOn(myWindow) }
     val chatOverVideo = ChatLayout.overVideo(ChatPlacement.parse(appSettings.desktopChatPlacement), mode, overlaySupported)
     val latestChatOverVideo = rememberUpdatedState(chatOverVideo)
+
+    // Typing in chat over the video makes its window the active one. The player's keys work
+    // from there too (see AppWindows.handlesKeys), but once the viewer is done typing the
+    // main window gets activation back, so everything that follows it (its own key
+    // handlers, focus checks) is as before.
+    fun returnKeysToPlayer() {
+        val main = myWindow ?: return
+        SwingUtilities.invokeLater {
+            val active = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
+            if (active != null && active !== main && active.owner === main) main.toFront()
+        }
+    }
 
     // O, and the float and dock buttons on chat: over the video or beside it. Chat opens
     // if it was closed, since asking where it should be is asking to see it.
@@ -774,6 +787,7 @@ private fun StreamScreen(
                             overVideo = true,
                             showHeader = headerShown,
                             onTogglePlacement = ::toggleChatPlacement,
+                            onComposerBlur = ::returnKeysToPlayer,
                             modifier = panelModifier,
                         )
                     }
@@ -797,6 +811,16 @@ private fun StreamScreen(
                 },
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onToggleFullscreen = toggleFullscreen,
+                // A click on the picture while typing in chat leaves the box rather than pausing.
+                onVideoPress = {
+                    if (chatInputFocused) {
+                        composer.blur()
+                        returnKeysToPlayer()
+                        true
+                    } else {
+                        false
+                    }
+                },
                 topBar = { topBar(true) },
                 notices = { if (floatBars) playerPanels() },
                 controls = { playbackControls(true) },
@@ -1035,6 +1059,8 @@ private fun StreamChatPanel(
     showHeader: Boolean = true,
     /** Floats chat over the video, or docks it beside; null hides the button. */
     onTogglePlacement: (() -> Unit)? = null,
+    /** Esc left the composer. */
+    onComposerBlur: () -> Unit = {},
 ) {
     val chat by viewModel.chat.collectAsState()
     val c = PureTvTheme.colors
@@ -1163,6 +1189,7 @@ private fun StreamChatPanel(
             onRequestSignIn = onRequestSignIn,
             requests = composer,
             containerColor = card,
+            onBlur = onComposerBlur,
         )
     }
 }
@@ -1767,10 +1794,21 @@ private fun rowAt(listState: LazyListState, y: Float): LazyListItemInfo? {
  * Lets the chat panel write into the composer it does not own and focus it: Mention puts
  * `@name ` at the cursor, Reply just focuses the box. Requests made while the composer is
  * not shown (signed out) are dropped.
+ *
+ * It also holds what is typed, so the text survives the composer being rebuilt somewhere
+ * else (chat moving over the video or back beside it), and lets the screen take the focus
+ * out of the box (a click on the video).
  */
 @Stable
 class ComposerRequests {
     internal val requests = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    internal val blurs = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    internal val draft = mutableStateOf(TextFieldValue(""))
+
+    /** Takes the focus out of the box, so the keys reach the player again. */
+    fun blur() {
+        blurs.tryEmit(Unit)
+    }
 
     /** Inserts [text] at the cursor (space-padded, as a picked emote is) and focuses the box. */
     fun insert(text: String) {
@@ -1798,6 +1836,8 @@ internal fun ChatInputBar(
     requests: ComposerRequests? = null,
     /** Behind the composer; see-through when chat floats over the video. */
     containerColor: Color = PureTvTheme.colors.surfaceContainer,
+    /** Esc took the focus out of the box. */
+    onBlur: () -> Unit = {},
 ) {
     val c = PureTvTheme.colors
 
@@ -1833,12 +1873,18 @@ internal fun ChatInputBar(
         return
     }
 
-    var value by remember { mutableStateOf(TextFieldValue("")) }
+    val ownDraft = remember { mutableStateOf(TextFieldValue("")) }
+    var value by (requests?.draft ?: ownDraft)
     var pickerOpen by remember { mutableStateOf(false) }
     var fieldFocused by remember { mutableStateOf(false) }
     // The emote picker's search box is a second text input in the chat column.
     var searchFocused by remember { mutableStateOf(false) }
     val fieldFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val latestBlur by rememberUpdatedState(onBlur)
+    LaunchedEffect(requests, focusManager) {
+        requests?.blurs?.collect { focusManager.clearFocus(force = true) }
+    }
     LaunchedEffect(requests) {
         requests?.requests?.collect { text ->
             if (text.isNotEmpty()) {
@@ -2056,6 +2102,18 @@ internal fun ChatInputBar(
                             // (Shift+Tab back), see composerKeyAction and tabComplete.
                             .onPreviewKeyEvent { ev ->
                                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                // Esc closes the emote picker first, then leaves the box, so the
+                                // player's keys work again and a second Esc leaves fullscreen.
+                                // Enter sends and keeps the focus, for the next line.
+                                if (ev.key == Key.Escape) {
+                                    if (pickerOpen) {
+                                        pickerOpen = false
+                                    } else {
+                                        focusManager.clearFocus(force = true)
+                                        latestBlur()
+                                    }
+                                    return@onPreviewKeyEvent true
+                                }
                                 val isEnter = ev.key == Key.Enter || ev.key == Key.NumPadEnter
                                 when (composerKeyAction(isEnter, ev.key == Key.Tab, suggestions.isNotEmpty() || cycling != null)) {
                                     ComposerKeyAction.SEND -> { submit(); true }

@@ -313,7 +313,9 @@ private const val BUFFERING_SPINNER_DELAY_MS = 450L
  * [controlsVisible] and hidden with the pointer otherwise.
  *
  * [onActivity] runs on any pointer movement over the video; [onHold] reports the pointer
- * resting on the bars, which keeps them up.
+ * resting on the bars, which keeps them up. [onVideoPress] sees a click on the picture
+ * first and returns true when it dealt with it (leaving chat, closing a menu), so the
+ * click does not also play or pause.
  */
 @Composable
 fun BoxScope.PlayerOverlayContent(
@@ -325,6 +327,7 @@ fun BoxScope.PlayerOverlayContent(
     onHold: (Boolean) -> Unit,
     onTogglePlayPause: () -> Unit,
     onToggleFullscreen: () -> Unit,
+    onVideoPress: () -> Boolean = { false },
     topBar: @Composable () -> Unit,
     notices: @Composable ColumnScope.() -> Unit,
     controls: @Composable () -> Unit,
@@ -332,6 +335,7 @@ fun BoxScope.PlayerOverlayContent(
     val latestActivity by rememberUpdatedState(onActivity)
     val latestToggle by rememberUpdatedState(onTogglePlayPause)
     val latestFullscreen by rememberUpdatedState(onToggleFullscreen)
+    val latestVideoPress by rememberUpdatedState(onVideoPress)
     // The icon that answers a click: which one is decided when the click lands.
     var flashIcon by remember { mutableStateOf<ImageVector?>(null) }
     var flashes by remember { mutableIntStateOf(0) }
@@ -364,6 +368,10 @@ fun BoxScope.PlayerOverlayContent(
                 var playingBeforeTap = false
                 detectTapGestures(
                     onTap = {
+                        if (latestVideoPress()) {
+                            lastTapMs = Long.MIN_VALUE
+                            return@detectTapGestures
+                        }
                         val now = System.currentTimeMillis()
                         if (lastTapMs != Long.MIN_VALUE && now - lastTapMs <= viewConfiguration.doubleTapTimeoutMillis) {
                             lastTapMs = Long.MIN_VALUE
