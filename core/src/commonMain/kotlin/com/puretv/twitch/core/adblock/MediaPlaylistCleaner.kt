@@ -66,6 +66,8 @@ class MediaPlaylistCleaner(
         val heldMs: Long = 0,
         val sequenceNormalized: Boolean = false,
         val segmentsTrimmed: Int = 0,
+        /** How much of the upstream window was ad, before any swap or strip. */
+        val verdict: AdVerdict = AdVerdict.CLEAN,
     )
 
     /**
@@ -109,6 +111,8 @@ class MediaPlaylistCleaner(
             adBlockEngine.reportAdBlocked(channelLogin)
             return Result(atLiveEdge(raw, singleRendition), Strategy.CLEAN)
         }
+        // The simulation hook has a clean window count as partly ad.
+        val verdict = adBlockEngine.classify(raw).takeUnless { it == AdVerdict.CLEAN } ?: AdVerdict.PARTIAL
 
         if (!channelLogin.isNullOrBlank() && quality != null) {
             // The timeout has to reach withTimeoutOrNull as a cancellation. Caught
@@ -131,6 +135,7 @@ class MediaPlaylistCleaner(
                     atLiveEdge(backup.mediaPlaylist, singleRendition),
                     Strategy.BACKUP,
                     backupPlayerType = backup.playerType,
+                    verdict = verdict,
                 )
             }
         }
@@ -138,12 +143,17 @@ class MediaPlaylistCleaner(
         return try {
             val filtered = adBlockEngine.filterPlaylist(raw)
             adBlockEngine.reportFiltered(filtered, channelLogin)
-            Result(TwitchPrefetch.strip(filtered.content), Strategy.STRIP, adSegmentsRemoved = filtered.adSegmentsRemoved)
+            Result(
+                TwitchPrefetch.strip(filtered.content),
+                Strategy.STRIP,
+                adSegmentsRemoved = filtered.adSegmentsRemoved,
+                verdict = verdict,
+            )
         } catch (t: Throwable) {
             // Never pass ads off as success: the pill goes red, and the raw
             // playlist keeps playback alive instead of dead-ending.
             adBlockEngine.reportResolutionFailure(channelLogin)
-            Result(TwitchPrefetch.strip(raw), Strategy.FAILED)
+            Result(TwitchPrefetch.strip(raw), Strategy.FAILED, verdict = verdict)
         }
     }
 

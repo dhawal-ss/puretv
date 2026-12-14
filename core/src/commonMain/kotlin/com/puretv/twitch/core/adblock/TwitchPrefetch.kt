@@ -19,10 +19,17 @@ package com.puretv.twitch.core.adblock
  * and keep stepping the quality down.
  *
  * Never during an ad: a prefetched segment can be an ad segment the ad markers
- * have not caught up with yet, which is why vaft drops these lines whenever it
- * strips ads ([strip]).
+ * have not caught up with yet, which is why these lines are dropped whenever
+ * ads are stripped ([strip]).
  */
 object TwitchPrefetch {
+    /**
+     * The title of a segment [promote] made from a hint. Not `live`: we only know
+     * the URI, not whether Twitch will list it as content or as an ad, so the
+     * ad detector must not read our guess as Twitch saying "content".
+     */
+    const val PROMOTED_TITLE = "prefetch"
+
     private const val TAG = "#EXT-X-TWITCH-PREFETCH:"
     private const val TARGET_DURATION = "#EXT-X-TARGETDURATION:"
 
@@ -56,7 +63,7 @@ object TwitchPrefetch {
         return lines.flatMap { line ->
             if (!line.startsWith(TAG)) return@flatMap listOf(line)
             val uri = line.removePrefix(TAG).trim()
-            if (uri.isEmpty() || uri in listed) emptyList() else listOf("#EXTINF:$duration,live", uri)
+            if (uri.isEmpty() || uri in listed) emptyList() else listOf("#EXTINF:$duration,$PROMOTED_TITLE", uri)
         }.joinToString("\n")
     }
 

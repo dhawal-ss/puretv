@@ -187,8 +187,52 @@ class AdBlockEngine(
      * ~2 seconds). Cheap, synchronous, no network — pure text filtering so it
      * can run on the player's polling thread without adding latency.
      */
-    fun filterPlaylist(playlistContent: String): FilteredPlaylist {
-        val filtered = rewriter.filter(playlistContent)
+    fun filterPlaylist(playlistContent: String): FilteredPlaylist = strip(playlistContent).filtered
+
+    /**
+     * How much of [playlist]'s window is ad, segment by segment: CLEAN when no
+     * segment is, FULL when every one is (an all-ad pre-roll window, where
+     * stripping leaves nothing to play), PARTIAL otherwise.
+     */
+    fun classify(playlist: String): AdVerdict {
+        if (!AdMarkers.containsAds(playlist)) return AdVerdict.CLEAN
+        val ads = strip(playlist).adSegments
+        return when {
+            ads.isNotEmpty() && ads.all { it } -> AdVerdict.FULL
+            ads.any { it } -> AdVerdict.PARTIAL
+            else -> AdVerdict.CLEAN
+        }
+    }
+
+    private class Stripped(val filtered: FilteredPlaylist, val adSegments: List<Boolean>)
+
+    /**
+     * Decides each segment, then strips the ad ones. A segment's `#EXTINF` title
+     * decides it when it has one (Twitch titles content `live` and ads anything
+     * else); an untitled segment goes by the markers, through the DATERANGE and
+     * duration bookkeeping in [ManifestRewriter.filter]. Titles catch the pods the
+     * markers miss (a DATERANGE that scrolled out, or never came) and stop a
+     * miscounted pod duration from eating content. When both agree, the marker
+     * pass's output is used as is.
+     */
+    private fun strip(playlist: String): Stripped {
+        val removedByMarkers = HashSet<Int>()
+        val markerPass = markerFilter(playlist, removedByMarkers)
+        val titles = AdMarkers.segmentTitles(playlist)
+        val isAd = titles.mapIndexed { index, title ->
+            when (title) {
+                AdMarkers.Title.AD -> true
+                AdMarkers.Title.CONTENT -> false
+                AdMarkers.Title.UNKNOWN -> index in removedByMarkers
+            }
+        }
+        val agrees = isAd.indices.all { isAd[it] == (it in removedByMarkers) }
+        val filtered = if (agrees) markerPass else rewriter.stripSegments(playlist, isAd)
+        return Stripped(filtered, isAd)
+    }
+
+    private fun markerFilter(playlistContent: String, removed: MutableSet<Int>): FilteredPlaylist {
+        val filtered = rewriter.filter(playlistContent, assumeStartInAdBreak = false, removedIndexes = removed)
         // Fail-safe (audit AD-1, Rule #5 "a stream playing with ads is a failure
         // state"): the normal pass starts in content, so a pod whose OPENING marker
         // has scrolled out of the live window leaks its leading (mid-pod) segments
@@ -200,10 +244,13 @@ class AdBlockEngine(
         //       return-to-content discontinuity — `adSegmentsRemoved == 0` alone
         //       misses this, so the leading tail leaked. Preferring a brief
         //       over-strip to a played ad is exactly Rule #5.
-        if (AdMarkers.containsAds(playlistContent) &&
+        // Markers only: a title-only pod is decided per segment in [strip], and
+        // assuming a mid-pod start there would eat the content ahead of it.
+        if (AdMarkers.hasMarkers(playlistContent) &&
             (filtered.adSegmentsRemoved == 0 || startsWithUnmarkedAdTail(playlistContent))
         ) {
-            return rewriter.filter(playlistContent, assumeStartInAdBreak = true)
+            removed.clear()
+            return rewriter.filter(playlistContent, assumeStartInAdBreak = true, removedIndexes = removed)
         }
         return filtered
     }

@@ -20,7 +20,7 @@ class TwitchPrefetchTest {
             listOf("seg-7231", "seg-7232", "seg-7233", "seg-7234", "seg-7235", "seg-7236"),
             uris(promoted),
         )
-        assertTrue(promoted.endsWith("#EXTINF:2.000,live\nhttps://cdn.invalid/seg-7236\n"), promoted)
+        assertTrue(promoted.endsWith("#EXTINF:2.000,prefetch\nhttps://cdn.invalid/seg-7236\n"), promoted)
         // Headers and the listed segments are untouched.
         assertTrue(promoted.startsWith(FIRST.substringBefore("#EXT-X-TWITCH-PREFETCH")))
     }
