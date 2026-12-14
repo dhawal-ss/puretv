@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import com.puretv.twitch.desktop.ui.components.liveThumbnailUrl
 import com.puretv.twitch.desktop.ui.components.AnimatedCountText
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -257,7 +258,7 @@ private fun CategoryStreamCard(stream: StreamInfo, onClick: () -> Unit, modifier
     ExpressiveCard(onClick = onClick, modifier = modifier.fillMaxWidth().prewarmStreamOnHover(stream.userLogin).channelWindowMenu(stream.userLogin, true)) {
         Column {
             Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shapes.thumbShape)) {
-                val thumbUrl = stream.thumbnailUrl.replace("{width}", "440").replace("{height}", "248")
+                val thumbUrl = liveThumbnailUrl(stream.thumbnailUrl, 440, 248)
                 CoverImage(imageUrl = thumbUrl, seed = stream.userName, contentDescription = stream.title, modifier = Modifier.fillMaxSize())
                 LivePill(modifier = Modifier.align(Alignment.TopStart).padding(10.dp))
                 Text(

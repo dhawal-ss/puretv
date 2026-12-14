@@ -41,10 +41,7 @@ fun FollowCard(state: FollowCardState, onClick: () -> Unit, modifier: Modifier =
                     .clip(shapes.thumbShape),
             ) {
                 if (state.isLive) {
-                    val thumbUrl = state.thumbnailUrl
-                        .takeIf { it.isNotBlank() }
-                        ?.replace("{width}", "440")
-                        ?.replace("{height}", "248")
+                    val thumbUrl = liveThumbnailUrl(state.thumbnailUrl, 440, 248)
                     CoverImage(
                         imageUrl = thumbUrl,
                         seed = state.displayName,

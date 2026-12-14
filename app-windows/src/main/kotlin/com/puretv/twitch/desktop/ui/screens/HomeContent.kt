@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import com.puretv.twitch.desktop.ui.components.liveThumbnailUrl
 import com.puretv.twitch.desktop.ui.components.AnimatedCountText
 import com.puretv.twitch.desktop.ui.components.AnimatedReveal
 import androidx.compose.foundation.layout.Arrangement
@@ -725,11 +726,8 @@ private fun formatTimeLeft(remainingMs: Long): String {
     }
 }
 
-/** Fill Twitch's stream/game thumbnail template, which uses {width}/{height}. Null when blank. */
-private fun sizedThumbUrl(raw: String, width: Int, height: Int): String? =
-    raw.takeIf { it.isNotBlank() }
-        ?.replace("{width}", width.toString())
-        ?.replace("{height}", height.toString())
+/** A live stream's preview, kept fresh (see [liveThumbnailUrl]). Null when blank. */
+private fun sizedThumbUrl(raw: String, width: Int, height: Int): String? = liveThumbnailUrl(raw, width, height)
 
 /**
  * Fill Twitch's VOD thumbnail template, which uses %{width}/%{height} (percent-brace),

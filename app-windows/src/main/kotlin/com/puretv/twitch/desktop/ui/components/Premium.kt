@@ -81,9 +81,7 @@ fun StreamCard(stream: StreamInfo, onClick: () -> Unit, modifier: Modifier = Mod
                     .aspectRatio(16f / 9f)
                     .clip(shapes.thumbShape),
             ) {
-                val thumbUrl = stream.thumbnailUrl
-                    .replace("{width}", "440")
-                    .replace("{height}", "248")
+                val thumbUrl = liveThumbnailUrl(stream.thumbnailUrl, 440, 248)
                 CoverImage(
                     imageUrl = thumbUrl,
                     seed = stream.userName,

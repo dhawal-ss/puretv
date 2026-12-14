@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.core.follows.FollowRow
 import com.puretv.twitch.desktop.ui.FollowedRailViewModel
+import com.puretv.twitch.desktop.ui.components.liveThumbnailUrl
 import com.puretv.twitch.desktop.ui.components.Avatar
 import com.puretv.twitch.desktop.ui.components.CoverImage
 import com.puretv.twitch.desktop.ui.components.ExpressiveButton
@@ -444,5 +445,4 @@ private fun PureTvFollowNote(row: FollowRow) {
  * Twitch hands back thumbnail URLs with `{width}`/`{height}` placeholders. Blank
  * for an offline channel, which CoverImage turns into its duotone fallback.
  */
-private fun String.streamThumb(width: Int, height: Int): String? =
-    takeIf { it.isNotBlank() }?.replace("{width}", "$width")?.replace("{height}", "$height")
+private fun String.streamThumb(width: Int, height: Int): String? = liveThumbnailUrl(this, width, height)
