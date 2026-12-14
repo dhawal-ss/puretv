@@ -330,7 +330,7 @@ data class AppSettings(
     // fullscreen), how solid it is over the video (0 to 1), and whether it was left open.
     val desktopChatWidthDp: Float = 340f,
     val desktopChatPlacement: String = "side",
-    val desktopChatOverlayOpacity: Float = 0.6f,
+    val desktopChatOverlayOpacity: Float = 0.72f,
     val desktopChatOpen: Boolean = true,
     // The player's volume (0 to 100) and mute, kept between sessions. Desktop only for now.
     val playerVolume: Int = 50,

@@ -20,7 +20,7 @@ class ChatPanelSettingsTest {
         val s = DesktopSettingsStore(TokenHolder(), tmp).settings.value
         assertEquals(ChatLayout.DEFAULT_W, s.desktopChatWidthDp)
         assertEquals("side", s.desktopChatPlacement)
-        assertEquals(0.6f, s.desktopChatOverlayOpacity)
+        assertEquals(0.72f, s.desktopChatOverlayOpacity)
         assertTrue(s.desktopChatOpen)
     }
 

@@ -219,7 +219,7 @@ class DesktopSettingsStore(
         // the video at the default width.
         val desktopChatWidthDp: Float = ChatLayout.DEFAULT_W,
         val desktopChatPlacement: String = "side",
-        val desktopChatOverlayOpacity: Float = 0.6f,
+        val desktopChatOverlayOpacity: Float = 0.72f,
         val desktopChatOpen: Boolean = true,
         // The player's sound. Missing from older files, which then start at half volume, unmuted.
         val playerVolume: Int = 50,
@@ -263,7 +263,7 @@ class DesktopSettingsStore(
         perChannelNoteDismissed = perChannelNoteDismissed,
         desktopChatWidthDp = ChatLayout.sanitize(desktopChatWidthDp),
         desktopChatPlacement = desktopChatPlacement,
-        desktopChatOverlayOpacity = desktopChatOverlayOpacity.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.6f,
+        desktopChatOverlayOpacity = desktopChatOverlayOpacity.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.72f,
         desktopChatOpen = desktopChatOpen,
         playerVolume = playerVolume.coerceIn(0, 100),
         playerMuted = playerMuted,
