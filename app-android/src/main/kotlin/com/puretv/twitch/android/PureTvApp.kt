@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
+import org.koin.core.logger.Level
 import org.koin.core.context.startKoin
 
 /**
@@ -108,7 +109,8 @@ class PureTvApp : Application(), SingletonImageLoader.Factory {
         // read them with `adb logcat -s PureTvTiming`. Nothing is sent anywhere.
         TimingLog.sink = { line -> Log.i("PureTvTiming", line) }
         val koinApp = startKoin {
-            androidLogger()
+            // Koin's own logging costs startup time and has nothing to say to a release build.
+            androidLogger(if (BuildConfig.DEBUG) Level.INFO else Level.NONE)
             androidContext(this@PureTvApp)
             modules(coreModule, androidModule)
         }
