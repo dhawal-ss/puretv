@@ -20,6 +20,9 @@ import com.puretv.twitch.desktop.player.WindowPlayback
 import androidx.compose.ui.window.TrayState
 import com.puretv.twitch.desktop.data.ViewerHistoryStore
 import com.puretv.twitch.desktop.data.WatchProgressStore
+import com.puretv.twitch.desktop.data.HistoryWriter
+import com.puretv.twitch.desktop.ui.HistoryViewModel
+import com.puretv.twitch.core.history.WatchHistory
 import com.puretv.twitch.core.model.PlaybackBackend
 import com.puretv.twitch.desktop.player.DesktopPlayer
 import com.puretv.twitch.desktop.player.DesktopPlayerProvider
@@ -179,6 +182,11 @@ val desktopModule = module {
     }
     // Per-VOD playback positions ("continue watching") - see WatchProgressStore.
     single { WatchProgressStore() }
+    // What was watched, live and past broadcasts, for History. The viewer's own data, so
+    // it lives with the settings, not in the cache folder. Local only; read on first use.
+    single { WatchHistory(FileTextStore(File(AppDirs.data, "history")), System::currentTimeMillis) }
+    single { HistoryWriter(get()) }
+    factory { HistoryViewModel(get(), get(), get()) }
     // Locally-persisted viewer-count history for the channel stats panel - see ViewerHistoryStore.
     single { ViewerHistoryStore() }
     // In-app auto-updater (GitHub Releases) - see UpdateManager.
@@ -307,12 +315,14 @@ val desktopModule = module {
             params.get<String>(), get(), get(), get(), get(), get(), get(), playback.player, get(), get(), get(), get(), get(),
             playback.playTicket, playback.isolated, playback.claims,
             userEmotes = get(), chatCommands = get(), userCardLoader = get(), emoteDownloader = get(),
+            historyWriter = get(),
         )
     }
     factory { (initial: TileSource) ->
         MultiViewViewModel(
             initial, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
             claims = get(), admit = get<WindowRegistry>()::admitPlayer, userCardLoader = get(), emoteDownloader = get(),
+            historyWriter = get(),
         )
     }
     // The multi-stream session outlives the screen: tiles popped out into their own windows keep playing.
@@ -350,7 +360,7 @@ val desktopModule = module {
     factory { (userId: String) -> VodListViewModel(userId, get()) }
     factory { params ->
         val playback = params.getOrNull<WindowPlayback>() ?: get<WindowPlayback>()
-        VodPlayerViewModel(params.get<VodLaunch>(), playback.player, get(), get(), get(), playback.playTicket)
+        VodPlayerViewModel(params.get<VodLaunch>(), playback.player, get(), get(), get(), playback.playTicket, historyWriter = get())
     }
     factory { params ->
         val playback = params.getOrNull<WindowPlayback>() ?: get<WindowPlayback>()

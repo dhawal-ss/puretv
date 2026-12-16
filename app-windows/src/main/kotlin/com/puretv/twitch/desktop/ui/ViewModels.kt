@@ -61,6 +61,8 @@ import com.puretv.twitch.core.model.PlaybackBackend
 import com.puretv.twitch.core.model.UpscalingMode
 import com.puretv.twitch.core.perf.StreamOpenTiming
 import com.puretv.twitch.core.stream.PlayableStreamCache
+import com.puretv.twitch.core.stream.LiveLatency
+import com.puretv.twitch.desktop.data.HistoryWriter
 import com.puretv.twitch.core.stream.Failure
 import com.puretv.twitch.core.stream.FailureKind
 import com.puretv.twitch.core.stream.StreamFailures
@@ -612,6 +614,16 @@ internal val FINAL_FAILURES = setOf(FailureKind.OFFLINE, FailureKind.RESTRICTED,
 /** Pauses before each automatic retry of a failed stream on Windows. */
 internal val AUTO_RETRY_DELAYS_MS = longArrayOf(2_000, 5_000, 10_000)
 
+/** How often a playing live stream records its place in the watch history. */
+private const val HISTORY_EVERY_MS = 30_000L
+
+/**
+ * How far behind live the desktop players are taken to be for the history. Neither
+ * libVLC nor mpv reports its distance from the live edge, so this is VLC's low latency
+ * start point, close enough to land a resumed VOD within seconds of where it was left.
+ */
+private const val HISTORY_BEHIND_LIVE_MS = LiveLatency.VLC_LIVE_DELAY_MS
+
 class StreamViewModel(
     private val channelLogin: String,
     private val streamRepository: StreamRepository,
@@ -636,6 +648,8 @@ class StreamViewModel(
     private val userCardLoader: ChatUserCardLoader,
     // Prefetches chat emotes into the image disk cache; null (tests) skips it.
     emoteDownloader: EmoteDownloader? = null,
+    // Records where in the broadcast the viewer is, for History; null (tests) records nothing.
+    private val historyWriter: HistoryWriter? = null,
 ) : DesktopViewModel() {
     private val _state = MutableStateFlow(StreamUiState())
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
@@ -648,6 +662,11 @@ class StreamViewModel(
     // Taken the moment this view model is built, which is before the previous screen's
     // view model is cleaned up: its stop must not reach the stream started here.
     private val ticket = playTicket.issue()
+
+    // True once this screen's stream has played, so leaving (or flipping away, when the
+    // next screen already holds the player) still records where the viewer got to.
+    // Declared before init, whose collector sets it.
+    @Volatile private var sawPlaying = false
 
     // Identity for the optimistic local echo of our own sent messages — Twitch
     // never echoes your own PRIVMSG back. Captured from USERSTATE/GLOBALUSERSTATE.
@@ -778,6 +797,21 @@ class StreamViewModel(
         // Live 7TV emote updates: fold each delta into the channel set and rebuild.
         scope.launch {
             sevenTvEventClient.updates.collect { applyEmoteDelta(it) }
+        }
+        // Watch history: where in the broadcast the viewer is, every so often while it
+        // plays, so an ended broadcast can pick up in its VOD (see core WatchHistory).
+        if (historyWriter != null) {
+            scope.launch {
+                vlcPlayer.status.map { it.isPlaying }.distinctUntilChanged().collect { playing ->
+                    if (playing && playTicket.isCurrent(ticket)) sawPlaying = true
+                }
+            }
+            scope.launch {
+                while (true) {
+                    delay(HISTORY_EVERY_MS)
+                    liveHistoryPoint()?.let { info -> historyWriter.live(info, HISTORY_BEHIND_LIVE_MS) }
+                }
+            }
         }
         // Emotes of new chat lines download on this screen's scope, so a row scrolling
         // away cannot cancel them part way (#50). Rows re-mapped when emotes load count too.
@@ -1160,7 +1194,20 @@ class StreamViewModel(
         rebuildEmoteIndicesAndPublish()
     }
 
+    /**
+     * The stream to record now: null unless this screen's stream is the one playing.
+     * A paused stream, or one another screen has taken over, has no meaningful
+     * "where in the broadcast".
+     */
+    private fun liveHistoryPoint(): StreamInfo? {
+        val info = _state.value.streamInfo ?: return null
+        if (!playTicket.isCurrent(ticket) || !vlcPlayer.status.value.isPlaying) return null
+        return info
+    }
+
     override fun onCleared() {
+        // The last point, before the player is stopped below. The writer has its own scope.
+        if (sawPlaying) _state.value.streamInfo?.let { historyWriter?.live(it, HISTORY_BEHIND_LIVE_MS) }
         chatClient.disconnect()
         sevenTvEventClient.disconnect()
         // Only when no newer screen has taken the player (a flip or a rail click builds

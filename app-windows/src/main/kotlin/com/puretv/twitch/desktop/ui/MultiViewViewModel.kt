@@ -115,6 +115,8 @@ class MultiViewViewModel(
     userCardLoader: ChatUserCardLoader? = null,
     // Prefetches chat emotes into the image disk cache; null (tests) skips it.
     emoteDownloader: com.puretv.twitch.desktop.ui.emotes.EmoteDownloader? = null,
+    // Records past-video tiles in the watch history with each progress save; null (tests) records nothing.
+    private val historyWriter: com.puretv.twitch.desktop.data.HistoryWriter? = null,
 ) : DesktopViewModel(), MultiTileHost {
 
     // New tiles start at the volume the viewer last had on the normal stream screen, when
@@ -168,6 +170,8 @@ class MultiViewViewModel(
         @Volatile var startMs = 0L
         @Volatile var loadJob: Job? = null
         @Volatile var autoRetries = 0
+        // The position last recorded in the watch history (past videos only).
+        @Volatile var lastHistoryMs = -1L
         @Volatile var playingHeight = 0
         @Volatile var closed = false
         private val freed = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -593,18 +597,22 @@ class MultiViewViewModel(
         val s = rt.player?.status?.value ?: return
         if (!VodTileLogic.shouldSave(s.positionMs, s.durationMs)) return
         // A tile that does not know its title or channel yet keeps what Continue Watching already has.
-        progressStore.save(
-            VodTileLogic.mergedProgress(
-                existing = progressStore.get(vod.videoId),
-                videoId = vod.videoId,
-                title = vod.title,
-                channelLogin = vod.channelLogin,
-                thumbnailUrl = vod.thumbnailUrl,
-                positionMs = s.positionMs,
-                durationMs = s.durationMs,
-                now = System.currentTimeMillis(),
-            ),
+        val progress = VodTileLogic.mergedProgress(
+            existing = progressStore.get(vod.videoId),
+            videoId = vod.videoId,
+            title = vod.title,
+            channelLogin = vod.channelLogin,
+            thumbnailUrl = vod.thumbnailUrl,
+            positionMs = s.positionMs,
+            durationMs = s.durationMs,
+            now = System.currentTimeMillis(),
         )
+        progressStore.save(progress)
+        // Not while paused in place: the history file is rewritten on each record.
+        if (progress.channelLogin.isNotBlank() && rt.lastHistoryMs != s.positionMs) {
+            rt.lastHistoryMs = s.positionMs
+            historyWriter?.video(progress)
+        }
     }
 
     /** Chat replay follows the selected tile when it is a past video, and fades out otherwise. */

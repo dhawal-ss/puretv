@@ -7,4 +7,10 @@ data class VodLaunch(
     val channelLogin: String,
     val title: String,
     val thumbnailUrl: String,
+    /**
+     * Where to start, in ms, when something asked for a place (a link's `t`, a
+     * history entry); the resume offer is skipped then. Null opens as usual,
+     * offering to resume from the saved position.
+     */
+    val startMs: Long? = null,
 )

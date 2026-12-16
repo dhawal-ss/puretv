@@ -3,6 +3,8 @@ package com.puretv.twitch.desktop.ui
 import com.puretv.twitch.desktop.player.audioLevellingInUse
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.model.MutedSegment
+import com.puretv.twitch.core.model.VideoInfo
+import com.puretv.twitch.desktop.data.HistoryWriter
 import com.puretv.twitch.core.model.PlaybackBackend
 import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.model.UpscalingMode
@@ -48,7 +50,12 @@ class VodPlayerViewModel(
     private val store: WatchProgressStore,
     private val settingsStore: DesktopSettingsStore,
     private val playTicket: PlayTicket,
+    // Records the video in the watch history with each progress save; null (tests) records nothing.
+    private val historyWriter: HistoryWriter? = null,
 ) : DesktopViewModel() {
+
+    // The video's Helix details, once looked up; null until then or if that fails.
+    @Volatile private var videoInfo: VideoInfo? = null
 
     // Taken when built, before a previous stream's view model is cleaned up, so its
     // stop cannot reach this VOD (see PlayTicket).
@@ -61,19 +68,29 @@ class VodPlayerViewModel(
     val status get() = player.status
 
     init {
-        val resumeAt = store.get(vodId)?.let { ResumePolicy.resumePositionMs(it) }
+        // Opened at a given place (a link's t, a history entry): go there, no resume offer.
+        val startAt = launch.startMs?.takeIf { it > 0 }
+        val resumeAt = if (launch.startMs != null) null else store.get(vodId)?.let { ResumePolicy.resumePositionMs(it) }
         _state.value = _state.value.copy(
             resumeOfferMs = resumeAt,
             speed = VodSpeed.coerce(settingsStore.settings.value.vodPlaybackSpeed),
         )
         play(StreamQuality.AUTO)
+        if (startAt != null) {
+            scope.launch {
+                player.status.first { it.isSeekable }
+                player.seekTo(startAt)
+            }
+        }
         scope.launch {
             runCatching { vodRepository.loadStoryboard(vodId) }
                 .onSuccess { sb -> _state.value = _state.value.copy(storyboard = sb) }
         }
         scope.launch {
-            // Only for the muted marks, so a failed lookup just leaves the bar plain.
-            runCatching { vodRepository.videoById(vodId) }.getOrNull()?.mutedSegments
+            // For the muted marks and the history entry's channel name, so a failed
+            // lookup just leaves the bar plain.
+            videoInfo = runCatching { vodRepository.videoById(vodId) }.getOrNull()
+            videoInfo?.mutedSegments
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { segments -> _state.value = _state.value.copy(mutedSegments = segments) }
         }
@@ -136,19 +153,25 @@ class VodPlayerViewModel(
     private fun persistProgress() {
         val s = player.status.value
         if (s.durationMs > 0 && s.positionMs > 0) {
-            store.save(
-                WatchProgress(
-                    vodId = vodId,
-                    positionMs = s.positionMs,
-                    durationMs = s.durationMs,
-                    updatedAt = System.currentTimeMillis(),
-                    title = launch.title,
-                    channelLogin = launch.channelLogin,
-                    thumbnailUrl = launch.thumbnailUrl,
-                ),
+            val progress = WatchProgress(
+                vodId = vodId,
+                positionMs = s.positionMs,
+                durationMs = s.durationMs,
+                updatedAt = System.currentTimeMillis(),
+                title = launch.title,
+                channelLogin = launch.channelLogin,
+                thumbnailUrl = launch.thumbnailUrl,
             )
+            store.save(progress)
+            // The history file is rewritten on each record: skip it while paused in place.
+            if (s.positionMs != lastRecordedMs) {
+                lastRecordedMs = s.positionMs
+                historyWriter?.video(progress, videoInfo)
+            }
         }
     }
+
+    @Volatile private var lastRecordedMs = -1L
 
     /** Live-apply the scaler to the running player AND persist it (mirrors StreamViewModel). */
     /** NVIDIA RTX Video switches from the player menu: saved, then applied to this video. */

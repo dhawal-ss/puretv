@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.ViewSidebar
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mood
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -76,6 +78,8 @@ object ExpressiveIcons {
     val BrowseOutlined: ImageVector = Icons.Outlined.GridView
     val Search: ImageVector = Icons.Filled.Search
     val SearchOutlined: ImageVector = Icons.Outlined.Search
+    val History: ImageVector = Icons.Filled.History
+    val HistoryOutlined: ImageVector = Icons.Outlined.History
     val Settings: ImageVector = Icons.Filled.Settings
     val SettingsOutlined: ImageVector = Icons.Outlined.Settings
     val Account: ImageVector = Icons.Filled.AccountCircle

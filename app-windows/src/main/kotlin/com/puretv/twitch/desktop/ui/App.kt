@@ -97,6 +97,7 @@ import com.puretv.twitch.desktop.ui.screens.ChannelContent
 import com.puretv.twitch.core.notify.GoLiveAlerts
 import com.puretv.twitch.core.playback.FlipOrigin
 import com.puretv.twitch.desktop.ui.screens.FollowingContent
+import com.puretv.twitch.desktop.ui.screens.HistoryContent
 import com.puretv.twitch.desktop.ui.screens.HomeContent
 import com.puretv.twitch.desktop.ui.screens.LoginContent
 import com.puretv.twitch.desktop.ui.screens.MultiViewContent
@@ -147,6 +148,7 @@ enum class Destination(val label: String, val icon: ImageVector, val outlineIcon
     FOLLOWING("Following", ExpressiveIcons.Following, ExpressiveIcons.FollowingOutlined),
     BROWSE("Browse", ExpressiveIcons.Browse, ExpressiveIcons.BrowseOutlined),
     SEARCH("Search", ExpressiveIcons.Search, ExpressiveIcons.SearchOutlined),
+    HISTORY("History", ExpressiveIcons.History, ExpressiveIcons.HistoryOutlined),
     SETTINGS("Settings", ExpressiveIcons.Settings, ExpressiveIcons.SettingsOutlined),
     ACCOUNT("Account", ExpressiveIcons.Account, ExpressiveIcons.AccountOutlined),
 }
@@ -692,6 +694,13 @@ fun App(
                                         onOpenCategory = { gameId, gameName, query ->
                                             searchSeed = query
                                             openCategory(gameId, gameName)
+                                        },
+                                    )
+                                    Destination.HISTORY -> HistoryContent(
+                                        viewModel = rememberDesktopViewModel { koin.get<HistoryViewModel>() },
+                                        onOpen = { target ->
+                                            flipOrigin.record(emptyList()) // history is not a row to flip through
+                                            target.toRoute()?.let { go(it) }
                                         },
                                     )
                                     Destination.SETTINGS -> SettingsContent(koin = koin, onExit = onQuit)
