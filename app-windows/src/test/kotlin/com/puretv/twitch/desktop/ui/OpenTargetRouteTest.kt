@@ -38,6 +38,22 @@ class OpenTargetRouteTest {
 
     @Test fun nothingToOpenIsNoRoute() {
         assertNull(OpenTarget.Unavailable("gone").toRoute())
+        assertNull(OpenTarget.Unavailable("gone").toWindowDestination())
+    }
+
+    @Test fun anOpenedLinkReachesAnyWindowAndStartsTheVideoAtItsTime() {
+        assertEquals(WindowDestination.Stream("forsen"), OpenTarget.Stream("forsen").toWindowDestination())
+        assertEquals(WindowDestination.Channel("forsen"), OpenTarget.Channel("forsen").toWindowDestination())
+        val destination = OpenTarget.Vod(video, startSeconds = 65).toWindowDestination() as WindowDestination.Vod
+        assertEquals(65_000L, destination.startMs)
+        // The window that takes it opens the player there, with no resume offer.
+        val route = destination.toStartScreen().route as Route.Vod
+        assertEquals(VodLaunch("123", "forsen", "Chess", video.thumbnailUrl, startMs = 65_000L), route.launch)
+    }
+
+    @Test fun aVideoOpenedFromACardStillOffersToResume() {
+        val route = WindowDestination.Vod("123", "forsen").toStartScreen().route as Route.Vod
+        assertNull(route.launch.startMs)
     }
 
     @Test fun localMidnightIsTodaysStartInTheZone() {

@@ -21,6 +21,8 @@ sealed interface WindowDestination {
         val channelLogin: String = "",
         val title: String = "",
         val thumbnailUrl: String = "",
+        /** Where to start (a link's `t`), skipping the resume offer; null offers to resume as usual. */
+        val startMs: Long? = null,
     ) : WindowDestination
 
     /** A category's page; [name] is shown as its title while it loads. */
@@ -53,7 +55,7 @@ internal fun WindowDestination.toStartScreen(): StartScreen = when (this) {
         if (videoId.isBlank()) StartScreen(Destination.HOME, Route.Top)
         else StartScreen(
             Destination.HOME,
-            Route.Vod(VodLaunch(videoId.trim(), channelLogin.trim().lowercase(), title, thumbnailUrl)),
+            Route.Vod(VodLaunch(videoId.trim(), channelLogin.trim().lowercase(), title, thumbnailUrl, startMs?.coerceAtLeast(0))),
         )
     is WindowDestination.Category ->
         if (id.isBlank()) StartScreen(Destination.BROWSE, Route.Top)

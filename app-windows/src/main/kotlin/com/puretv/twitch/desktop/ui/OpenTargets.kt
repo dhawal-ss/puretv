@@ -20,3 +20,20 @@ internal fun OpenTarget.toRoute(): Route? = when (this) {
     )
     is OpenTarget.Unavailable -> null
 }
+
+/**
+ * The same, as a destination any window can be sent to (an opened link goes to the
+ * window used last, like a go-live toast). Null when there is nothing to open.
+ */
+fun OpenTarget.toWindowDestination(): WindowDestination? = when (this) {
+    is OpenTarget.Stream -> WindowDestination.Stream(login)
+    is OpenTarget.Channel -> WindowDestination.Channel(login)
+    is OpenTarget.Vod -> WindowDestination.Vod(
+        videoId = video.id,
+        channelLogin = video.userLogin.lowercase(),
+        title = video.title,
+        thumbnailUrl = video.thumbnailUrl,
+        startMs = startSeconds.coerceAtLeast(0) * 1000,
+    )
+    is OpenTarget.Unavailable -> null
+}

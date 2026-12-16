@@ -4,6 +4,9 @@ import com.puretv.twitch.desktop.player.audioLevellingInUse
 import com.puretv.twitch.desktop.platform.NativePreload
 import com.puretv.twitch.desktop.platform.MacAppEvents
 import com.puretv.twitch.desktop.platform.LaunchArgs
+import com.puretv.twitch.desktop.platform.LaunchOpen
+import com.puretv.twitch.core.link.OpenTargetResolver
+import com.puretv.twitch.desktop.ui.toWindowDestination
 import com.puretv.twitch.desktop.platform.WindowChrome
 import com.puretv.twitch.desktop.platform.AppDirs
 import androidx.compose.runtime.LaunchedEffect
@@ -120,12 +123,24 @@ fun main(args: Array<String>) {
     val navRequests = koinApp.koin.get<NavigationRequests>()
     // Also installs the registry that openInNewWindow() uses.
     val registry = koinApp.koin.get<WindowRegistry>()
+    // A second launch's request, parsed again here: only a valid login or a parsed Twitch
+    // link is acted on, anything else just brings the window forward.
     guard.listenForActivation { request ->
         val channel = LaunchArgs.channelFromRequest(request)
-        if (channel != null) navRequests.requestStream(channel) else navRequests.requestShow()
+        val link = if (channel == null) LaunchArgs.linkFromRequest(request) else null
+        when {
+            channel != null -> navRequests.requestStream(channel)
+            link != null -> navRequests.requestLink(link)
+            else -> navRequests.requestShow()
+        }
     }
     // `--channel <login>`: start on that stream (a launcher shortcut, a script, a smoke test).
-    LaunchArgs.channel(args)?.let { navRequests.requestStream(it) }
+    // A bare twitch.tv or puretv:// link: open what it points at once it is looked up.
+    when (val open = LaunchArgs.open(args)) {
+        is LaunchOpen.Stream -> navRequests.requestStream(open.login)
+        is LaunchOpen.Link -> navRequests.requestLink(open.link)
+        null -> Unit
+    }
 
     val settingsStore = koinApp.koin.get<DesktopSettingsStore>()
     val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -338,6 +353,21 @@ fun main(args: Array<String>) {
                 }
                 // Still nobody ready: open the stream in a window of its own rather than lose the click.
                 openInNewWindow(WindowDestination.Stream(login))
+            }
+        }
+        // A twitch.tv or puretv:// link: looked up (is the channel live, which video), then
+        // opened in the window used last, like a go-live toast. A video opens at the link's
+        // time with no resume offer. Nothing is opened for a link that leads nowhere.
+        LaunchedEffect(Unit) {
+            val resolver = OpenTargetResolver.from(koinApp.koin.get(), koinApp.koin.get())
+            navRequests.openLink.collect { link ->
+                // The resolver catches its own lookup failures (an offline check that fails opens the channel).
+                val destination = resolver.resolve(link).toWindowDestination() ?: return@collect
+                repeat(50) {
+                    if (registry.navigate(destination)) return@collect
+                    delay(100)
+                }
+                openInNewWindow(destination)
             }
         }
         // A popped-out tile asked for the multi-stream grid (chat, add a channel, dock back).
