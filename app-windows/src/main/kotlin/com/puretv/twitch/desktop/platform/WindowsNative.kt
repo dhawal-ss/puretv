@@ -8,6 +8,7 @@ import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinDef
 import com.sun.jna.platform.win32.WinUser
 import com.sun.jna.ptr.IntByReference
+import java.awt.Rectangle
 import java.awt.Window
 import java.util.concurrent.ConcurrentHashMap
 
@@ -329,10 +330,36 @@ object WindowsNative {
      * Where a window was, as Windows itself keeps it: the restore (normal) rectangle and
      * whether it was maximized, together. Handing it back puts both back in one step, so
      * coming back to a maximized window never loses the size it un-maximizes to.
+     *
+     * [arranged] is set for a window snapped to half or a quarter of the screen: Windows
+     * keeps its size from before the snap as the restore rectangle, so the placement alone
+     * would un-snap it. It holds where the window really was, on screen.
      */
-    class SavedPlacement internal constructor(internal val placement: WinUser.WINDOWPLACEMENT) {
+    class SavedPlacement internal constructor(
+        internal val placement: WinUser.WINDOWPLACEMENT,
+        internal val arranged: Rectangle? = null,
+    ) {
         val maximized: Boolean get() = placement.showCmd == SW_SHOWMAXIMIZED ||
             (placement.showCmd == SW_SHOWMINIMIZED && placement.flags and WPF_RESTORETOMAXIMIZED != 0)
+    }
+
+    /**
+     * Where a window that is neither maximized nor minimized really is, when that is not its
+     * restore rectangle: Windows has arranged it (snapped to half or a quarter of the
+     * screen). Null when the restore rectangle already says where it is. The restore
+     * rectangle is in workspace coordinates, which sit [workOffsetX], [workOffsetY] from
+     * screen coordinates when the taskbar is on the left or top of the monitor.
+     */
+    internal fun arrangedBounds(
+        showCmd: Int,
+        windowRect: Rectangle,
+        normalInWorkspace: Rectangle,
+        workOffsetX: Int,
+        workOffsetY: Int,
+    ): Rectangle? {
+        if (showCmd != SW_SHOWNORMAL) return null
+        val normal = Rectangle(normalInWorkspace).apply { translate(workOffsetX, workOffsetY) }
+        return if (normal == windowRect || windowRect.width <= 0 || windowRect.height <= 0) null else Rectangle(windowRect)
     }
 
     /** What fullscreen took away from a window: its styles and where it was. */
@@ -347,10 +374,28 @@ object WindowsNative {
     /** [window]'s placement now, or null off Windows or on failure. */
     fun placementOf(window: Window): SavedPlacement? = runCatching {
         val hwnd = hwndOf(window) ?: return null
+        val u = User32.INSTANCE
         val placement = WinUser.WINDOWPLACEMENT()
-        if (!User32.INSTANCE.GetWindowPlacement(hwnd, placement).booleanValue()) return null
-        SavedPlacement(placement)
+        if (!u.GetWindowPlacement(hwnd, placement).booleanValue()) return null
+        SavedPlacement(placement, arranged = runCatching { arrangedNow(hwnd, placement) }.getOrNull())
     }.getOrNull()
+
+    private fun arrangedNow(hwnd: WinDef.HWND, placement: WinUser.WINDOWPLACEMENT): Rectangle? {
+        val u = User32.INSTANCE
+        val rect = WinDef.RECT()
+        if (!u.GetWindowRect(hwnd, rect)) return null
+        val monitor = u.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) ?: return null
+        val info = WinUser.MONITORINFO()
+        if (!u.GetMonitorInfo(monitor, info).booleanValue()) return null
+        val n = placement.rcNormalPosition
+        return arrangedBounds(
+            showCmd = placement.showCmd,
+            windowRect = Rectangle(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top),
+            normalInWorkspace = Rectangle(n.left, n.top, n.right - n.left, n.bottom - n.top),
+            workOffsetX = info.rcWork.left - info.rcMonitor.left,
+            workOffsetY = info.rcWork.top - info.rcMonitor.top,
+        )
+    }
 
     /**
      * Puts [window] back where [saved] says, maximized or not, in one native step. A hidden
@@ -360,6 +405,14 @@ object WindowsNative {
     fun restorePlacement(window: Window, saved: SavedPlacement): Boolean = runCatching {
         val hwnd = hwndOf(window) ?: return false
         val u = User32.INSTANCE
+        saved.arranged?.let { r ->
+            // A snapped window goes back to its snapped rectangle; its placement would put
+            // it at the size from before the snap. No show flag, so a hidden one stays hidden.
+            return u.SetWindowPos(
+                hwnd, null, r.x, r.y, r.width, r.height,
+                SWP_NOZORDER or SWP_NOACTIVATE or SWP_NOOWNERZORDER or SWP_FRAMECHANGED,
+            )
+        }
         val from = saved.placement
         // Copied field by field: assigning the nested structs would tie the saved copy's
         // memory to this one.
