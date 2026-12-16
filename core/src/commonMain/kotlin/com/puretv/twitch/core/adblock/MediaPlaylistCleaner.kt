@@ -6,6 +6,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
 import kotlin.jvm.Synchronized
 
 /**
@@ -59,13 +60,17 @@ class MediaPlaylistCleaner(
 ) {
     private val timeline = HlsTimelineNormalizer()
 
-    /** What one variant URL was last served, so the next refresh can stay consistent with it. */
+    /**
+     * What one variant URL was last served, so the next refresh can stay
+     * consistent with it. Refreshes of one URL can overlap (a held refresh and
+     * the player's retry, on different threads), so each field is volatile.
+     */
     private class VariantState {
         /** The backup player type being served, kept until it shows an ad or fails. */
-        var stickyBackup: String? = null
+        @Volatile var stickyBackup: String? = null
         /** The session the last refresh was served from ([PRIMARY_SESSION] or a backup session, see [BackupStreamResolver.BackupResult.session]). */
-        var lastSource: String? = null
-        var lastVerdict: AdVerdict = AdVerdict.CLEAN
+        @Volatile var lastSource: String? = null
+        @Volatile var lastVerdict: AdVerdict = AdVerdict.CLEAN
     }
 
     // Insertion ordered, oldest first; bounded like the timeline state.

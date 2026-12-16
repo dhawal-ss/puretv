@@ -21,6 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.jvm.Synchronized
 
 /**
  * SECTION 4.1 [CRITICAL — the actual ad remover] — backup player-type swap.
@@ -119,18 +120,18 @@ class BackupStreamResolver(
         onlyPlayerType: String? = null,
     ): BackupResult? = coroutineScope {
         val types = onlyPlayerType?.let { listOf(it) } ?: backupPlayerTypes
-        val answers = arrayOfNulls<BackupResult>(types.size)
+        val answers = Answers(types.size)
         val attempts = types.mapIndexed { index, playerType ->
             async {
                 tryPlayerType(channelLogin, playerType, targetResolution, targetFrameRate, nowMs, oauthToken)
-                    ?.also { answers[index] = it }
+                    ?.also { answers.set(index, it) }
             }
         }
         try {
             withTimeoutOrNull(budgetMs) {
                 for (attempt in attempts) attempt.await()?.let { return@withTimeoutOrNull it }
                 null
-            } ?: answers.firstOrNull { it != null }
+            } ?: answers.best()
         } finally {
             attempts.forEach { it.cancel() }
         }
@@ -250,6 +251,23 @@ class BackupStreamResolver(
 
     private suspend fun invalidate(channelLogin: String, playerType: String) {
         cacheLock.withLock { masterCache.remove("$channelLogin|$playerType") }
+    }
+
+    /**
+     * The clean answers in so far, by preference. Written by attempts that can
+     * run on other threads (the caller's dispatcher may be a pool) and read by
+     * the refresh once its budget runs out, without an await to order the two.
+     */
+    private class Answers(size: Int) {
+        private val byPreference = arrayOfNulls<BackupResult>(size)
+
+        @Synchronized
+        fun set(index: Int, answer: BackupResult) {
+            byPreference[index] = answer
+        }
+
+        @Synchronized
+        fun best(): BackupResult? = byPreference.firstOrNull { it != null }
     }
 
     data class BackupResult(
