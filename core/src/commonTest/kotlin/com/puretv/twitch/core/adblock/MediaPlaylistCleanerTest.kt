@@ -6,6 +6,7 @@ import com.puretv.twitch.core.stream.StreamResolver
 import com.puretv.twitch.core.stream.TwitchGqlClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
@@ -14,6 +15,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlin.test.Test
@@ -31,8 +34,11 @@ class MediaPlaylistCleanerTest {
         val pause: suspend (Long) -> Unit = { now += it }
     }
 
+    // Answered on the calling thread: on a pool thread, runTest's virtual clock
+    // would jump straight past the hold's fetch timeout while the answer is
+    // on its way, and every poll would read as a hung fetch.
     private fun client(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData) =
-        HttpClient(MockEngine(handler))
+        HttpClient(MockEngine(MockEngineConfig().apply { dispatcher = Dispatchers.Unconfined; addHandler(handler) }))
 
     private fun cleaner(
         http: HttpClient,
@@ -106,6 +112,36 @@ class MediaPlaylistCleanerTest {
         assertEquals(0, MediaPlaylistCleaner.segmentCount(result.content))
         assertEquals(20, polls.get(), "40s limit at one poll every 2s")
         assertEquals(AdBlockStatus.AD_FILTERED, engine.status.value, "the pill says an ad is being skipped, not that all is well")
+    }
+
+    @Test
+    fun aHungRefetchCannotRunTheHoldPastItsLimit() = runTest {
+        // On virtual time: every re-fetch hangs far longer than the hold. Each
+        // poll is bounded, and the hold as a whole ends at its limit, rather
+        // than at whatever the last poll that started inside it took.
+        val config = MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler {
+                delay(60_000)
+                respond(PrerollWindowTest.REAL_PREROLL_WINDOW, HttpStatusCode.OK)
+            }
+        }
+        val http = HttpClient(MockEngine(config))
+        val cleaner = MediaPlaylistCleaner(
+            adBlockEngine = engine(),
+            backupStreamResolver = BackupStreamResolver(http, StreamResolver(http, TwitchGqlClient(http))),
+            httpClient = http,
+            nowMs = { testScheduler.currentTime },
+            holdEmptyWindows = true,
+        )
+        val result = cleaner.clean(variantUrl, PrerollWindowTest.REAL_PREROLL_WINDOW, null, null)
+
+        assertEquals(0, MediaPlaylistCleaner.segmentCount(result.content))
+        assertTrue(
+            result.heldMs <= MediaPlaylistCleaner.DEFAULT_HOLD_MAX_MS + MediaPlaylistCleaner.DEFAULT_HOLD_FETCH_TIMEOUT_MS,
+            "held ${result.heldMs} ms",
+        )
+        assertTrue(testScheduler.currentTime <= MediaPlaylistCleaner.MAX_HELD_REFRESH_MS, "${testScheduler.currentTime}")
     }
 
     @Test

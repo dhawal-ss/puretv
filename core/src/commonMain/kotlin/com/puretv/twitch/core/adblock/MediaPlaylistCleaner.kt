@@ -5,6 +5,7 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.jvm.Synchronized
 
 /**
@@ -26,8 +27,8 @@ import kotlin.jvm.Synchronized
  *      held: re-fetch and re-clean every [holdPollMs] until content appears,
  *      for at most [holdMaxMs]. The player sees a slow playlist load (a
  *      buffering spinner) instead of an unplayable empty playlist, and never an
- *      ad. Only ExoPlayer turns this on; VLC handles the empty window itself
- *      and Windows has its own stall watchdog.
+ *      ad. The desktop stall watchdog's startup allowance is derived from
+ *      [MAX_HELD_REFRESH_MS] so it never restarts a hold in progress.
  *
  * Ad-free results (1 and 2) end at the live edge when [lowLatency] is on: the
  * playlist refreshes every segment, and for a player on one rendition Twitch's
@@ -46,11 +47,12 @@ class MediaPlaylistCleaner(
     private val nowMs: () -> Long,
     private val holdEmptyWindows: Boolean,
     /** How long a refresh waits for a backup when the window is all ad, or on a stream's first refresh. */
-    private val fullWindowBudgetMs: Long = 3_000,
+    private val fullWindowBudgetMs: Long = DEFAULT_FULL_WINDOW_BUDGET_MS,
     /** How long it waits when the window still has content to serve meanwhile. */
     private val partialWindowBudgetMs: Long = 700,
-    private val holdPollMs: Long = 2_000,
-    private val holdMaxMs: Long = 40_000,
+    private val holdPollMs: Long = DEFAULT_HOLD_POLL_MS,
+    private val holdMaxMs: Long = DEFAULT_HOLD_MAX_MS,
+    private val holdFetchTimeoutMs: Long = DEFAULT_HOLD_FETCH_TIMEOUT_MS,
     private val pause: suspend (Long) -> Unit = { delay(it) },
     /** The low-latency setting, read on every refresh. */
     private val lowLatency: () -> Boolean = { false },
@@ -286,22 +288,73 @@ class MediaPlaylistCleaner(
     ): Result {
         val startedAt = nowMs()
         var latest = emptyWindow
-        while (nowMs() - startedAt < holdMaxMs && !isCancelled()) {
-            pause(holdPollMs)
-            if (isCancelled()) break
-            val response = attempt { httpClient.get(variantUrl) } ?: continue
-            // The variant is gone (stream ended or the session expired): stop
-            // holding and let the player's own error handling take over.
-            if (!response.status.isSuccess()) break
-            val fresh = attempt { response.bodyAsText() } ?: continue
-            latest = cleanOnce(fresh, refresh, firstEntry = true)
-            if (segmentCount(latest.content) > 0) break
+        // One deadline for the whole hold. Polls start only inside holdMaxMs,
+        // and the one in flight gets one fetch's worth of time to finish (a
+        // pod often ends right at the limit). Checked only between polls, a
+        // poll that began just inside the limit could otherwise spend a hung
+        // fetch and backup waits past it, long enough for the desktop stall
+        // watchdog to restart the player on a fresh session.
+        withTimeoutOrNull(holdMaxMs + holdFetchTimeoutMs) {
+            while (nowMs() - startedAt < holdMaxMs && !isCancelled()) {
+                when (val poll = pollHeld(variantUrl, refresh, isCancelled)) {
+                    HoldPoll.Stop -> break
+                    HoldPoll.Retry -> continue
+                    is HoldPoll.Cleaned -> {
+                        latest = poll.result
+                        if (segmentCount(latest.content) > 0) break
+                    }
+                }
+            }
         }
         return latest.copy(heldMs = nowMs() - startedAt)
     }
 
+    private sealed interface HoldPoll {
+        object Stop : HoldPoll
+        object Retry : HoldPoll
+        class Cleaned(val result: Result) : HoldPoll
+    }
+
+    /** One poll of a held refresh: wait, re-fetch the variant, clean it. */
+    private suspend fun pollHeld(variantUrl: String, refresh: Refresh, isCancelled: () -> Boolean): HoldPoll {
+        pause(holdPollMs)
+        if (isCancelled()) return HoldPoll.Stop
+        var gone = false
+        // Bounded like the desktop proxy's own variant fetch: left to the
+        // client's timeout, one hung request could use up most of the hold.
+        val fresh = withTimeoutOrNull(holdFetchTimeoutMs) {
+            attempt {
+                val response = httpClient.get(variantUrl)
+                if (response.status.isSuccess()) response.bodyAsText() else null.also { gone = true }
+            }
+        }
+        // The variant is gone (stream ended or the session expired): stop
+        // holding and let the player's own error handling take over.
+        if (gone) return HoldPoll.Stop
+        if (fresh == null) return HoldPoll.Retry
+        return HoldPoll.Cleaned(cleanOnce(fresh, refresh, firstEntry = true))
+    }
+
     companion object {
         private const val MAX_VARIANTS = 32
+
+        const val DEFAULT_FULL_WINDOW_BUDGET_MS = 3_000L
+        const val DEFAULT_HOLD_POLL_MS = 2_000L
+        const val DEFAULT_HOLD_MAX_MS = 40_000L
+
+        /** How long one re-fetch of a held variant may take; a playlist normally loads in well under a second. */
+        const val DEFAULT_HOLD_FETCH_TIMEOUT_MS = 3_000L
+
+        /**
+         * The longest [clean] keeps one refresh with the default limits: the
+         * first pass's backup waits (the sticky backup, then any other), then
+         * the whole hold, whose deadline covers every poll, fetch and backup
+         * wait inside it. A player watchdog that restarts a stream for not
+         * starting has to wait at least this long, or it restarts every
+         * pre-roll that is being waited out.
+         */
+        const val MAX_HELD_REFRESH_MS =
+            2 * DEFAULT_FULL_WINDOW_BUDGET_MS + DEFAULT_HOLD_MAX_MS + DEFAULT_HOLD_FETCH_TIMEOUT_MS
 
         /** Segment URIs in a media playlist: every non-blank line that is not a tag. */
         fun segmentCount(playlist: String): Int =

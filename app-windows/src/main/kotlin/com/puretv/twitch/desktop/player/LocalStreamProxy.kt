@@ -76,6 +76,15 @@ class LocalStreamProxy(
         private const val VARIANT_TIMEOUT_MS = 3_000L
         private const val VARIANT_ATTEMPTS = 2
 
+        /**
+         * The longest the first media playlist can take to reach the player: every
+         * try of [fetchVariant], then the cleaner's backup waits and its all-ad
+         * hold. [PlaybackStallWatchdog] waits longer than this before calling a
+         * stream that never started stuck.
+         */
+        internal const val MAX_FIRST_PLAYLIST_MS =
+            VARIANT_ATTEMPTS * VARIANT_TIMEOUT_MS + MediaPlaylistCleaner.MAX_HELD_REFRESH_MS
+
         /** One attribute of an `#EXT-X-STREAM-INF` line (quotes removed), or "". */
         internal fun hlsAttr(line: String, name: String): String =
             Regex("(?:^|[,:])$name=([^,]+)").find(line)?.groupValues?.get(1)?.trim()?.trim('"').orEmpty()

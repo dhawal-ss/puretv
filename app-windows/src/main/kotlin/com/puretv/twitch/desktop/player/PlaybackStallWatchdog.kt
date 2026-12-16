@@ -10,11 +10,19 @@ internal class PlaybackStallWatchdog(
     private val stallThresholdMs: Long = 15_000,
     /**
      * How long a stream may buffer from the start without ever playing. Longer
-     * than the proxy holds an all-ad window for (40 s, see `MediaPlaylistCleaner`),
-     * so a pre-roll that is being waited out is never restarted.
+     * than the proxy can take over the first media playlist, all-ad hold
+     * included, so a pre-roll that is being waited out is never restarted:
+     * a restart mints a new session, which can open on a pre-roll of its own.
      */
-    private val startupThresholdMs: Long = 45_000,
+    private val startupThresholdMs: Long = DEFAULT_STARTUP_THRESHOLD_MS,
 ) {
+    companion object {
+        /** Room for the master playlist and the player's own first segment loads. */
+        private const val STARTUP_MARGIN_MS = 10_000L
+
+        const val DEFAULT_STARTUP_THRESHOLD_MS = LocalStreamProxy.MAX_FIRST_PLAYLIST_MS + STARTUP_MARGIN_MS
+    }
+
     private var lastPositionMs: Long? = null
     private var lastProgressAtMs: Long? = null
     private var hasObservedProgress = false

@@ -1,5 +1,6 @@
 package com.puretv.twitch.desktop.player
 
+import com.puretv.twitch.core.adblock.MediaPlaylistCleaner
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -66,6 +67,20 @@ class PlaybackStallWatchdogTest {
         assertFalse(watchdog.sample(PlayerStatus(isPlaying = true, positionMs = 1_000), 42_000))
         assertFalse(watchdog.sample(PlayerStatus(isPlaying = true, positionMs = 3_000), 44_000))
         assertFalse(watchdog.sample(PlayerStatus(isPlaying = true, isBuffering = true, positionMs = 5_000), 50_000))
+    }
+
+    @Test
+    fun theDefaultStartupWindowOutlastsTheProxysLongestFirstPlaylist() {
+        // A pre-roll the proxy holds for the full 40 s, after slow variant
+        // fetches and backup waits, must still not be restarted: a restart
+        // mints a new session that can open on another pre-roll.
+        val worst = LocalStreamProxy.MAX_FIRST_PLAYLIST_MS
+        assertTrue(worst >= MediaPlaylistCleaner.DEFAULT_HOLD_MAX_MS + MediaPlaylistCleaner.DEFAULT_FULL_WINDOW_BUDGET_MS)
+        val watchdog = PlaybackStallWatchdog()
+        val starting = PlayerStatus(isPlaying = false, isBuffering = true, positionMs = 0)
+        assertFalse(watchdog.sample(starting, 0))
+        assertFalse(watchdog.sample(starting, worst))
+        assertTrue(watchdog.sample(starting, PlaybackStallWatchdog.DEFAULT_STARTUP_THRESHOLD_MS))
     }
 
     @Test
