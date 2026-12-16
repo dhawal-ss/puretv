@@ -47,7 +47,16 @@ class BackgroundPlayback(
     // so a glance at another app or a quick screen-off cost two rebuffers and a black
     // picture on return. The switch now waits out a short absence.
     private val dropVideo = Runnable {
-        if (twitchPlayer.exoPlayer.playWhenReady) twitchPlayer.setBackgroundAudioOnly(true)
+        // Never through exoPlayer alone: on a released player that getter builds a new
+        // one, playback thread and all, in a process with no UI left.
+        if (twitchPlayer.isBuilt && twitchPlayer.exoPlayer.playWhenReady) twitchPlayer.setBackgroundAudioOnly(true)
+    }
+
+    /** The app is closing (its Activity finishes): nothing is left to switch to audio only. */
+    fun onAppClosed() {
+        resumeOnReturn = false
+        mainHandler.removeCallbacks(dropVideo)
+        stopService()
     }
 
     /**

@@ -354,7 +354,7 @@ class MainActivity : ComponentActivity() {
         // window closed where that removes the task), so background play ends too:
         // drop the media session first so it never outlives the player it drives.
         if (isFinishing) {
-            backgroundPlayback.stopService()
+            backgroundPlayback.onAppClosed()
             twitchPlayer.release()
         }
         super.onDestroy()
