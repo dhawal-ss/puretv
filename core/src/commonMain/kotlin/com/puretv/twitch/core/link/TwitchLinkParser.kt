@@ -1,5 +1,6 @@
 package com.puretv.twitch.core.link
 
+import com.puretv.twitch.core.model.MAX_DURATION_PART
 import com.puretv.twitch.core.model.parseTwitchDuration
 
 /** Something a link asks PureTV to open. */
@@ -36,7 +37,8 @@ object TwitchLinkParser {
     const val SCHEME = "puretv"
 
     private val LOGIN = Regex("^[A-Za-z0-9_]{1,25}$")
-    private val VIDEO_ID = Regex("^v?(\\d{1,20})$")
+    // [0-9], not \d: on some platforms \d also matches other scripts' digits.
+    private val VIDEO_ID = Regex("^v?([0-9]{1,20})$")
     private val SLUG = Regex("^[A-Za-z0-9_-]{1,100}$")
     private val TWITCH_HOSTS = setOf("twitch.tv", "www.twitch.tv", "m.twitch.tv")
     private const val CLIPS_HOST = "clips.twitch.tv"
@@ -60,7 +62,12 @@ object TwitchLinkParser {
         val withoutFragment = rest.substringBefore('#')
         val query = parseQuery(withoutFragment.substringAfter('?', ""))
         val hostAndPath = withoutFragment.substringBefore('?')
-        val host = hostAndPath.substringBefore('/').substringBefore(':').lowercase()
+        // The host is what follows any user info (`user:pass@`): read up to the first
+        // colon, `https://twitch.tv:x@evil.com/forsen` passed for a twitch.tv link. A
+        // backslash is a path separator to browsers, so an authority with one is refused.
+        val authority = hostAndPath.substringBefore('/')
+        if ('\\' in authority) return null
+        val host = authority.substringAfterLast('@').substringBefore(':').lowercase()
         val path = hostAndPath.substringAfter('/', "").split('/').filter { it.isNotEmpty() }
 
         return when (scheme) {
@@ -80,8 +87,9 @@ object TwitchLinkParser {
      */
     fun parseTimestamp(raw: String?): Long? {
         val t = raw?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
-        t.toLongOrNull()?.let { return it.takeIf { s -> s >= 0 } }
-        if (!Regex("^(\\d+h)?(\\d+m)?(\\d+s)?$").matches(t)) return null
+        // ASCII digits only (toLong takes other scripts' digits too), capped like the parts below.
+        if (t.all { it in '0'..'9' }) return (t.toLongOrNull() ?: MAX_DURATION_PART).coerceAtMost(MAX_DURATION_PART)
+        if (!Regex("^([0-9]+h)?([0-9]+m)?([0-9]+s)?$").matches(t)) return null
         return parseTwitchDuration(t)
     }
 

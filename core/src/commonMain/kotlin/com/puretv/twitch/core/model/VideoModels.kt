@@ -39,9 +39,18 @@ data class VideoInfo(
 /**
  * Twitch sends VOD durations as compact strings like "3h8m33s", "8m33s", "33s".
  * Returns total seconds (0 for an unparseable/empty string).
+ *
+ * Each part is capped at [MAX_DURATION_PART]: these also come from links anyone can
+ * write (`?t=99999999999999999h`), and an uncapped part wrapped the total negative.
  */
 fun parseTwitchDuration(raw: String): Long {
-    fun unit(suffix: Char): Long =
-        Regex("(\\d+)$suffix").find(raw)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    // ASCII digits only: \d and toLong also take other scripts' digits on some platforms.
+    fun unit(suffix: Char): Long {
+        val digits = Regex("([0-9]+)$suffix").find(raw)?.groupValues?.get(1) ?: return 0L
+        return (digits.toLongOrNull() ?: MAX_DURATION_PART).coerceAtMost(MAX_DURATION_PART)
+    }
     return unit('h') * 3600 + unit('m') * 60 + unit('s')
 }
+
+/** Far beyond any real video (over 11,000 years of hours), and small enough that no total overflows. */
+internal const val MAX_DURATION_PART = 100_000_000L

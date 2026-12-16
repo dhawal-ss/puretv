@@ -70,4 +70,26 @@ class TwitchLinkParserTest {
         assertEquals("puretv://video/7?t=1m0s", TwitchLinkParser.videoLink("7", 60))
         assertEquals("puretv://channel/forsen", TwitchLinkParser.channelLink("Forsen"))
     }
+
+    @Test fun theHostIsReadAfterAnyUserInfo() {
+        assertNull(p("https://twitch.tv:x@evil.com/forsen"))
+        assertNull(p("https://twitch.tv@evil.com/forsen"))
+        assertNull(p("https://evil.com\\@twitch.tv/forsen"))
+        assertEquals(Channel("forsen"), p("https://user@twitch.tv/forsen"))
+        assertEquals(Channel("forsen"), p("https://twitch.tv:443/forsen"))
+    }
+
+    @Test fun onlyAsciiDigitsMakeAVideoIdOrATimestamp() {
+        // Arabic-Indic digits: \d and toLong accept them on some platforms.
+        assertNull(p("https://www.twitch.tv/videos/\u0661\u0662\u0663"))
+        assertNull(TwitchLinkParser.parseTimestamp("\u0661\u0662"))
+        assertNull(TwitchLinkParser.parseTimestamp("\u0661h"))
+    }
+
+    @Test fun hugeTimestampsAreCappedInsteadOfWrappingNegative() {
+        val huge = TwitchLinkParser.parseTimestamp("99999999999999999h")!!
+        assertEquals(true, huge > 0, "$huge")
+        assertEquals(true, TwitchLinkParser.parseTimestamp("99999999999999999999999")!! > 0)
+        assertEquals(true, TwitchLinkParser.parseTimestamp("9999999999999999999h9999999999999999999m9999999999999999999s")!! > 0)
+    }
 }
