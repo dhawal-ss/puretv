@@ -1,5 +1,6 @@
 package com.puretv.twitch.desktop.ui.components
 
+import com.puretv.twitch.core.vod.BarStretch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -962,6 +963,8 @@ fun ExpressiveDivider(modifier: Modifier = Modifier) {
  * @param value normalised 0..1.
  * @param containerColor the panel colour behind the slider, used for the gap
  *   around the thumb. Defaults to the standard controls-bar container.
+ * @param marks stretches of the track drawn as a thin band along its bottom edge (a
+ *   VOD's muted stretches). Display only; they never change what a press does.
  */
 @Composable
 fun ExpressiveSlider(
@@ -971,6 +974,7 @@ fun ExpressiveSlider(
     onValueChangeFinished: (() -> Unit)? = null,
     enabled: Boolean = true,
     containerColor: Color? = null,
+    marks: List<BarStretch> = emptyList(),
 ) {
     val c = PureTvTheme.colors
     val shape = PureTvTheme.shapes.pillShape
@@ -1013,7 +1017,23 @@ fun ExpressiveSlider(
                 .fillMaxWidth()
                 .height(16.dp)
                 .clip(shape)
-                .background(c.surfaceHighest),
+                .background(c.surfaceHighest)
+                .then(
+                    if (marks.isEmpty()) Modifier
+                    else Modifier.drawWithContent {
+                        drawContent()
+                        // Over the played part too, so a muted stretch already passed still shows.
+                        val band = 4.dp.toPx()
+                        val markColor = c.tertiary.copy(alpha = 0.85f)
+                        marks.forEach { s ->
+                            drawRect(
+                                color = markColor,
+                                topLeft = Offset(size.width * s.start, size.height - band),
+                                size = Size(size.width * (s.end - s.start), band),
+                            )
+                        }
+                    },
+                ),
         ) {
             Box(
                 Modifier

@@ -2,6 +2,7 @@ package com.puretv.twitch.desktop.ui
 
 import com.puretv.twitch.desktop.player.audioLevellingInUse
 import com.puretv.twitch.core.audio.AudioLevelling
+import com.puretv.twitch.core.model.MutedSegment
 import com.puretv.twitch.core.model.PlaybackBackend
 import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.model.UpscalingMode
@@ -31,6 +32,8 @@ data class VodPlayerState(
     val storyboard: Storyboard? = null,
     /** How fast the video plays (see [VodSpeed]); the saved choice on open. */
     val speed: Float = VodSpeed.NORMAL,
+    /** Where the audio was muted for copyright, marked on the seek bar. Display only. */
+    val mutedSegments: List<MutedSegment> = emptyList(),
 )
 
 /**
@@ -67,6 +70,12 @@ class VodPlayerViewModel(
         scope.launch {
             runCatching { vodRepository.loadStoryboard(vodId) }
                 .onSuccess { sb -> _state.value = _state.value.copy(storyboard = sb) }
+        }
+        scope.launch {
+            // Only for the muted marks, so a failed lookup just leaves the bar plain.
+            runCatching { vodRepository.videoById(vodId) }.getOrNull()?.mutedSegments
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { segments -> _state.value = _state.value.copy(mutedSegments = segments) }
         }
         // Periodic progress save. Cancelled when the screen leaves composition.
         scope.launch {

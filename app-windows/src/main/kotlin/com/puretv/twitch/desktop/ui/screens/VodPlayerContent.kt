@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.core.vod.VodSpeed
+import com.puretv.twitch.core.vod.MutedStretches
 import com.puretv.twitch.desktop.player.VlcPlayerView
 import com.puretv.twitch.desktop.player.formatTimecode
 import com.puretv.twitch.desktop.ui.AddOutcome
@@ -632,11 +633,18 @@ private fun VodControls(
             )
 
             Text(formatTimecode(shown), style = PureTvType.data, color = c.onSurfaceVariant)
+            // Stretches Twitch muted for copyright, as a band on the bar: a silent patch
+            // then reads as the video's, not a broken player. Recomputed only when the
+            // length or the segments change, never per time tick.
+            val mutedMarks = remember(state.mutedSegments, status.durationMs) {
+                MutedStretches.onBar(state.mutedSegments, status.durationMs)
+            }
             ExpressiveSlider(
                 value = (shown.toFloat() / duration.toFloat()).coerceIn(0f, 1f),
                 onValueChange = { f -> dragMs = (f * duration).toLong() },
                 onValueChangeFinished = { dragMs?.let { viewModel.seekTo(it) }; dragMs = null },
                 enabled = status.isSeekable,
+                marks = mutedMarks,
                 modifier = Modifier.weight(1f),
             )
             Text(formatTimecode(status.durationMs), style = PureTvType.data, color = c.onSurfaceVariant)
