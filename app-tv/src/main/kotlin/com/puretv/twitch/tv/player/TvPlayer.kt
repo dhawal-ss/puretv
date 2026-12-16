@@ -241,7 +241,11 @@ class TvPlayer(
         if (action.player != PlayerOnNetworkBack.NOTHING) {
             mainHandler.removeCallbacks(retryRunnable)
             errorRetries = 0
-            if (action.player == PlayerOnNetworkBack.PREPARE || callback == null) player.prepare()
+            // Prepare even when the screen will also ask for a fresh live session: the
+            // network often reports itself before DNS works, and a single fresh-session
+            // attempt that fails would leave the error on screen. Preparing restarts the
+            // retry chain; a fresh session, once applied, replaces the media item.
+            player.prepare()
         }
         if (action.player == PlayerOnNetworkBack.NEW_SESSION || action.redialChat) {
             callback?.invoke(action.player == PlayerOnNetworkBack.NEW_SESSION)

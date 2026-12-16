@@ -277,7 +277,12 @@ class TwitchPlayer(
         if (action.player != PlayerOnNetworkBack.NOTHING) {
             mainHandler.removeCallbacks(retryRunnable)
             errorRetries = 0
-            if (action.player == PlayerOnNetworkBack.PREPARE || callback == null) player.prepare()
+            // Prepare even when the screen will also ask for a fresh live session: a
+            // stopped screen (background play, screen off) cannot apply one until it is
+            // shown again, and the network often reports itself before DNS works.
+            // Preparing restarts the retry chain, so the player recovers by itself; a
+            // fresh session, once the screen applies it, replaces the media item.
+            player.prepare()
         }
         if (action.player == PlayerOnNetworkBack.NEW_SESSION || action.redialChat) {
             callback?.invoke(action.player == PlayerOnNetworkBack.NEW_SESSION)
