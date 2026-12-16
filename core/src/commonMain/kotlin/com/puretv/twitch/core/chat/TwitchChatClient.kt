@@ -81,6 +81,10 @@ class TwitchChatClient(
         credentials: (suspend () -> Pair<String?, String?>)? = null,
     ) {
         val newChannel = channel.lowercase()
+        // The name goes straight into the IRC JOIN line, after the user's PASS. A CR/LF
+        // in it would start a second command sent as that user, so anything that is not
+        // a Twitch login is refused before any state changes.
+        if (!isJoinableChannel(newChannel)) return
         val channelChanged = currentChannel != null && currentChannel != newChannel
         currentChannel = newChannel
         connectionJob?.cancel()
@@ -615,3 +619,8 @@ object TwitchIrcParser {
         return sb.toString()
     }
 }
+
+/** A Twitch login as IRC expects it in JOIN: lowercase letters, digits, underscore. */
+internal fun isJoinableChannel(channel: String): Boolean = JOINABLE_CHANNEL.matches(channel)
+
+private val JOINABLE_CHANNEL = Regex("^[a-z0-9_]{1,25}$")

@@ -132,8 +132,8 @@ object Routes {
     const val LINK = "link?url={url}"
     const val HISTORY = "history"
 
-    fun stream(channelLogin: String) = "stream/$channelLogin"
-    fun channel(channelLogin: String) = "channel/$channelLogin"
+    fun stream(channelLogin: String) = "stream/${Uri.encode(channelLogin)}"
+    fun channel(channelLogin: String) = "channel/${Uri.encode(channelLogin)}"
 
     /**
      * A category. [name] is optional: it titles the screen when nothing in the

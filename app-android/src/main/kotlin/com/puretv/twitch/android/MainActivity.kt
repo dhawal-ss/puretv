@@ -253,7 +253,14 @@ class MainActivity : ComponentActivity() {
     private fun takeOpenRequest(intent: Intent?) {
         intent ?: return
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        val channel = intent.getStringExtra(GoLiveNotifications.EXTRA_OPEN_CHANNEL)?.takeIf { it.isNotBlank() }
+        // The extra comes from our own go-live notification, but any app, and since the
+        // twitch.tv link filters any web page (through an intent:// URL), can set it on
+        // an intent to this Activity. So it is honoured only off a link intent, and only
+        // as a real Twitch login: it becomes a route and an IRC JOIN.
+        val channel = intent.getStringExtra(GoLiveNotifications.EXTRA_OPEN_CHANNEL)
+            ?.takeIf { intent.action != Intent.ACTION_VIEW }
+            ?.trim()?.lowercase()
+            ?.takeIf { TwitchLinkParser.isValidLogin(it) }
         val following = intent.getBooleanExtra(GoLiveNotifications.EXTRA_OPEN_FOLLOWING, false)
         intent.removeExtra(GoLiveNotifications.EXTRA_OPEN_CHANNEL)
         intent.removeExtra(GoLiveNotifications.EXTRA_OPEN_FOLLOWING)
