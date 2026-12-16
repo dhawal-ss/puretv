@@ -615,6 +615,8 @@ private fun StreamScreen(
                 ShortcutAction.ToggleMini -> shell.setPlayerMode(if (m == PlayerMode.MINI) PlayerMode.DEFAULT else PlayerMode.MINI)
                 ShortcutAction.ToggleChatPlacement -> toggleChatPlacement()
                 ShortcutAction.CloseMenu -> settingsMenuOpen = false
+                // Past broadcasts only (never asked for here): live stays at 1x.
+                ShortcutAction.SpeedDown, ShortcutAction.SpeedUp -> return@KeyEventDispatcher false
             }
             true
         }

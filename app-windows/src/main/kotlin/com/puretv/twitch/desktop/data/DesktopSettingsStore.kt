@@ -11,6 +11,7 @@ import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.core.model.CategorySort
 import com.puretv.twitch.core.model.PlaybackBackend
 import com.puretv.twitch.core.model.UpscalingMode
+import com.puretv.twitch.core.vod.VodSpeed
 import com.puretv.twitch.desktop.auth.CURRENT_AUTH_SCHEMA
 import com.puretv.twitch.desktop.auth.needsAuthReset
 import io.ktor.client.HttpClient
@@ -224,6 +225,8 @@ class DesktopSettingsStore(
         // The player's sound. Missing from older files, which then start at half volume, unmuted.
         val playerVolume: Int = 50,
         val playerMuted: Boolean = false,
+        // How fast past broadcasts play. Missing from older files, which then load at normal speed.
+        val vodPlaybackSpeed: Float = 1f,
     )
 
     private fun SettingsDto.toAppSettings() = AppSettings(
@@ -267,6 +270,7 @@ class DesktopSettingsStore(
         desktopChatOpen = desktopChatOpen,
         playerVolume = playerVolume.coerceIn(0, 100),
         playerMuted = playerMuted,
+        vodPlaybackSpeed = VodSpeed.coerce(vodPlaybackSpeed),
         // `accessToken`/`username`/`userId` live in the encrypted token store
         // on desktop, not in plaintext settings — left at AppSettings defaults.
     )
@@ -312,6 +316,7 @@ class DesktopSettingsStore(
         desktopChatOpen = desktopChatOpen,
         playerVolume = playerVolume,
         playerMuted = playerMuted,
+        vodPlaybackSpeed = VodSpeed.coerce(vodPlaybackSpeed),
     )
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) = synchronized(lock) {

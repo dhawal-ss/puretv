@@ -4,6 +4,7 @@ import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.audio.AudioNormalizerProfile
 import com.puretv.twitch.core.model.UpscalingMode
 import com.puretv.twitch.core.perf.TimingLog
+import com.puretv.twitch.core.vod.VodSpeed
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.platform.RtxGpu
 import com.sun.jna.Library
@@ -459,8 +460,23 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
 
     private fun doPlay(l: MpvLibrary, c: Pointer, url: String) {
         _status.update { it.copy(isBuffering = true, error = null) }
+        // mpv's speed outlives a file, so set it with every load (1x for a new play).
+        applySpeed(l, c)
         runCatching { l.mpv_command(c, arrayOf("loadfile", url, null)) }
             .onFailure { e -> _status.update { it.copy(error = "Play failed: ${e.message}", isBuffering = false) } }
+    }
+
+    // The speed the viewer picked for this video; every new play goes back to 1x.
+    @Volatile private var speed = VodSpeed.NORMAL
+
+    override fun setSpeed(speed: Float) {
+        this.speed = VodSpeed.coerce(speed)
+        withCtx { l, c -> applySpeed(l, c) }
+    }
+
+    // mpv keeps the pitch at any speed (its scaletempo filter is on by default).
+    private fun applySpeed(l: MpvLibrary, c: Pointer) {
+        runCatching { l.mpv_set_property_string(c, "speed", speed.toString()) }
     }
 
     // Transport — `ctx != null` ⇔ attached & initialized; withCtx no-ops when not
@@ -472,6 +488,7 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
     // has turned Twitch's prefetch hints into segments, so that end is nearer live.
     override fun play(streamUrl: String, lowLatency: Boolean) {
         pendingUrl = streamUrl
+        speed = VodSpeed.NORMAL
         withCtx { l, c -> doPlay(l, c, streamUrl) } // else attachToPanel drains pendingUrl
     }
 

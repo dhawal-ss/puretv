@@ -51,6 +51,13 @@ class ReleasablePlayerTest {
         override fun detachFromPanel() { calls += "detach" }
         override fun release() { calls += "release" }
         override fun setUpscaling(mode: UpscalingMode) { calls += "scale" }
+        override fun setSpeed(speed: Float) { calls += "speed $speed" }
+    }
+
+    @Test fun theSpeedReachesTheWrappedPlayer() {
+        val inner = FakePlayer()
+        ReleasablePlayer(inner).setSpeed(1.5f)
+        assertEquals(listOf("speed 1.5"), inner.calls)
     }
 
     @Test fun releaseStopsThenFreesExactlyOnce() {
@@ -73,6 +80,7 @@ class ReleasablePlayerTest {
         player.seekTo(1)
         player.toggleMute()
         player.setUpscaling(UpscalingMode.OFF)
+        player.setSpeed(2f)
         player.detachFromPanel()
         assertEquals(emptyList(), inner.calls)
     }

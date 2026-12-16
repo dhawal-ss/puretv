@@ -5,6 +5,7 @@ import com.puretv.twitch.core.perf.TimingLog
 import com.puretv.twitch.desktop.platform.DisplayHdr
 import com.puretv.twitch.desktop.platform.WindowTransitions
 import com.puretv.twitch.core.stream.LiveLatency
+import com.puretv.twitch.core.vod.VodSpeed
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -89,6 +90,9 @@ class VlcPlayer(
                 // A new media has a new audio output: check closely again (audit D6).
                 audioAgreed = 0
                 syncAudioLater(mediaPlayer)
+                // Each new media (or a reload on another instance) starts at the player's
+                // own rate; put the chosen speed back on it.
+                vlc { if (mediaPlayer === this@VlcPlayer.mediaPlayer) applyRate(mediaPlayer) }
             }
 
             // libVLC opened (or closed) its video output: the evidence that video, not only
@@ -387,7 +391,22 @@ class VlcPlayer(
         // default; low latency starts it LiveLatency.VLC_LIVE_DELAY_MS back.
         val options = if (lowLatency) arrayOf(":adaptive-livedelay=${LiveLatency.VLC_LIVE_DELAY_MS}") else emptyArray()
         isVod = false
+        speed = VodSpeed.NORMAL
         start(streamUrl, options)
+    }
+
+    // The speed the viewer picked for this video; every new play goes back to 1x.
+    @Volatile private var speed = VodSpeed.NORMAL
+
+    override fun setSpeed(speed: Float) {
+        this.speed = VodSpeed.coerce(speed)
+        val mp = mediaPlayer ?: return
+        vlc { if (mp === mediaPlayer) applyRate(mp) }
+    }
+
+    /** Sets libVLC's rate to [speed] when it differs. Worker thread only. */
+    private fun applyRate(mp: MediaPlayer) {
+        runCatching { if (mp.status().rate() != speed) mp.controls().setRate(speed) }
     }
 
     /**
@@ -397,6 +416,7 @@ class VlcPlayer(
      */
     fun playVod(videoUrl: String, startMs: Long, keepPaused: Boolean = false) {
         isVod = true
+        speed = VodSpeed.NORMAL
         lastGoodMs = startMs.coerceAtLeast(0)
         pauseAfterStart = keepPaused
         _status.update { it.copy(positionMs = lastGoodMs) }
@@ -462,6 +482,9 @@ class VlcPlayer(
      */
     private fun playOnWorker(mp: EmbeddedMediaPlayer, url: String, options: Array<String>, failure: String) {
         if (mp !== mediaPlayer) return
+        // libVLC hands the player's rate to the next media: a live stream after a 2x video
+        // would start at 2x until the playing event set it back.
+        applyRate(mp)
         runCatching { mp.media().play(url, *options) }.onFailure { e ->
             if (e is IllegalStateException) {
                 SwingUtilities.invokeLater { if (mediaPlayer === mp) attachedComponent = null }

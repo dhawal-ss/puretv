@@ -11,6 +11,7 @@ import com.puretv.twitch.core.stream.VodResolver
 import com.puretv.twitch.core.vod.ResumePolicy
 import com.puretv.twitch.core.vod.VodFailures
 import com.puretv.twitch.core.vod.WatchProgress
+import com.puretv.twitch.core.vod.VodSpeed
 import com.puretv.twitch.desktop.data.WatchProgressStore
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.player.DesktopPlayer
@@ -28,6 +29,8 @@ data class VodPlayerState(
     val error: String? = null,
     val resumeOfferMs: Long? = null,
     val storyboard: Storyboard? = null,
+    /** How fast the video plays (see [VodSpeed]); the saved choice on open. */
+    val speed: Float = VodSpeed.NORMAL,
 )
 
 /**
@@ -56,7 +59,10 @@ class VodPlayerViewModel(
 
     init {
         val resumeAt = store.get(vodId)?.let { ResumePolicy.resumePositionMs(it) }
-        _state.value = _state.value.copy(resumeOfferMs = resumeAt)
+        _state.value = _state.value.copy(
+            resumeOfferMs = resumeAt,
+            speed = VodSpeed.coerce(settingsStore.settings.value.vodPlaybackSpeed),
+        )
         play(StreamQuality.AUTO)
         scope.launch {
             runCatching { vodRepository.loadStoryboard(vodId) }
@@ -85,6 +91,17 @@ class VodPlayerViewModel(
 
     fun startOver() { _state.value = _state.value.copy(resumeOfferMs = null) }
 
+    /** A speed picked in the menu or with < and >: applied now and kept for the next video. */
+    fun setSpeed(speed: Float) {
+        val s = VodSpeed.coerce(speed)
+        player.setSpeed(s)
+        _state.value = _state.value.copy(speed = s)
+        settingsStore.updateSettings { it.copy(vodPlaybackSpeed = s) }
+    }
+
+    /** One offered speed slower or faster (the < and > keys). */
+    fun stepSpeed(up: Boolean) = setSpeed(PlayerShortcuts.steppedSpeed(_state.value.speed, up))
+
     fun setQuality(quality: StreamQuality) {
         if (_state.value.quality == quality) return
         play(quality)
@@ -99,6 +116,8 @@ class VodPlayerViewModel(
             }.onSuccess { url ->
                 _state.value = _state.value.copy(loading = false)
                 player.play(url)
+                // play() starts at 1x; this video plays at the chosen speed.
+                player.setSpeed(_state.value.speed)
             }.onFailure { e ->
                 _state.value = _state.value.copy(loading = false, error = VodFailures.message(e))
             }

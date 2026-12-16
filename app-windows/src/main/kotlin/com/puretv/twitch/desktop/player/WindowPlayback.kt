@@ -104,6 +104,7 @@ class ReleasablePlayer(private val inner: DesktopPlayer) : DesktopPlayer {
     override fun seekTo(positionMs: Long) { if (!gone.get()) inner.seekTo(positionMs) }
     override fun setVolume(volume: Int) { if (!gone.get()) inner.setVolume(volume) }
     override fun toggleMute() { if (!gone.get()) inner.toggleMute() }
+    override fun setSpeed(speed: Float) { if (!gone.get()) inner.setSpeed(speed) }
     override fun attachToPanel(panel: Component) { if (!gone.get()) inner.attachToPanel(panel) }
     override fun detachFromPanel() { if (!gone.get()) inner.detachFromPanel() }
     override fun renderStatsOverlay(show: Boolean) { if (!gone.get()) inner.renderStatsOverlay(show) }

@@ -44,6 +44,13 @@ interface DesktopPlayer {
     fun setVolume(volume: Int)
     fun toggleMute()
 
+    /**
+     * Plays the current video at [speed] (see core VodSpeed; coerced to an offered one).
+     * Past broadcasts only: every [play] goes back to 1x, so a live stream (and the next
+     * video, until its screen sets its own speed) never inherits it. Default no-op.
+     */
+    fun setSpeed(speed: Float) {}
+
     /** Binds the video output to [panel]'s native surface. EDT-only; see lifecycle note above. */
     fun attachToPanel(panel: Component)
 

@@ -20,6 +20,7 @@ import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.model.UpscalingMode
 import com.puretv.twitch.core.playback.SleepTimer
 import com.puretv.twitch.core.playback.SleepTimerText
+import com.puretv.twitch.core.vod.VodSpeed
 import com.puretv.twitch.desktop.player.RtxVideoStatus
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 
@@ -59,6 +60,9 @@ fun PlayerSettingsMenu(
     onAudioNormalizerChange: (Boolean) -> Unit = {},
     audioLevelling: AudioLevelling = AudioLevelling.DEFAULT,
     onAudioLevellingSelected: (AudioLevelling) -> Unit = {},
+    // Past broadcasts only: the playback speed; null hides the section (live stays at 1x).
+    speed: Float? = null,
+    onSpeedSelected: (Float) -> Unit = {},
 ) {
     val c = PureTvTheme.colors
     Column(
@@ -70,6 +74,10 @@ fun PlayerSettingsMenu(
     ) {
         PlayerMenuSection("Resolution") {
             SegmentedControl(StreamQuality.entries.toList(), currentQuality, { it.label }, onQualitySelected)
+        }
+        if (speed != null) PlayerMenuSection("Speed") {
+            SegmentedControl(VodSpeed.OPTIONS, VodSpeed.coerce(speed), { VodSpeed.label(it) }, onSpeedSelected)
+            Text("Kept for the next video. Press < or > to step it.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
         if (rtx != null) PlayerMenuSection("NVIDIA RTX Video") {
             RtxVideoMenuSection(

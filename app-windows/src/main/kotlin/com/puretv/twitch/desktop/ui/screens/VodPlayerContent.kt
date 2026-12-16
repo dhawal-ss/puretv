@@ -52,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
+import com.puretv.twitch.core.vod.VodSpeed
 import com.puretv.twitch.desktop.player.VlcPlayerView
 import com.puretv.twitch.desktop.player.formatTimecode
 import com.puretv.twitch.desktop.ui.AddOutcome
@@ -224,6 +225,7 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
                 immersive = m != PlayerMode.DEFAULT,
                 isRepeat = isRepeat,
                 menuOpen = latestMenuOpen.value,
+                vod = true,
             ) ?: return@KeyEventDispatcher false
             when (action) {
                 ShortcutAction.ToggleFullscreen -> shell.toggleFullscreen()
@@ -235,6 +237,11 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
                 ShortcutAction.ToggleAudioNormalizer -> viewModel.toggleAudioNormalizer()
                 // Esc closes the playback menu before it leaves fullscreen.
                 ShortcutAction.CloseMenu -> settingsMenuOpen = false
+                // < and >: one speed slower or faster; the controls come back to show it.
+                ShortcutAction.SpeedDown, ShortcutAction.SpeedUp -> {
+                    viewModel.stepSpeed(up = action == ShortcutAction.SpeedUp)
+                    resetControls()
+                }
                 // The rest belong to the live player only; leave the key alone here.
                 else -> return@KeyEventDispatcher false
             }
@@ -320,6 +327,8 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
                 onAudioNormalizerChange = viewModel::setAudioNormalizer,
                 audioLevelling = appSettings.audioLevelling,
                 onAudioLevellingSelected = viewModel::setAudioLevelling,
+                speed = state.speed,
+                onSpeedSelected = viewModel::setSpeed,
             )
         }
     }
@@ -631,6 +640,28 @@ private fun VodControls(
                 modifier = Modifier.weight(1f),
             )
             Text(formatTimecode(status.durationMs), style = PureTvType.data, color = c.onSurfaceVariant)
+
+            // A speed other than normal stays in sight, so a forgotten 2x is no mystery.
+            // Clicking it opens the menu where it is changed.
+            if (state.speed != VodSpeed.NORMAL) {
+                val speedInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .expressiveClickable(
+                            interaction = speedInteraction,
+                            onClick = onToggleSettings,
+                            restRadius = 18.dp,
+                            hoverRadius = shapes.thumb,
+                            color = c.surfaceHigh,
+                            hoverColor = c.surfaceHighest,
+                        )
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(VodSpeed.label(state.speed), style = PureTvType.data, color = c.primary)
+                }
+            }
 
             Box(Modifier.size(56.dp).clip(shapes.pillShape).background(c.surfaceHigh)) {
                 val settingsInteraction = remember { MutableInteractionSource() }

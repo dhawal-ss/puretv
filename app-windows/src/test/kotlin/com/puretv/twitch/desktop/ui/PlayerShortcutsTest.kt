@@ -20,6 +20,42 @@ class PlayerShortcutsTest {
         assertEquals(ShortcutAction.ToggleStats, action(KeyEvent.VK_F3))
     }
 
+    private fun vod(code: Int, char: Char, ctrlOrAlt: Boolean = false, text: Boolean = false, repeat: Boolean = false) =
+        PlayerShortcuts.actionFor(code, char, ctrlOrAlt, immersive = false, textInputFocused = text, isRepeat = repeat, vod = true)
+
+    @Test fun lessAndGreaterStepTheSpeedOnlyInTheVodPlayer() {
+        assertEquals(ShortcutAction.SpeedDown, vod(KeyEvent.VK_COMMA, '<'))
+        assertEquals(ShortcutAction.SpeedUp, vod(KeyEvent.VK_PERIOD, '>'))
+        // A layout with its own < key, and the dedicated key codes.
+        assertEquals(ShortcutAction.SpeedDown, vod(KeyEvent.VK_LESS, KeyEvent.CHAR_UNDEFINED))
+        assertEquals(ShortcutAction.SpeedUp, vod(KeyEvent.VK_GREATER, KeyEvent.CHAR_UNDEFINED))
+        // The live player never changes speed.
+        assertNull(action(KeyEvent.VK_COMMA, '<'))
+        assertNull(action(KeyEvent.VK_PERIOD, '>'))
+        // Plain , and . are not speed keys.
+        assertNull(vod(KeyEvent.VK_COMMA, ','))
+        assertNull(vod(KeyEvent.VK_PERIOD, '.'))
+    }
+
+    @Test fun speedKeysStandDownWhileTypingWithModifiersOrHeld() {
+        assertNull(vod(KeyEvent.VK_COMMA, '<', text = true))
+        assertNull(vod(KeyEvent.VK_PERIOD, '>', ctrlOrAlt = true))
+        assertNull(vod(KeyEvent.VK_PERIOD, '>', repeat = true))
+    }
+
+    @Test fun speedStepsThroughTheOfferedSpeedsAndStopsAtTheEnds() {
+        assertEquals(1.25f, PlayerShortcuts.steppedSpeed(1f, up = true))
+        assertEquals(0.75f, PlayerShortcuts.steppedSpeed(1f, up = false))
+        assertEquals(2f, PlayerShortcuts.steppedSpeed(2f, up = true))
+        assertEquals(0.5f, PlayerShortcuts.steppedSpeed(0.5f, up = false))
+        // An odd stored value steps from the nearest offered one.
+        assertEquals(1.75f, PlayerShortcuts.steppedSpeed(1.6f, up = true))
+    }
+
+    @Test fun theSheetListsTheSpeedKeys() {
+        assertTrue(PlayerShortcuts.help.any { it.keys == "< / >" && "faster" in it.what })
+    }
+
     @Test fun escapeOnlyActsWhenThereIsSomethingToLeave() {
         assertNull(action(KeyEvent.VK_ESCAPE))
         assertEquals(ShortcutAction.ExitImmersive, action(KeyEvent.VK_ESCAPE, immersive = true))
