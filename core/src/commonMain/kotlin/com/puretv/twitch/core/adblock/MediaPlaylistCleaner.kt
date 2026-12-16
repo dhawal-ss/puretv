@@ -63,7 +63,7 @@ class MediaPlaylistCleaner(
     private class VariantState {
         /** The backup player type being served, kept until it shows an ad or fails. */
         var stickyBackup: String? = null
-        /** The session the last refresh was served from ([PRIMARY_SESSION] or a backup type). */
+        /** The session the last refresh was served from ([PRIMARY_SESSION] or a backup session, see [BackupStreamResolver.BackupResult.session]). */
         var lastSource: String? = null
         var lastVerdict: AdVerdict = AdVerdict.CLEAN
     }
@@ -90,6 +90,8 @@ class MediaPlaylistCleaner(
         val content: String,
         val strategy: Strategy,
         val backupPlayerType: String? = null,
+        /** The backup session served, which a re-mint of the same player type changes. */
+        val backupSession: String? = null,
         val adSegmentsRemoved: Int = 0,
         /** How long the refresh was held waiting for content (issue #22), or 0. */
         val heldMs: Long = 0,
@@ -134,7 +136,7 @@ class MediaPlaylistCleaner(
         if (holdEmptyWindows && result.strategy == Strategy.STRIP && segmentCount(result.content) == 0) {
             result = hold(variantUrl, result, refresh, isCancelled)
         }
-        val source = result.backupPlayerType ?: PRIMARY_SESSION
+        val source = result.backupSession ?: result.backupPlayerType ?: PRIMARY_SESSION
         state.lastSource = source
         state.lastVerdict = result.verdict
         val normalized = timeline.normalize(variantUrl, result.content, source)
@@ -166,9 +168,9 @@ class MediaPlaylistCleaner(
             ?: return null.also { state.stickyBackup = null }
         state.stickyBackup = backup.playerType
         val result = backupResult(backup, refresh, AdVerdict.CLEAN)
-        state.lastSource = backup.playerType
+        state.lastSource = backup.session
         state.lastVerdict = AdVerdict.CLEAN
-        val normalized = timeline.normalize(variantUrl, result.content, backup.playerType)
+        val normalized = timeline.normalize(variantUrl, result.content, backup.session)
         return result.copy(
             content = normalized.content,
             sequenceNormalized = normalized.sequenceNormalized,
@@ -250,9 +252,10 @@ class MediaPlaylistCleaner(
     private fun backupResult(backup: BackupStreamResolver.BackupResult, refresh: Refresh, verdict: AdVerdict): Result {
         adBlockEngine.reportAdBlocked(refresh.channelLogin)
         return Result(
-            atLiveEdge(backup.mediaPlaylist, refresh, backup.playerType),
+            atLiveEdge(backup.mediaPlaylist, refresh, backup.session),
             Strategy.BACKUP,
             backupPlayerType = backup.playerType,
+            backupSession = backup.session,
             verdict = verdict,
         )
     }

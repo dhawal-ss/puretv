@@ -4,7 +4,7 @@ import kotlin.jvm.Synchronized
 import kotlin.math.max
 import kotlin.math.roundToLong
 
-/** The [HlsTimelineNormalizer.normalize] source of the primary stream (backups are named by player type). */
+/** The [HlsTimelineNormalizer.normalize] source of the primary stream (backups are named by their session). */
 internal const val PRIMARY_SESSION = "primary"
 
 /** Result of making one Twitch media playlist safe to serve at a stable local URL. */
@@ -39,9 +39,10 @@ class HlsTimelineNormalizer(private val maxEntries: Int = 32) {
     private val continuities = LinkedHashMap<String, Continuity>()
 
     /**
-     * [source] names the session [playlist] came from (the primary, or a backup
-     * player type); a change of source between refreshes of one [key] is marked
-     * with a single discontinuity (see [Continuity]).
+     * [source] names the session [playlist] came from (the primary, or one
+     * session of a backup player type: a re-minted session of the same type is
+     * a different source); a change of source between refreshes of one [key]
+     * is marked with a single discontinuity (see [Continuity]).
      */
     @Synchronized
     fun normalize(key: String, playlist: String, source: String = PRIMARY_SESSION): HlsTimelineResult {

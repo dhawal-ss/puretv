@@ -28,6 +28,9 @@ class BackupContinuityTest {
     /** What the backup session's media playlist currently says. */
     private var backupMedia = ""
 
+    /** Names the backup session a mint hands out now; an older session's media URL answers 403. */
+    private var backupSession = ""
+
     private fun TestScope.cleaner(lowLatency: Boolean = false): MediaPlaylistCleaner {
         val config = MockEngineConfig().apply {
             dispatcher = StandardTestDispatcher(testScheduler)
@@ -44,10 +47,11 @@ class BackupContinuityTest {
                     }
                     "usher" in url -> respond(
                         "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,FRAME-RATE=60.000\n" +
-                            "https://video-weaver.example.hls.ttvnw.net/v1/playlist/backup.m3u8\n",
+                            "https://video-weaver.example.hls.ttvnw.net/v1/playlist/backup$backupSession.m3u8\n",
                         HttpStatusCode.OK,
                     )
-                    "/backup.m3u8" in url -> respond(backupMedia, HttpStatusCode.OK)
+                    "/backup$backupSession.m3u8" in url -> respond(backupMedia, HttpStatusCode.OK)
+                    "/backup" in url -> respond("", HttpStatusCode.Forbidden)
                     else -> respond("", HttpStatusCode.NotFound)
                 }
             }
@@ -95,6 +99,25 @@ class BackupContinuityTest {
         assertTrue("/p/105.ts" in back.content, back.content)
         val lines = back.content.lines()
         assertEquals("#EXT-X-DISCONTINUITY", lines[lines.indexOfFirst { it.endsWith("/p/105.ts") } - 2], back.content)
+    }
+
+    @Test
+    fun aReMintedSessionOfTheSameBackupTypeIsMarkedAsASwitch() = runTest {
+        val cleaner = cleaner()
+        backupMedia = window(first = 100, session = "b1")
+        cleaner.refresh(window(first = 99, session = "p"))
+        assertEquals("frontpage", cleaner.refresh(window(first = 100, session = "p", adFrom = 100)).backupPlayerType)
+
+        // The session expires: its media URL answers 403, the type is minted
+        // again, and the new session's segments carry their own timestamps.
+        backupSession = "-2"
+        backupMedia = window(first = 101, session = "b2")
+        val remint = cleaner.refresh(window(first = 101, session = "p", adFrom = 101))
+        assertEquals("frontpage", remint.backupPlayerType)
+        val lines = remint.content.lines()
+        val firstNew = lines.indexOfFirst { it.endsWith("/b2/104.ts") }
+        assertTrue(firstNew > 0, remint.content)
+        assertEquals("#EXT-X-DISCONTINUITY", lines[firstNew - 2], remint.content)
     }
 
     @Test

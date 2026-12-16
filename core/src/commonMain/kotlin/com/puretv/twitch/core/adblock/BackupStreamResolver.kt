@@ -173,7 +173,11 @@ class BackupStreamResolver(
             if (response.status.value !in 500..599) invalidate(channelLogin, playerType)
             return null
         }
-        return if (AdMarkers.containsAds(media)) null else BackupResult(playerType = playerType, mediaPlaylist = media)
+        if (AdMarkers.containsAds(media)) return null
+        // The media URL path is per session: a re-mint of the same type (after a
+        // 4xx, or once the cached master ages out) is a new session, and the
+        // timeline has to mark the switch to it like any other.
+        return BackupResult(playerType = playerType, mediaPlaylist = media, session = "$playerType@${variantUrl.substringBefore('?')}")
     }
 
     private suspend fun cachedOrFetchMaster(
@@ -248,7 +252,12 @@ class BackupStreamResolver(
         cacheLock.withLock { masterCache.remove("$channelLogin|$playerType") }
     }
 
-    data class BackupResult(val playerType: String, val mediaPlaylist: String)
+    data class BackupResult(
+        val playerType: String,
+        val mediaPlaylist: String,
+        /** Which session of [playerType] answered; changes when the type is minted afresh. */
+        val session: String = playerType,
+    )
 
     companion object {
         /** The backup order every app ships with (see the constructor). */
