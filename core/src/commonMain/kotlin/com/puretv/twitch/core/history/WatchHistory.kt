@@ -73,6 +73,8 @@ class WatchHistory(
 ) {
     private val lock = Mutex()
     private var loaded = false
+    // The file was there but would not parse: kept aside before it is first written over.
+    private var corrupt = false
     private val _entries = MutableStateFlow<List<WatchHistoryEntry>>(emptyList())
 
     /** Newest first. Empty until [load] (or the first record) has read the file. */
@@ -143,18 +145,30 @@ class WatchHistory(
         if (loaded) return
         loaded = true
         val text = store.read(FILE) ?: return
-        val parsed = runCatching { json.decodeFromString(serializer, text) }.getOrNull() ?: return
+        val parsed = runCatching { json.decodeFromString(serializer, text) }.getOrNull()
+        if (parsed == null) {
+            corrupt = true
+            return
+        }
         _entries.value = parsed.sortedByDescending { it.lastSeen }.take(cap)
     }
 
     private suspend fun publish(next: List<WatchHistoryEntry>) {
         _entries.value = next
+        // A history that failed to parse (a bad disk write, a downgrade) was silently
+        // replaced by the next entry. Keep it as <name>.bad, one copy, so it can still be
+        // looked at or recovered.
+        if (corrupt) {
+            corrupt = false
+            store.rename(FILE, "$FILE$BAD_SUFFIX")
+        }
         store.write(FILE, json.encodeToString(serializer, next))
     }
 
     companion object {
         const val DEFAULT_CAP = 200
         const val FILE = "watch-history.json"
+        const val BAD_SUFFIX = ".bad"
         private val serializer = ListSerializer(WatchHistoryEntry.serializer())
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 

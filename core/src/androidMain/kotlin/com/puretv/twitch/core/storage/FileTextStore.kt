@@ -32,6 +32,16 @@ class FileTextStore(private val dir: File, private val maxFiles: Int = 64) : Tex
         Unit
     }
 
+    override suspend fun rename(from: String, to: String) = withContext(Dispatchers.IO) {
+        runCatching {
+            val source = fileFor(from).takeIf { it.isFile } ?: return@runCatching
+            val target = fileFor(to)
+            target.delete()
+            source.renameTo(target)
+        }
+        Unit
+    }
+
     private fun fileFor(name: String): File = File(dir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
 
     private fun prune() {

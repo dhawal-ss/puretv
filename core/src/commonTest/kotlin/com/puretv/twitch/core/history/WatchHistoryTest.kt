@@ -96,6 +96,24 @@ class WatchHistoryTest {
         assertEquals(0, WatchHistory.liveOffsetSeconds(0, 5_000, 0))
         assertEquals(0, WatchHistory.liveOffsetSeconds(10_000, 5_000, 0))
     }
+
+    @Test fun aHistoryThatWillNotParseIsKeptAsideBeforeItIsWrittenOver() = runTest {
+        val store = MapStore()
+        store.files[WatchHistory.FILE] = "{ not json"
+        store.files[WatchHistory.FILE + WatchHistory.BAD_SUFFIX] = "an older bad copy"
+        val h = WatchHistory(store, { now })
+        h.load()
+        assertTrue(h.entries.value.isEmpty())
+        assertEquals("{ not json", store.files[WatchHistory.FILE], "loading alone changes nothing")
+
+        h.recordLive(stream(), 0)
+        assertEquals("{ not json", store.files[WatchHistory.FILE + WatchHistory.BAD_SUFFIX])
+        assertTrue("\"streamId\":\"s1\"" in store.files.getValue(WatchHistory.FILE))
+
+        // Only the first write after the failed parse moves the file.
+        h.recordLive(stream("s2"), 0)
+        assertEquals("{ not json", store.files[WatchHistory.FILE + WatchHistory.BAD_SUFFIX])
+    }
 }
 
 class WatchHistoryTextTest {
