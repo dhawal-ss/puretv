@@ -276,7 +276,18 @@ fun App(
     // Swaps the screen without a history entry: flipping channels, resuming from the tray.
     fun swap(to: Route) = history.replace(NavEntry(to, history.current.tab))
     // Back to wherever the viewer came from; a window that opened here goes to [fallback].
-    fun goBack(fallback: Route) { if (!history.back()) swap(fallback) }
+    // Multi-stream is one session for the app, so its grid needs the claim every other way
+    // in takes. Back or Forward can land on a multi-stream entry while another window holds
+    // it: show the channel in its place instead of a second grid driving the same session.
+    fun claimLandedMulti() {
+        val r = history.current.route as? Route.Multi ?: return
+        if (registry.claimMultiGrid(windowId)) return
+        swap(if (r.login.isBlank()) Route.Top else Route.Channel(r.login))
+        registry.postNotice("Multi-stream is open in another window.")
+    }
+    fun historyBack(): Boolean = history.back().also { if (it) claimLandedMulti() }
+    fun historyForward(): Boolean = history.forward().also { if (it) claimLandedMulti() }
+    fun goBack(fallback: Route) { if (!historyBack()) swap(fallback) }
     // Text for the search box when a window opens on a search (see WindowDestination.Search).
     var searchSeed by remember { mutableStateOf(startScreen.searchQuery) }
     // Bumped by Ctrl+K / Ctrl+F to put the cursor in the search box.
@@ -384,7 +395,7 @@ fun App(
                         if (!can) return false
                         // Leaving a player takes fullscreen, theater and the mini player with it.
                         if (isPlayerRoute(here)) shell.exitImmersive()
-                        if (s == AppShortcut.Back) history.back() else history.forward()
+                        if (s == AppShortcut.Back) historyBack() else historyForward()
                     }
                     // Not over a playing video: these keys are the player's to leave alone.
                     AppShortcut.Search -> {
