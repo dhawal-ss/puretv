@@ -68,6 +68,10 @@ class VodChatReplayController(
     // dump pre-seek comments into the freshly reset buffer.
     private var generation = 0
     private var exhausted = false   // no more pages after the loaded window
+    // The furthest offset a page was asked from that brought nothing new (see requestLoad).
+    private var skipPast = NO_POSITION.toInt()
+    // Where the load in flight, if any, started.
+    private var loadingFrom = NO_POSITION.toInt()
 
     @Volatile private var lastSec = NO_POSITION
     private var emoteIndex: Map<String, ResolvedEmote> = emptyMap()
@@ -94,24 +98,33 @@ class VodChatReplayController(
     // Must hold [lock].
     private fun onSecond(sec: Long) {
         val backward = lastSec != NO_POSITION && sec < lastSec - BACKWARD_SEEK_SECONDS
+        // Well past anything loaded or loading: a VOD opened far in (a link with ?t=2h, a
+        // resumed history entry) while the first page, from 0, was still on its way, or a
+        // long seek forward. Paging up from what is loaded would show chat from the wrong
+        // part of the video, then crawl forward one page a tick: hundreds of requests and
+        // minutes of wrong chat.
+        val reach = if (loading) maxOf(buffer.maxOffsetSeconds, loadingFrom) else buffer.maxOffsetSeconds
+        val farAhead = !exhausted && sec > reach + PREFETCH_LEAD_SECONDS
         lastSec = sec
         when {
             // Backward seek: chat for that point may differ, and older comments were
             // dropped from memory, so reload from scratch. Void any in-flight load
             // (its window is now stale) AND clear the loading guard so the reload
-            // below isn't blocked by it.
-            backward -> {
+            // below isn't blocked by it. A jump far ahead starts over the same way.
+            backward || farAhead -> {
                 generation++
                 loadJob?.cancel()
                 loadJob = null
                 loading = false
                 window.reset()
                 exhausted = false
+                skipPast = NO_POSITION.toInt()
                 requestLoad(sec.toInt())
             }
-            buffer.isEmpty() -> requestLoad(sec.toInt())
+            // Nothing loaded and nothing more to load (a VOD without chat): no need to keep asking.
+            buffer.isEmpty() && !exhausted -> requestLoad(sec.toInt())
             !exhausted && sec.toInt() >= buffer.maxOffsetSeconds - PREFETCH_LEAD_SECONDS ->
-                requestLoad(buffer.maxOffsetSeconds)
+                requestLoad(maxOf(buffer.maxOffsetSeconds, skipPast + 1))
         }
         emitDue(sec)
     }
@@ -125,6 +138,7 @@ class VodChatReplayController(
     private fun requestLoad(offsetSeconds: Int) {
         if (loading) return
         loading = true
+        loadingFrom = offsetSeconds
         val gen = generation
         loadJob = scope.launch(workContext) {
             val result = runCatching { fetch(offsetSeconds) }
@@ -135,7 +149,11 @@ class VodChatReplayController(
                 if (gen != generation) return@withLock
                 result
                     .onSuccess { batch ->
+                        val before = buffer.version
                         buffer.add(batch.comments)
+                        // A second with more comments than a page holds: asking from it
+                        // again returns the same page, forever. Ask from the next one.
+                        if (buffer.version == before && batch.hasNextPage) skipPast = maxOf(skipPast, offsetSeconds)
                         if (!batch.hasNextPage) exhausted = true
                         _error.value = null
                     }

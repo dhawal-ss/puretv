@@ -111,6 +111,69 @@ class VodChatReplayControllerTest {
     }
 
     @Test
+    fun openingFarIntoAVodLoadsChatFromThereNotFromTheStart() = runTest {
+        // A link with ?t=2h: the first page (from 0) is still on its way when the
+        // player reports 7200.
+        val fake = Fake()
+        val gate = CompletableDeferred<Unit>()
+        fake.gate = gate
+        fake.pages = { offset -> CommentBatch(listOf(c("at$offset", offset), c("next$offset", offset + 50)), hasNextPage = true) }
+        val ctl = controller(fake)
+        runCurrent()
+        ctl.onPosition(7200); runCurrent()
+        gate.complete(Unit); runCurrent()
+        ctl.onPosition(7201); runCurrent()
+
+        assertEquals(listOf(0, 7200), fake.requested)
+        assertEquals(listOf("at7200"), ctl.ids())
+    }
+
+    @Test
+    fun aLongSeekForwardReloadsInsteadOfPagingUpToIt() = runTest {
+        val fake = Fake().apply { pages = { offset -> CommentBatch(listOf(c("at$offset", offset), c("next$offset", offset + 50)), hasNextPage = true) } }
+        val ctl = controller(fake)
+        runCurrent()
+        ctl.onPosition(10); runCurrent()
+        ctl.onPosition(3000); runCurrent()
+
+        assertEquals(listOf(0, 3000), fake.requested)
+        assertEquals(listOf("at3000"), ctl.ids())
+    }
+
+    @Test
+    fun aSecondWithMoreCommentsThanAPageDoesNotLoopOnTheSamePage() = runTest {
+        // Every page asked for from 60 is the same 60th second, and there is more after it.
+        val fake = Fake().apply {
+            pages = { offset ->
+                when {
+                    offset == 0 -> CommentBatch(listOf(c("a", 30), c("b", 60)), hasNextPage = true)
+                    offset == 60 -> CommentBatch(listOf(c("b", 60), c("c", 60), c("d", 60)), hasNextPage = true)
+                    else -> CommentBatch(listOf(c("e", 61), c("f", 200)), hasNextPage = false)
+                }
+            }
+        }
+        val ctl = controller(fake)
+        runCurrent()
+        ctl.onPosition(45); runCurrent() // prefetch from 60: c and d are new
+        ctl.onPosition(46); runCurrent() // from 60 again: nothing new
+        ctl.onPosition(47); runCurrent() // so from 61
+        ctl.onPosition(48); runCurrent()
+
+        assertEquals(listOf(0, 60, 60, 61), fake.requested)
+    }
+
+    @Test
+    fun aVodWithoutChatIsNotAskedAgainEverySecond() = runTest {
+        val fake = Fake()
+        val ctl = controller(fake)
+        runCurrent()
+        ctl.onPosition(1); runCurrent()
+        ctl.onPosition(2); runCurrent()
+        ctl.onPosition(3); runCurrent()
+        assertEquals(listOf(0), fake.requested)
+    }
+
+    @Test
     fun aFailedFetchSetsTheErrorAndALaterSuccessClearsIt() = runTest {
         val fake = Fake().apply {
             failNext = true
