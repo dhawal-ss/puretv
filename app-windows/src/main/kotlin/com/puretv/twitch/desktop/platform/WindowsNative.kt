@@ -208,9 +208,16 @@ object WindowsNative {
                         WM_NCHITTEST -> (if (resizable(h)) resizeHitTest(h, lParam) else null)
                             ?: u.CallWindowProc(originalPtr, h, msg, wParam, lParam)
                         else -> {
-                            // A window closed while fullscreen: its handle value can come back
-                            // for another window, which must not inherit the fullscreen state.
-                            if (msg == WM_NCDESTROY) fullscreen.remove(Pointer.nativeValue(h.pointer))
+                            // A closed window's handle value can come back for another window,
+                            // which must inherit neither its fullscreen state nor its entry
+                            // here (that would make enableBorderlessSnap skip subclassing it).
+                            // This proc is still on the stack, so dropping the reference to it
+                            // is safe: no message comes after WM_NCDESTROY.
+                            if (msg == WM_NCDESTROY) {
+                                val key = Pointer.nativeValue(h.pointer)
+                                fullscreen.remove(key)
+                                installedProcs.remove(key, this)
+                            }
                             u.CallWindowProc(originalPtr, h, msg, wParam, lParam)
                         }
                     }
