@@ -11,10 +11,10 @@ package com.puretv.twitch.core.adblock
  *    change-resistant than the full `CLASS="twitch-stitched-ad"` literal,
  *    which Twitch has reformatted before, and SCTE-35 `#EXT-X-CUE-OUT`;
  *  - segment titles: Twitch titles every content segment `live` in its
- *    `#EXTINF`, and ad segments something else (`Amazon|<id>`, a bare id, or
- *    an unrelated numeric id). Unlike a DATERANGE, which can scroll out of the
- *    window while the pod's tail is still in it (or is missing altogether),
- *    the title travels with each segment.
+ *    `#EXTINF`, and ad segments `Amazon`, `Amazon|<id>` or a bare numeric id.
+ *    Unlike a DATERANGE, which can scroll out of the window while the pod's
+ *    tail is still in it (or is missing altogether), the title travels with
+ *    each segment. Titles of any other shape say nothing either way.
  */
 object AdMarkers {
     const val SIGNIFIER = "stitched"
@@ -38,15 +38,30 @@ object AdMarkers {
      * Blank titles (VODs, other origins, test fixtures) say nothing, and nor do
      * the entries [TwitchPrefetch.promote] writes: those are our own guesses at
      * the next segment, not Twitch's word on it.
+     *
+     * Only the title shapes ads are known to carry count as ad; anything else
+     * is unknown and left to the markers. If Twitch ever titled content
+     * something other than `live`, calling every other title an ad would make
+     * every window all ad (stripped, or held until the hold gives up) and
+     * reject every backup by the same rule: a black screen with no way out.
      */
     fun titleOf(extinf: String): Title {
         val title = extinf.substringAfter(',', "").trim()
         return when {
             title.isEmpty() || title == TwitchPrefetch.PROMOTED_TITLE -> Title.UNKNOWN
             title.equals(CONTENT_TITLE, ignoreCase = true) -> Title.CONTENT
-            else -> Title.AD
+            isAdTitle(title) -> Title.AD
+            else -> Title.UNKNOWN
         }
     }
+
+    /** `Amazon`, `Amazon|<id>` (or any other `<source>|<id>`), or a bare numeric creative id. */
+    private fun isAdTitle(title: String): Boolean =
+        title.startsWith(AD_TITLE_PREFIX, ignoreCase = true) ||
+            '|' in title ||
+            title.all { it in '0'..'9' }
+
+    private const val AD_TITLE_PREFIX = "Amazon"
 
     /** The title class of each segment of a media playlist, in order. */
     fun segmentTitles(playlist: String): List<Title> {

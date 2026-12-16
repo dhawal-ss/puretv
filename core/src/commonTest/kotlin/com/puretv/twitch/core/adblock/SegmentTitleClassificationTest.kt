@@ -1,9 +1,12 @@
 package com.puretv.twitch.core.adblock
 
+import com.puretv.twitch.core.stream.StreamResolver
+import com.puretv.twitch.core.stream.TwitchGqlClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -111,6 +114,59 @@ class SegmentTitleClassificationTest {
         )
         assertEquals(listOf(AdMarkers.Title.CONTENT, AdMarkers.Title.UNKNOWN), AdMarkers.segmentTitles(promoted))
         assertFalse(AdMarkers.containsAds(promoted))
+    }
+
+    @Test
+    fun onlyKnownAdTitleShapesCountAsAds() {
+        fun title(name: String) = AdMarkers.titleOf("#EXTINF:2.000,$name")
+        assertEquals(AdMarkers.Title.AD, title("Amazon"))
+        assertEquals(AdMarkers.Title.AD, title("Amazon|2474283100494"))
+        assertEquals(AdMarkers.Title.AD, title("2474283100494"))
+        assertEquals(AdMarkers.Title.AD, title("other|42"))
+        assertEquals(AdMarkers.Title.CONTENT, title("LIVE"))
+        assertEquals(AdMarkers.Title.UNKNOWN, title("foo"))
+        assertEquals(AdMarkers.Title.UNKNOWN, title("live-1080p"))
+    }
+
+    @Test
+    fun anUnmarkedWindowWithUnfamiliarTitlesPassesThroughUntouched() = runTest {
+        // Were Twitch to start titling content something other than `live`,
+        // the window must not read as all ad (stripped or held, and every
+        // backup refused by the same check).
+        val window = """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:6
+            #EXT-X-MEDIA-SEQUENCE:900
+            #EXTINF:2.000,foo
+            https://cdn.invalid/content-900.ts
+            #EXTINF:2.000,foo
+            https://cdn.invalid/content-901.ts
+            #EXTINF:2.000,foo
+            https://cdn.invalid/content-902.ts
+        """.trimIndent()
+
+        assertFalse(AdMarkers.containsAds(window))
+        assertEquals(AdVerdict.CLEAN, engine.classify(window))
+        val http = HttpClient(MockEngine { respond("", HttpStatusCode.OK) })
+        val cleaner = MediaPlaylistCleaner(
+            adBlockEngine = engine,
+            backupStreamResolver = BackupStreamResolver(http, StreamResolver(http, TwitchGqlClient(http))),
+            httpClient = http,
+            nowMs = { 0L },
+            holdEmptyWindows = true,
+        )
+        val result = cleaner.clean("https://cdn.invalid/v.m3u8", window, channelLogin = null, quality = null)
+        assertEquals(MediaPlaylistCleaner.Strategy.CLEAN, result.strategy)
+        assertEquals(window, result.content)
+    }
+
+    @Test
+    fun unfamiliarTitlesUnderAMarkerStillGoByTheMarker() {
+        val scte = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:9\n#EXT-X-CUE-OUT:4.000\n#EXTINF:2.000,foo\nad-0.ts\n" +
+            "#EXTINF:2.000,foo\nad-1.ts\n#EXT-X-CUE-IN\n#EXTINF:2.000,live\ncontent-11.ts\n"
+        val result = engine.filterPlaylist(scte)
+        assertFalse("ad-" in result.content, result.content)
+        assertTrue("content-11.ts" in result.content, result.content)
     }
 
     @Test
