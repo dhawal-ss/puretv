@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
 import kotlin.random.Random
 
 /**
@@ -46,7 +47,7 @@ class TwitchChatClient(
     private val outbox = Channel<String>(capacity = Channel.UNLIMITED)
 
     // Wakes a connection that is waiting out its reconnect backoff (see redialNow).
-    private val redial = Channel<Unit>(Channel.CONFLATED)
+    private val redial = RedialSignal()
 
     /**
      * The device's network came back. A connection waiting out its reconnect
@@ -54,7 +55,7 @@ class TwitchChatClient(
      * minute with the network already back. A connected socket is left alone.
      */
     fun redialNow() {
-        redial.trySend(Unit)
+        redial.request()
     }
     private val rateLimiter = ChatRateLimiter()
     private var connectionJob: kotlinx.coroutines.Job? = null
@@ -110,8 +111,8 @@ class TwitchChatClient(
             while (isActive) {
                 val (latestToken, latestUser) = credentials?.let { ask -> runCatching { ask() }.getOrNull() } ?: (token to username)
                 val login = ChatLogin.choose(latestToken, latestUser, rejectedToken)
-                // A redial asked for while connected is old news by the next drop.
-                redial.tryReceive()
+                // A redial asked for during the last backoff is answered by this dial.
+                redial.beforeDial()
                 var welcomed = false
                 var loginRejected = false
                 try {
@@ -166,7 +167,10 @@ class TwitchChatClient(
                                 } ?: break
                                 if (frame is Frame.Text) {
                                     val text = frame.readText()
-                                    if (ChatLogin.isWelcome(text)) welcomed = true
+                                    if (ChatLogin.isWelcome(text)) {
+                                        welcomed = true
+                                        redial.onWelcome()
+                                    }
                                     if (ChatLogin.isRejected(text)) {
                                         loginRejected = true
                                         break
@@ -184,6 +188,8 @@ class TwitchChatClient(
                     throw e // disconnect()/scope cancellation — do NOT reconnect
                 } catch (e: Exception) {
                     _events.emit(ChatEvent.ConnectionState(connected = false, reason = e.message))
+                } finally {
+                    redial.onClosed(welcomed)
                 }
                 if (!isActive) break
                 if (loginRejected) {
@@ -197,7 +203,7 @@ class TwitchChatClient(
                 if (welcomed) backoffMs = INITIAL_BACKOFF_MS
                 // Socket dropped (clean close, RECONNECT, idle, or error) — back off and redial.
                 _events.emit(ChatEvent.ConnectionState(connected = false, reason = "reconnecting"))
-                val woken = withTimeoutOrNull(backoffMs + Random.nextLong(0, BACKOFF_JITTER_MS)) { redial.receive() } != null
+                val woken = redial.await(backoffMs + Random.nextLong(0, BACKOFF_JITTER_MS))
                 backoffMs = if (woken) INITIAL_BACKOFF_MS else (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
             }
         }
@@ -271,6 +277,47 @@ class TwitchChatClient(
         const val CLIENT_PING_MS = 60_000L
         const val READ_IDLE_MS = 90_000L
     }
+}
+
+/**
+ * The "network is back, dial now" request for [TwitchChatClient.redialNow].
+ * Only a connection waiting out its backoff should act on it: a request that
+ * arrived while Twitch had the connection accepted used to wait in the channel
+ * and make the next drop, however much later, skip its backoff.
+ */
+internal class RedialSignal {
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+
+    // Written on the connection's coroutine, read from whatever thread reports the network.
+    @Volatile
+    private var connected = false
+
+    fun request() {
+        if (!connected) wake.trySend(Unit)
+    }
+
+    /** A new dial answers any request made during the backoff before it. */
+    fun beforeDial() {
+        wake.tryReceive()
+    }
+
+    /** Twitch accepted the connection: a request made while it was dialling is answered. */
+    fun onWelcome() {
+        connected = true
+        wake.tryReceive()
+    }
+
+    /**
+     * The socket is gone. After an accepted connection, a request still pending
+     * raced the welcome and was meant for a connection that has since worked.
+     */
+    fun onClosed(wasWelcomed: Boolean) {
+        connected = false
+        if (wasWelcomed) wake.tryReceive()
+    }
+
+    /** Waits out a backoff of [timeoutMs]; true if a request cut it short. */
+    suspend fun await(timeoutMs: Long): Boolean = withTimeoutOrNull(timeoutMs) { wake.receive() } != null
 }
 
 /** How the chat client logs in, and what Twitch's answers to it mean. Pure, so it is tested. */
