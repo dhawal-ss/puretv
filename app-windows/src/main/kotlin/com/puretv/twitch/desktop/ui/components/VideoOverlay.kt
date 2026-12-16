@@ -247,7 +247,11 @@ private fun AnchoredOverlayWindow(
         dispose = { it.dispose() },
         update = update@{ dialog ->
             // Read first, every time: this block runs again when what it read changes, and
-            // the anchor's nudge when a change settles must reach it.
+            // the anchor's nudge when a change settles must reach it. The nudge is read
+            // directly: through the derived bounds alone it is lost whenever the box already
+            // had its final place before the change settled (equal bounds invalidate
+            // nothing), and the overlay would stay cloaked.
+            @Suppress("UNUSED_VARIABLE") val settled = anchor.windowMoves
             val b = bounds.value
             // While the window under it goes in or out of fullscreen (or the mini player),
             // the video box passes through several sizes. Following each would resize this
