@@ -15,7 +15,7 @@ import kotlinx.serialization.json.Json
  */
 class FollowAgeClient(private val httpClient: HttpClient) {
 
-    /** What ivr.fi knows. [followedAt] is an ISO-8601 instant, or null when the user does not follow. */
+    /** What ivr.fi knows. [followedAt] is an ISO-8601 instant, or null when it has no date, which means unknown rather than "not following". */
     data class FollowAge(val followedAt: String?)
 
     /** Null when it could not be found out (service down, unknown user): hide the line rather than guess. */

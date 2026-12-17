@@ -21,9 +21,9 @@ data class ChatUserCard(
     /** Helix (or anonymous GQL) profile: avatar and account creation date. Null until loaded or if it failed. */
     val profile: ChannelInfo? = null,
     val profileLoading: Boolean = true,
-    /** Null while loading, false when it could not be found out; see [followedAt]. */
+    /** Null while loading, false when it is unknown (no date came back); never "not following". */
     val followKnown: Boolean? = null,
-    /** ISO-8601, or null when [followKnown] is true and they do not follow. */
+    /** ISO-8601; set only when [followKnown] is true. */
     val followedAt: String? = null,
 ) {
     /** The name to show: the profile's once loaded, else the one chat gave. */
@@ -100,7 +100,9 @@ class ChatUserCardLoader(
             }
             launch {
                 val follow = followAge(card.login, channelLogin)
-                update { it.copy(followKnown = follow != null, followedAt = follow?.followedAt) }
+                // A missing date is not "not following": Twitch no longer publishes follow data
+                // publicly, so the service answers null for people who do follow. Unknown hides the line.
+                update { it.copy(followKnown = follow?.followedAt != null, followedAt = follow?.followedAt) }
             }
         }
 }

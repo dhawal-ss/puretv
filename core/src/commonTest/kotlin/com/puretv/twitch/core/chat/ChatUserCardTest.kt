@@ -25,7 +25,7 @@ class ChatUserCardTest {
     }
 
     @Test
-    fun aNullFollowedAtMeansNotFollowing() {
+    fun aNullFollowedAtParsesAsNoDate() {
         val notFollowing = following.replace("\"2020-05-01T12:00:00Z\"", "null")
         assertEquals(FollowAgeClient.FollowAge(null), FollowAgeClient.parse(notFollowing))
     }
@@ -126,6 +126,18 @@ class ChatUserCardTest {
         assertEquals("Bobby", card!!.shownName)
         assertEquals(true, card!!.followKnown)
         assertEquals("2020-05-01T12:00:00Z", card!!.followedAt)
+    }
+
+    @Test
+    fun anAnswerWithNoDateIsUnknownNeverNotFollowing() = runTest {
+        val loader = ChatUserCardLoader(
+            profile = { null },
+            followAge = { _, _ -> FollowAgeClient.FollowAge(null) },
+        )
+        var card: ChatUserCard? = ChatUserCard("bob", "bob", "")
+        loader.fill(card!!, "chan") { change -> card = card.updatedFor("bob", change) }
+        assertEquals(false, card!!.followKnown, "the card hides the line, it does not say 'not following'")
+        assertNull(card!!.followedAt)
     }
 
     @Test
