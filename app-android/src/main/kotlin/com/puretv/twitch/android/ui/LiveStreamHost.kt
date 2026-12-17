@@ -1,5 +1,6 @@
 package com.puretv.twitch.android.ui
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,8 @@ import com.puretv.twitch.core.playback.LiveDock
 import com.puretv.twitch.core.playback.LiveDockState
 import com.puretv.twitch.core.playback.LiveDockStep
 import com.puretv.twitch.core.playback.SurfaceOwner
+import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
 
 /**
  * One live stream's session: a [ViewModelStore] of its own for its [StreamViewModel].
@@ -28,16 +31,43 @@ class StreamSession(val login: String) : ViewModelStoreOwner {
     /** The session's view model, once the stream screen has made it. */
     var viewModel: StreamViewModel? = null
 
+    /**
+     * True once [end] ran. The store is empty from then on, and anything still composed for
+     * a fade-out (the stream screen, the mini player) must not ask it for a view model: Koin
+     * would build a fresh one there that connects chat and is never cleared.
+     */
+    var ended by mutableStateOf(false)
+        private set
+
+    /** The view model the session had when it ended, for what is still fading out to show. */
+    var endedViewModel: StreamViewModel? = null
+        private set
+
     /** Something worth keeping in the mini player: a stream that started and has not failed. */
     val playable: Boolean
         get() = viewModel?.state?.value?.let { it.playableUrl != null && it.playbackError == null } == true
 
     /** Clears the view model, which stops the stream it still owns (see StreamViewModel.onCleared). */
     fun end() {
+        endedViewModel = viewModel ?: endedViewModel
+        ended = true
         viewModelStore.clear()
         viewModel = null
     }
 }
+
+/**
+ * The view model of [session]: made in its store while it runs, and once it has ended the one
+ * it had (null if it never had one), so a screen still fading out never builds a new one in the
+ * emptied store.
+ */
+@Composable
+fun sessionViewModel(session: StreamSession): StreamViewModel? =
+    if (session.ended) {
+        session.endedViewModel
+    } else {
+        koinViewModel(viewModelStoreOwner = session, parameters = { parametersOf(session.login) })
+    }
 
 /** What a [LiveStreamHost] needs of a session; [StreamSession] in the app, a stand-in in the tests. */
 class LiveSessionOps<S : Any>(

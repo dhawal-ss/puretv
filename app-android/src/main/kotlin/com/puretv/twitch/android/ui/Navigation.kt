@@ -83,10 +83,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.getKoin
 import org.koin.compose.koinInject
-import org.koin.core.parameter.parametersOf
 
 /**
  * Navigate, collapsing a rapid double-tap into a single destination. Without
@@ -295,10 +293,9 @@ fun MainScaffold(
                 if (docked != null) lastDocked[0] = docked
                 AnimatedVisibility(visible = showMini, enter = PureTvMotion.BannerEnter, exit = PureTvMotion.BannerExit) {
                     val session = lastDocked[0] ?: return@AnimatedVisibility
-                    val viewModel: StreamViewModel = koinViewModel(
-                        viewModelStoreOwner = session,
-                        parameters = { parametersOf(session.login) },
-                    )
+                    // Closing ends the session while the bar slides away: the ended session's
+                    // view model, never a new one in its emptied store (see sessionViewModel).
+                    val viewModel = sessionViewModel(session) ?: return@AnimatedVisibility
                     LiveMiniBar(
                         viewModel = viewModel,
                         login = session.login,

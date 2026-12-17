@@ -55,6 +55,19 @@ class LiveStreamHostTest {
         assertFalse(b.ended)
     }
 
+    @Test fun anEndedSessionSaysSoAndIsNeverGivenAViewModelAgain() {
+        // What keeps a stream screen or mini bar that is still fading out from asking the
+        // emptied store for a new view model (see sessionViewModel).
+        val session = StreamSession("forsen")
+        assertFalse(session.ended)
+        session.end()
+        assertTrue(session.ended)
+        assertNull(session.viewModel)
+        assertNull(session.endedViewModel)
+        session.end() // ending twice is harmless
+        assertTrue(session.ended)
+    }
+
     @Test fun closeEndsTheStream() {
         val a = host.acquire("a")
         host.routeChanged(Routes.CHANNEL)

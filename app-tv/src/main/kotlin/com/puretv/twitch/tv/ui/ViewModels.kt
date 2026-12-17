@@ -3,6 +3,7 @@ package com.puretv.twitch.tv.ui
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.puretv.twitch.core.runCatchingCancellable
 import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.adblock.AdBlockStatus
 import com.puretv.twitch.core.api.ChannelSearchResult
@@ -1056,9 +1057,9 @@ class StreamViewModel(
             // below, so the picture starts while the metadata loads.
             launch { resolvePlayable() }
             launch {
-                val channelLookup = async { runCatching { channelRepository.getChannel(login) }.getOrNull() }
+                val channelLookup = async { runCatchingCancellable { channelRepository.getChannel(login) }.getOrNull() }
                 val liveLookup = async {
-                    runCatching { streamRepository.streamsForChannels(listOf(login)).firstOrNull() }.getOrNull()
+                    runCatchingCancellable { streamRepository.streamsForChannels(listOf(login)).firstOrNull() }.getOrNull()
                 }
                 val channel = channelLookup.await()
                 _state.update { it.copy(channel = channel, streamInfo = liveLookup.await(), isLoading = false) }
@@ -1067,7 +1068,7 @@ class StreamViewModel(
                 // Best-effort: Helix wants a session, so a signed-out TV keeps the chips.
                 channel?.let { ch ->
                     launch {
-                        val badges = runCatching { badgeRepository.loadForChannel(ch.id) }.getOrDefault(BadgeIndex.EMPTY)
+                        val badges = runCatchingCancellable { badgeRepository.loadForChannel(ch.id) }.getOrDefault(BadgeIndex.EMPTY)
                         _state.update { it.copy(badges = badges) }
                     }
                 }
@@ -1317,7 +1318,7 @@ class StreamViewModel(
         // A flip while this was resolving moved on to another channel: its answer is stale.
         val login = currentLogin
         _state.update { it.copy(playbackError = null) }
-        runCatching { playableStreamCache.get(login) }
+        runCatchingCancellable { playableStreamCache.get(login) }
             .onSuccess { playable ->
                 if (login != currentLogin) return
                 openTiming.mark("playable_url")

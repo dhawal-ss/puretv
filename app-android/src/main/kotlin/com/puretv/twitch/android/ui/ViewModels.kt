@@ -20,6 +20,7 @@ import com.puretv.twitch.android.data.db.toStreamInfo
 import com.puretv.twitch.android.player.BackgroundPlayback
 import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.ui.components.EmoteStills
+import com.puretv.twitch.core.runCatchingCancellable
 import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.adblock.AdBlockStatus
 import com.puretv.twitch.core.api.ChannelSearchResult
@@ -718,23 +719,23 @@ class StreamViewModel(
         viewModelScope.launch {
             while (true) {
                 delay(HISTORY_EVERY_MS)
-                liveHistoryPoint()?.let { (info, behind) -> runCatching { watchHistory.recordLive(info, behind) } }
+                liveHistoryPoint()?.let { (info, behind) -> runCatchingCancellable { watchHistory.recordLive(info, behind) } }
             }
         }
         viewModelScope.launch {
-            val channelLookup = async { runCatching { channelRepository.getChannel(channelLogin) }.getOrNull() }
+            val channelLookup = async { runCatchingCancellable { channelRepository.getChannel(channelLogin) }.getOrNull() }
             val liveLookup = async {
-                runCatching { streamRepository.streamsForChannels(listOf(channelLogin)).firstOrNull() }.getOrNull()
+                runCatchingCancellable { streamRepository.streamsForChannels(listOf(channelLogin)).firstOrNull() }.getOrNull()
             }
             // Twitch's own globals need no channel id, so ask for them right away.
-            val twitchGlobalLookup = async { runCatching { apiClient.getGlobalEmotes() }.getOrDefault(emptyList()) }
+            val twitchGlobalLookup = async { runCatchingCancellable { apiClient.getGlobalEmotes() }.getOrDefault(emptyList()) }
             val channel = channelLookup.await()
             _state.update { it.copy(channel = channel, streamInfo = liveLookup.await(), isLoading = false) }
 
             // Record this open for the Home "Continue watching" rail.
             channel?.let { ch ->
                 launch {
-                    runCatching {
+                    runCatchingCancellable {
                         watchHistoryDao.upsert(
                             WatchHistoryEntry(
                                 channelLogin = ch.login,
@@ -748,7 +749,7 @@ class StreamViewModel(
             }
 
             val twitchChannelLookup = async {
-                channel?.let { runCatching { apiClient.getChannelTwitchEmotes(it.id) }.getOrDefault(emptyList()) }
+                channel?.let { runCatchingCancellable { apiClient.getChannelTwitchEmotes(it.id) }.getOrDefault(emptyList()) }
                     ?: emptyList()
             }
 
@@ -757,7 +758,7 @@ class StreamViewModel(
             // Best-effort: a failure (or no session) keeps the chips.
             channel?.let { ch ->
                 launch {
-                    val badges = runCatching { badgeRepository.loadForChannel(ch.id) }.getOrDefault(BadgeIndex.EMPTY)
+                    val badges = runCatchingCancellable { badgeRepository.loadForChannel(ch.id) }.getOrDefault(BadgeIndex.EMPTY)
                     _state.update { it.copy(badges = badges) }
                 }
             }
@@ -876,7 +877,7 @@ class StreamViewModel(
      */
     private suspend fun resolvePlayable() {
         _state.update { it.copy(playbackError = null) }
-        runCatching { playableStreamCache.get(channelLogin) }
+        runCatchingCancellable { playableStreamCache.get(channelLogin) }
             .onSuccess { playable ->
                 openTiming.mark("playable_url")
                 val lowLatency = settingsStore.flow.first().lowLatencyMode

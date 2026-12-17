@@ -78,6 +78,7 @@ import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.ui.StreamUiState
 import com.puretv.twitch.android.ui.StreamViewModel
 import com.puretv.twitch.android.ui.LocalLiveStreamHost
+import com.puretv.twitch.android.ui.sessionViewModel
 import com.puretv.twitch.android.ui.components.swipeDownToMinimise
 import com.puretv.twitch.android.data.AppSettingsStore
 import androidx.compose.runtime.collectAsState
@@ -122,12 +123,14 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
     // entry, so leaving can keep it playing in the mini player and coming back takes it as it is.
     val live = LocalLiveStreamHost.current
     val session = remember(channelLogin, live) { live?.acquire(channelLogin) }
+    // An ended session (the screen fading out after Close) keeps the view model it had and
+    // never makes another (see sessionViewModel); with none to show, nothing is drawn.
     val viewModel: StreamViewModel = if (session != null) {
-        koinViewModel(viewModelStoreOwner = session, parameters = { parametersOf(channelLogin) })
+        sessionViewModel(session) ?: return
     } else {
         koinViewModel(parameters = { parametersOf(channelLogin) })
     }
-    if (live != null && session != null) {
+    if (live != null && session != null && !session.ended) {
         DisposableEffect(session, viewModel) {
             session.viewModel = viewModel
             live.shown(session)
