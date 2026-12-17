@@ -70,7 +70,7 @@ class PlaybackStallWatchdogTest {
     }
 
     @Test
-    fun theDefaultStartupWindowOutlastsTheProxysLongestFirstPlaylist() {
+    fun aHeldPrerollOutlastsTheProxysLongestFirstPlaylist() {
         // A pre-roll the proxy holds for the full 40 s, after slow variant
         // fetches and backup waits, must still not be restarted: a restart
         // mints a new session that can open on another pre-roll.
@@ -79,8 +79,70 @@ class PlaybackStallWatchdogTest {
         val watchdog = PlaybackStallWatchdog()
         val starting = PlayerStatus(isPlaying = false, isBuffering = true, positionMs = 0)
         assertFalse(watchdog.sample(starting, 0))
-        assertFalse(watchdog.sample(starting, worst))
+        // Held from 8 s in (after the first pass's backup waits) until the worst case.
+        var now = 8_000L
+        while (now <= worst) {
+            assertFalse(watchdog.sample(starting, now, holdActivityMs = now), "restarted a held pre-roll at $now ms")
+            now += 2_000
+        }
+        assertTrue(watchdog.sample(starting, PlaybackStallWatchdog.HELD_STARTUP_THRESHOLD_MS, holdActivityMs = worst))
+    }
+
+    @Test
+    fun aStreamThatIsNotHeldIsRestartedSoon() {
+        // The default startup allowance no longer waits for a hold that is not there.
+        assertTrue(PlaybackStallWatchdog.DEFAULT_STARTUP_THRESHOLD_MS <= 20_000)
+        val watchdog = PlaybackStallWatchdog()
+        val starting = PlayerStatus(isPlaying = false, isBuffering = true, positionMs = 0)
+        assertFalse(watchdog.sample(starting, 0))
+        assertFalse(watchdog.sample(starting, PlaybackStallWatchdog.DEFAULT_STARTUP_THRESHOLD_MS - 1))
         assertTrue(watchdog.sample(starting, PlaybackStallWatchdog.DEFAULT_STARTUP_THRESHOLD_MS))
+    }
+
+    @Test
+    fun theEndOfAHoldLeavesTheLoaderAGraceToStart() {
+        val watchdog = PlaybackStallWatchdog()
+        val starting = PlayerStatus(isPlaying = false, isBuffering = true, positionMs = 0)
+        assertFalse(watchdog.sample(starting, 0))
+        assertFalse(watchdog.sample(starting, 30_000, holdActivityMs = 30_000))
+        // The hold ended at 34 s: the player has the grace to load what it was given...
+        assertFalse(watchdog.sample(starting, 34_000 + PlaybackStallWatchdog.HOLD_GRACE_MS - 1, holdActivityMs = 34_000))
+        // ...and is restarted once that is spent without a picture.
+        assertTrue(watchdog.sample(starting, 34_000 + PlaybackStallWatchdog.HOLD_GRACE_MS, holdActivityMs = 34_000))
+    }
+
+    @Test
+    fun aHoldFromBeforeThisStartDoesNotExtendIt() {
+        val watchdog = PlaybackStallWatchdog()
+        val starting = PlayerStatus(isPlaying = false, isBuffering = true, positionMs = 0)
+        assertFalse(watchdog.sample(starting, 100_000, holdActivityMs = 99_000))
+        assertTrue(watchdog.sample(starting, 120_000, holdActivityMs = 99_000))
+    }
+
+    @Test
+    fun aHeldAdBreakMidStreamIsWaitedOutButNotForever() {
+        val watchdog = PlaybackStallWatchdog(stallThresholdMs = 15_000)
+        assertFalse(watchdog.sample(PlayerStatus(isPlaying = true, positionMs = 1_000), 0))
+        val frozen = PlayerStatus(isPlaying = true, positionMs = 2_000)
+        assertFalse(watchdog.sample(frozen, 1_000))
+        // The clock stops while the proxy holds an ad break.
+        assertFalse(watchdog.sample(frozen, 30_000, holdActivityMs = 30_000))
+        assertFalse(watchdog.sample(frozen, 50_000, holdActivityMs = 50_000))
+        // No hold outlasts the worst case: then it is stuck after all.
+        assertTrue(watchdog.sample(frozen, 1_000 + PlaybackStallWatchdog.HELD_STARTUP_THRESHOLD_MS, holdActivityMs = 66_000))
+    }
+
+    @Test
+    fun overdueDecision() {
+        fun overdue(since: Long, now: Long, hold: Long?) =
+            PlaybackStallWatchdog.overdue(since, now, thresholdMs = 20_000, holdActivityMs = hold, heldThresholdMs = 65_000, holdGraceMs = 10_000)
+        assertFalse(overdue(0, 19_999, hold = null))
+        assertTrue(overdue(0, 20_000, hold = null))
+        assertFalse(overdue(0, 40_000, hold = 40_000), "held now")
+        assertFalse(overdue(0, 40_000, hold = 31_000), "let go within the grace")
+        assertTrue(overdue(0, 40_000, hold = 30_000), "grace spent")
+        assertTrue(overdue(10_000, 40_000, hold = 9_000), "an earlier session's hold")
+        assertTrue(overdue(0, 65_000, hold = 65_000), "past the worst case")
     }
 
     @Test

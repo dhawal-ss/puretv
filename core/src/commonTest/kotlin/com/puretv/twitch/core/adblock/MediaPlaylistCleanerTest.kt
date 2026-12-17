@@ -46,6 +46,7 @@ class MediaPlaylistCleanerTest {
         clock: FakeClock = FakeClock(),
         hold: Boolean = true,
         lowLatency: Boolean = false,
+        onHold: (String?, Boolean) -> Unit = { _, _ -> },
     ) = MediaPlaylistCleaner(
         adBlockEngine = engine,
         backupStreamResolver = BackupStreamResolver(http, StreamResolver(http, TwitchGqlClient(http))),
@@ -54,6 +55,7 @@ class MediaPlaylistCleanerTest {
         holdEmptyWindows = hold,
         pause = clock.pause,
         lowLatency = { lowLatency },
+        onHold = onHold,
     )
 
     private fun engine() = AdBlockEngine(AdBlockConfig(), client { respond("", HttpStatusCode.OK) })
@@ -163,6 +165,39 @@ class MediaPlaylistCleanerTest {
 
         assertEquals(2, polls)
         assertEquals(0, MediaPlaylistCleaner.segmentCount(result.content))
+    }
+
+    @Test
+    fun aHoldIsReportedWhileItLastsAndEndedWhenTheRequestIsDropped() = runTest {
+        var polls = 0
+        val http = client {
+            polls++
+            respond(PrerollWindowTest.REAL_PREROLL_WINDOW, HttpStatusCode.OK)
+        }
+        val reports = mutableListOf<Boolean>()
+        var holdingDuringPoll = false
+        val result = cleaner(http, engine(), onHold = { _, holding -> reports += holding }).clean(
+            variantUrl,
+            PrerollWindowTest.REAL_PREROLL_WINDOW,
+            channelLogin = null,
+            quality = null,
+            isCancelled = { holdingDuringPoll = reports == listOf(true); polls >= 2 },
+        )
+
+        assertTrue(holdingDuringPoll, "the hold is reported before the first poll")
+        assertEquals(listOf(true, false), reports, "a dropped request still ends the hold")
+        assertEquals(0, MediaPlaylistCleaner.segmentCount(result.content))
+    }
+
+    @Test
+    fun aRefreshThatIsNotHeldReportsNoHold() = runTest {
+        val reports = mutableListOf<Boolean>()
+        cleaner(client { respond("", HttpStatusCode.OK) }, engine(), onHold = { _, holding -> reports += holding })
+            .clean(variantUrl, contentWindow(firstSequence = 100), channelLogin = null, quality = null)
+        cleaner(client { respond("", HttpStatusCode.OK) }, engine(), hold = false, onHold = { _, holding -> reports += holding })
+            .clean(variantUrl, PrerollWindowTest.REAL_PREROLL_WINDOW, channelLogin = null, quality = null)
+
+        assertEquals(emptyList(), reports)
     }
 
     @Test

@@ -911,7 +911,8 @@ class StreamViewModel(
                     playbackStallWatchdog.reset()
                     continue
                 }
-                if (playbackStallWatchdog.sample(vlcPlayer.status.value, System.currentTimeMillis())) {
+                val now = System.currentTimeMillis()
+                if (playbackStallWatchdog.sample(vlcPlayer.status.value, now, localStreamProxy.adHoldActivityMs(channelLogin))) {
                     // A stalled session should not be reused: mint a fresh one.
                     playableStreamCache.invalidate(channelLogin)
                     startPlayback(url)

@@ -228,7 +228,7 @@ class MultiViewViewModel(
                     // A past video that is paused or seeking is not stalled.
                     if (rt.vod != null) continue
                     val player = rt.player ?: continue
-                    if (rt.watchdog.sample(player.status.value, now)) {
+                    if (rt.watchdog.sample(player.status.value, now, localStreamProxy.adHoldActivityMs(rt.login))) {
                         // A stalled session should not be reused: mint a fresh one.
                         playableStreamCache.invalidate(rt.login)
                         startPlayback(rt)

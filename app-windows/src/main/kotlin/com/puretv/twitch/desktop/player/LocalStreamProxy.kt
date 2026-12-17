@@ -79,8 +79,8 @@ class LocalStreamProxy(
         /**
          * The longest the first media playlist can take to reach the player: every
          * try of [fetchVariant], then the cleaner's backup waits and its all-ad
-         * hold. [PlaybackStallWatchdog] waits longer than this before calling a
-         * stream that never started stuck.
+         * hold. While a hold is on, [PlaybackStallWatchdog] waits longer than this
+         * before calling a stream that never started stuck.
          */
         internal const val MAX_FIRST_PLAYLIST_MS =
             VARIANT_ATTEMPTS * VARIANT_TIMEOUT_MS + MediaPlaylistCleaner.MAX_HELD_REFRESH_MS
@@ -279,6 +279,16 @@ class LocalStreamProxy(
     // The same idea as a browser blocker's ad-simulation switch.
     private val simulateAds = AtomicBoolean(false)
 
+    // Which channels have an all-ad window held right now (see adHoldActivityMs).
+    private val adHolds = AdHoldTracker()
+
+    /**
+     * Now while an all-ad window of [channelLogin] is being held, otherwise when the last
+     * such hold ended, or null. The stall watchdog waits out a pre-roll only while this
+     * says one is held, rather than always allowing for the longest hold.
+     */
+    fun adHoldActivityMs(channelLogin: String): Long? = adHolds.lastActivityMs(channelLogin)
+
     // The ad-blocking rules shared with the phone and TV apps, including the
     // issue #22 hold: an all-ad window with no clean backup is held (re-fetched
     // until content appears) rather than served. VLC read an empty playlist as a
@@ -291,6 +301,9 @@ class LocalStreamProxy(
         nowMs = System::currentTimeMillis,
         holdEmptyWindows = true,
         lowLatency = lowLatency,
+        onHold = { channel, holding ->
+            if (!channel.isNullOrBlank()) if (holding) adHolds.started(channel) else adHolds.ended(channel)
+        },
     )
 
     /**

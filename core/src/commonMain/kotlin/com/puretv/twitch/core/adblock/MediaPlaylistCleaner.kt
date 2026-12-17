@@ -28,8 +28,9 @@ import kotlin.jvm.Synchronized
  *      held: re-fetch and re-clean every [holdPollMs] until content appears,
  *      for at most [holdMaxMs]. The player sees a slow playlist load (a
  *      buffering spinner) instead of an unplayable empty playlist, and never an
- *      ad. The desktop stall watchdog's startup allowance is derived from
- *      [MAX_HELD_REFRESH_MS] so it never restarts a hold in progress.
+ *      ad. While [onHold] reports a hold, the desktop stall watchdog extends its
+ *      startup allowance to cover [MAX_HELD_REFRESH_MS], so it never restarts a
+ *      hold in progress yet still gives up quickly on a stream that is not held.
  *
  * Ad-free results (1 and 2) end at the live edge when [lowLatency] is on: the
  * playlist refreshes every segment, and for a player on one rendition Twitch's
@@ -57,6 +58,13 @@ class MediaPlaylistCleaner(
     private val pause: suspend (Long) -> Unit = { delay(it) },
     /** The low-latency setting, read on every refresh. */
     private val lowLatency: () -> Boolean = { false },
+    /**
+     * Told when a hold of an all-ad window starts (true) and ends (false), with the
+     * channel being held (null when the refresh named none). The desktop stall
+     * watchdog uses it to wait out a pre-roll only while one is really being held,
+     * instead of always allowing for the longest hold.
+     */
+    private val onHold: (channelLogin: String?, holding: Boolean) -> Unit = { _, _ -> },
 ) {
     private val timeline = HlsTimelineNormalizer()
 
@@ -296,23 +304,30 @@ class MediaPlaylistCleaner(
     ): Result {
         val startedAt = nowMs()
         var latest = emptyWindow
-        // One deadline for the whole hold. Polls start only inside holdMaxMs,
-        // and the one in flight gets one fetch's worth of time to finish (a
-        // pod often ends right at the limit). Checked only between polls, a
-        // poll that began just inside the limit could otherwise spend a hung
-        // fetch and backup waits past it, long enough for the desktop stall
-        // watchdog to restart the player on a fresh session.
-        withTimeoutOrNull(holdMaxMs + holdFetchTimeoutMs) {
-            while (nowMs() - startedAt < holdMaxMs && !isCancelled()) {
-                when (val poll = pollHeld(variantUrl, refresh, isCancelled)) {
-                    HoldPoll.Stop -> break
-                    HoldPoll.Retry -> continue
-                    is HoldPoll.Cleaned -> {
-                        latest = poll.result
-                        if (segmentCount(latest.content) > 0) break
+        onHold(refresh.channelLogin, true)
+        try {
+            // One deadline for the whole hold. Polls start only inside holdMaxMs,
+            // and the one in flight gets one fetch's worth of time to finish (a
+            // pod often ends right at the limit). Checked only between polls, a
+            // poll that began just inside the limit could otherwise spend a hung
+            // fetch and backup waits past it, long enough for the desktop stall
+            // watchdog to restart the player on a fresh session.
+            withTimeoutOrNull(holdMaxMs + holdFetchTimeoutMs) {
+                while (nowMs() - startedAt < holdMaxMs && !isCancelled()) {
+                    when (val poll = pollHeld(variantUrl, refresh, isCancelled)) {
+                        HoldPoll.Stop -> break
+                        HoldPoll.Retry -> continue
+                        is HoldPoll.Cleaned -> {
+                            latest = poll.result
+                            if (segmentCount(latest.content) > 0) break
+                        }
                     }
                 }
             }
+        } finally {
+            // Also when the request is cancelled mid-hold, or a hold that never
+            // ends would keep the watchdog waiting for its longest allowance.
+            onHold(refresh.channelLogin, false)
         }
         return latest.copy(heldMs = nowMs() - startedAt)
     }
