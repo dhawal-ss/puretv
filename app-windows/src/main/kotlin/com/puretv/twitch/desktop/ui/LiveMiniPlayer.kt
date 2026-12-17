@@ -84,6 +84,9 @@ internal fun LiveMiniPlayer(
     session: StreamViewModel,
     onExpand: () -> Unit,
     onClose: () -> Unit,
+    sleepWarning: String? = null,
+    sleepRunning: Boolean = false,
+    onActivity: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val c = PureTvTheme.colors
@@ -97,9 +100,14 @@ internal fun LiveMiniPlayer(
 
     val window = LocalAwtWindow.current
     val latestSession by rememberUpdatedState(session)
+    val latestOnActivity by rememberUpdatedState(onActivity)
+    // As on the stream screen, any key or mouse move in the window counts as the viewer
+    // still being there: in the sleep timer's last minute it buys more time.
+    NativePointerActivity(enabled = sleepRunning) { latestOnActivity() }
     DisposableEffect(window) {
         var held = false
         val dispatcher = KeyEventDispatcher { e ->
+            if (e.id == KeyEvent.KEY_PRESSED && AppWindows.handlesKeys(window)) latestOnActivity()
             if (e.keyCode != KeyEvent.VK_SPACE) return@KeyEventDispatcher false
             if (e.id == KeyEvent.KEY_RELEASED) held = false
             if (e.id != KeyEvent.KEY_PRESSED) return@KeyEventDispatcher false
@@ -173,6 +181,18 @@ internal fun LiveMiniPlayer(
             ) {
                 Avatar(displayName = name, imageUrl = state.channel?.profileImageUrl, size = 32)
                 Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+                    // The sleep timer's last minute takes the bar's text, in place, so the card
+                    // keeps its size (growing it would shift the native video under it).
+                    if (sleepWarning != null) {
+                        Text(
+                            sleepWarning,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        return@Column
+                    }
                     Text(
                         name,
                         style = MaterialTheme.typography.titleSmall,

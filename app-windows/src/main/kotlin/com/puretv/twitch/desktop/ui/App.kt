@@ -510,6 +510,16 @@ fun App(
             val allWindows by registry.windows.collectAsState()
             val watching = allWindows.any { it.watching } || multiRunning != null
             LaunchedEffect(watching) { if (!watching) sleep.set(0) }
+            // The player screens tick the timer, but a stream docked in the corner has none up:
+            // without this the docked stream played on past its time, and going back to it
+            // stopped it at once on the stale deadline. The expiry below closes the mini player.
+            val miniTicksSleep = miniUp && !isPlayerRoute(route)
+            LaunchedEffect(miniTicksSleep, sleep.ui.running) {
+                while (miniTicksSleep && sleep.ui.running) {
+                    delay(1_000)
+                    sleep.tick()
+                }
+            }
             // The timer ran out: whatever this window plays stops, wherever the timer was started.
             // Every window acts on each expiry once, whichever window's tick noticed it.
             val expiryGate = remember { SleepExpiryGate(sleep.expiryCount) }
@@ -821,6 +831,9 @@ fun App(
                                         }
                                     },
                                     onClose = { liveHost.close() },
+                                    sleepWarning = sleep.ui.warning,
+                                    sleepRunning = sleep.ui.running,
+                                    onActivity = { sleep.onActivity() },
                                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                                 )
                             }
