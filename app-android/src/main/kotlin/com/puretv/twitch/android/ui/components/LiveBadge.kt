@@ -10,7 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
-import java.util.Locale
+import com.puretv.twitch.core.i18n.LocaleFormat
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.trn
 
 /**
  * The LIVE badge + abbreviated viewer count, used on stream cards and the
@@ -25,7 +27,7 @@ fun LiveBadge(viewerCount: Long, modifier: Modifier = Modifier) {
         LivePill(pulse = false)
         Spacer(Modifier.width(6.dp))
         Text(
-            text = "${formatViewerCount(viewerCount)} viewers",
+            text = trn(Str.ViewerCount, viewerCount, "count" to formatViewerCount(viewerCount)),
             style = PureTvType.data,
             color = c.onSurfaceVariant,
         )
@@ -34,13 +36,7 @@ fun LiveBadge(viewerCount: Long, modifier: Modifier = Modifier) {
 
 /**
  * Abbreviates a viewer count: 950 -> "950", 1000 -> "1K", 12_345 -> "12.3K",
- * 1_200_000 -> "1.2M". A trailing ".0" is dropped so a round thousand reads as
- * "1K" rather than "1.0K".
+ * 1_200_000 -> "1.2M" in English, with the decimal mark and suffix of the UI
+ * language elsewhere ("12,3 mil", "1,2 Mio."). No trailing ".0".
  */
-internal fun formatViewerCount(count: Long): String = when {
-    count >= 1_000_000 -> trimZero(String.format(Locale.US, "%.1f", count / 1_000_000.0)) + "M"
-    count >= 1_000 -> trimZero(String.format(Locale.US, "%.1f", count / 1_000.0)) + "K"
-    else -> count.toString()
-}
-
-private fun trimZero(s: String): String = if (s.endsWith(".0")) s.dropLast(2) else s
+internal fun formatViewerCount(count: Long): String = LocaleFormat.compact(count)

@@ -1,11 +1,11 @@
 package com.puretv.twitch.android.ui.components
 
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +34,10 @@ import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
 import com.puretv.twitch.core.chat.ChatUserCard
 import com.puretv.twitch.core.chat.messagesFrom
+import com.puretv.twitch.core.i18n.L10n
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.ChatMessage
 import java.time.Instant
 import java.time.LocalDate
@@ -41,6 +45,7 @@ import java.time.Period
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 
 /**
  * The user card: avatar, name in their chat colour, login, account age, when they
@@ -106,15 +111,15 @@ internal fun ChatUserCardSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val created = card.profile?.createdAt?.let(::formatDateWithAge)
                     when {
-                        created != null -> FactRow("Account created", created)
-                        card.profileLoading -> FactRow("Account created", "Loading…")
+                        created != null -> FactRow(tr(Str.CardAccountCreated), created)
+                        card.profileLoading -> FactRow(tr(Str.CardAccountCreated), tr(Str.LoadingShort))
                         // No profile (lookup failed, or a renamed/banned account): leave the line out.
                     }
                     when (card.followKnown) {
-                        null -> FactRow("Following", "Loading…")
+                        null -> FactRow(tr(Str.CardFollowing), tr(Str.LoadingShort))
                         true -> FactRow(
-                            "Following",
-                            card.followedAt?.let { "since " + (formatDateWithAge(it) ?: it) } ?: "Not following",
+                            tr(Str.CardFollowing),
+                            card.followedAt?.let { tr(Str.CardSince, "date" to (formatDateWithAge(it) ?: it)) } ?: tr(Str.CardNotFollowing),
                         )
                         false -> {} // ivr.fi could not say; hide rather than guess
                     }
@@ -126,14 +131,14 @@ internal fun ChatUserCardSheet(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (canSend) {
                         ExpressiveButton(
-                            text = "Mention",
+                            text = tr(Str.Mention),
                             onClick = onMention,
                             style = ExpressiveButtonStyle.Tonal,
                             size = ExpressiveButtonSize.Small,
                         )
                         if (canReplyToOrigin) {
                             ExpressiveButton(
-                                text = "Reply",
+                                text = tr(Str.Reply),
                                 onClick = onReply,
                                 style = ExpressiveButtonStyle.Tonal,
                                 size = ExpressiveButtonSize.Small,
@@ -141,7 +146,7 @@ internal fun ChatUserCardSheet(
                         }
                     }
                     ExpressiveButton(
-                        text = "Copy name",
+                        text = tr(Str.CopyName),
                         onClick = onCopyName,
                         icon = ExpressiveIcons.Copy,
                         style = ExpressiveButtonStyle.Outlined,
@@ -150,7 +155,7 @@ internal fun ChatUserCardSheet(
                 }
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    if (theirs.isEmpty()) "No messages from them since you opened chat" else "Their messages",
+                    tr(if (theirs.isEmpty()) Str.CardNoMessages else Str.CardTheirMessages),
                     style = MaterialTheme.typography.titleMedium,
                     color = if (theirs.isEmpty()) c.onSurfaceVariant else c.onSurface,
                 )
@@ -170,7 +175,7 @@ internal fun ChatUserCardSheet(
                 ) {
                     Text(time, style = PureTvType.dataSmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
                     if (message.deleted) {
-                        Text("<message deleted>", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                        Text(tr(Str.MessageDeleted), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                     } else {
                         Text(body, inlineContent = inline, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
                     }
@@ -193,13 +198,14 @@ private fun FactRow(label: String, value: String) {
 private fun formatDateWithAge(iso: String): String? {
     val zone = ZoneId.systemDefault()
     val date = runCatching { Instant.parse(iso).atZone(zone).toLocalDate() }.getOrNull() ?: return null
-    val formatted = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    // The UI language's date style, not the device's: it sits in a sentence in that language.
+    val formatted = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.forLanguageTag(L10n.language.tag)))
     val age = Period.between(date, LocalDate.now(zone))
     val ageText = when {
-        age.years >= 1 -> if (age.years == 1) "1 year" else "${age.years} years"
-        age.months >= 1 -> if (age.months == 1) "1 month" else "${age.months} months"
-        age.days >= 1 -> if (age.days == 1) "1 day" else "${age.days} days"
-        else -> "today"
+        age.years >= 1 -> trn(Str.CountYears, age.years)
+        age.months >= 1 -> trn(Str.CountMonths, age.months)
+        age.days >= 1 -> trn(Str.DurationDays, age.days)
+        else -> tr(Str.TodayLower)
     }
     return "$formatted · $ageText"
 }

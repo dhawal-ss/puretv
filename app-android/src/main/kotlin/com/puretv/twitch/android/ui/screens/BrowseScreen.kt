@@ -45,6 +45,8 @@ import com.puretv.twitch.android.ui.components.GameTileSkeleton
 import com.puretv.twitch.android.ui.components.PageTitle
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.itemMotion
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.CategorySort
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.koin.androidx.compose.koinViewModel
@@ -108,14 +110,14 @@ fun BrowseScreen(onOpenCategory: (gameId: String, name: String) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    PageTitle("Browse", modifier = Modifier.weight(1f))
+                    PageTitle(tr(Str.NavBrowse), modifier = Modifier.weight(1f))
                     BrowseSortButton(sort = state.sort, onSelect = viewModel::setSort)
                 }
                 // An order that needs every category says so while the rest load.
                 if (state.sort != state.shownSort && state.isLoadingMore) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Loading every category to sort them…",
+                        tr(Str.LoadingAllCategories),
                         style = MaterialTheme.typography.bodyMedium,
                         color = PureTvTheme.colors.onSurfaceVariant,
                     )
@@ -132,8 +134,8 @@ fun BrowseScreen(onOpenCategory: (gameId: String, name: String) -> Unit) {
             }
             state.games.isEmpty() -> fullSpan(key = "empty") {
                 EmptyState(
-                    title = "No categories",
-                    subtitle = "Couldn't find anything to browse right now.",
+                    title = tr(Str.NoCategories),
+                    subtitle = tr(Str.NoCategoriesHint),
                 )
             }
             else -> {
@@ -156,7 +158,7 @@ private fun BrowseSortButton(sort: CategorySort, onSelect: (CategorySort) -> Uni
     var open by remember { mutableStateOf(false) }
     Box {
         ExpressiveButton(
-            text = "Sort: ${sort.label}",
+            text = tr(Str.SortLabel, "sort" to sort.label),
             onClick = { open = true },
             style = ExpressiveButtonStyle.Tonal,
             size = ExpressiveButtonSize.Small,

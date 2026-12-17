@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.android.ui.theme.PureTvTheme
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 
 /**
  * SECTION 06.4: shared LOADING / ERROR / EMPTY states.
@@ -74,7 +76,7 @@ fun ErrorState(
                     textAlign = TextAlign.Center,
                 )
                 if (onRetry != null) {
-                    ExpressiveButton("Try again", onRetry, style = ExpressiveButtonStyle.Tonal)
+                    ExpressiveButton(tr(Str.TryAgain), onRetry, style = ExpressiveButtonStyle.Tonal)
                 }
             }
         }

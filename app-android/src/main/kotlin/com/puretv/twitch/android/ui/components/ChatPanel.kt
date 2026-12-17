@@ -6,19 +6,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.IndicationNodeFactory
-import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.node.DelegatableNode
-import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,12 +58,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -74,20 +71,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -95,10 +95,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -110,22 +110,25 @@ import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
 import com.puretv.twitch.core.chat.BadgeIndex
-import com.puretv.twitch.core.chat.RankChip
-import com.puretv.twitch.core.chat.missingRankChips
 import com.puretv.twitch.core.chat.ChatRoomModes
-import com.puretv.twitch.core.chat.ComposerSuggestion
 import com.puretv.twitch.core.chat.ChatUserCard
+import com.puretv.twitch.core.chat.ComposerSuggestion
+import com.puretv.twitch.core.chat.RankChip
 import com.puretv.twitch.core.chat.canReplyTo
-import com.puretv.twitch.core.chat.mentionNameFor
 import com.puretv.twitch.core.chat.completeWord
-import com.puretv.twitch.core.chat.labels
 import com.puretv.twitch.core.chat.composerSuggestions
 import com.puretv.twitch.core.chat.insertAtCursor
+import com.puretv.twitch.core.chat.labels
+import com.puretv.twitch.core.chat.mentionNameFor
+import com.puretv.twitch.core.chat.missingRankChips
 import com.puretv.twitch.core.chat.recentChatters
 import com.puretv.twitch.core.chat.suggestionsUseChatters
 import com.puretv.twitch.core.chat.wordAtCursor
 import com.puretv.twitch.core.emotes.EmoteSource
 import com.puretv.twitch.core.emotes.PickableEmote
+import com.puretv.twitch.core.i18n.L10n
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.MessagePart
 import java.time.Instant
@@ -169,7 +172,7 @@ fun ChatPanel(
     /** Settings > Chat > badges. Off shows name and message only. */
     showBadges: Boolean = true,
     /** Shown in place of the composer when [canSend] is false. */
-    noComposerText: String = "Log in to chat",
+    noComposerText: String = tr(Str.LogInToChat),
     /** The message the composer is replying to, shown as a bar above it. */
     replyingTo: ChatMessage? = null,
     /** Starts a reply (double-tap a message, or Reply on the user card). */
@@ -352,7 +355,7 @@ fun ChatPanel(
             if (!m.deleted) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 clipboard.setText(AnnotatedString(m.message))
-                notify("Message copied")
+                notify(tr(Str.MessageCopied))
             }
         },
     ) }
@@ -376,7 +379,7 @@ fun ChatPanel(
                     clipboard.setText(AnnotatedString(result.link))
                     val (text, cursor) = insertAtCursor(draft.text, draft.selection.end, result.link)
                     draft = TextFieldValue(text, TextRange(cursor))
-                    notify("Link copied — ready to send")
+                    notify(tr(Str.LinkCopiedReady))
                 }
                 is ImageUploadResult.Failed -> notify(result.message)
             }
@@ -435,7 +438,7 @@ fun ChatPanel(
                     }
                     if (!following) {
                         Text(
-                            "New messages below",
+                            tr(Str.NewMessagesBelow),
                             color = c.onPrimary,
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier
@@ -510,7 +513,7 @@ fun ChatPanel(
                 ) {
                     Box(modifier = Modifier.weight(1f)) {
                         if (draft.text.isEmpty()) {
-                            Text("Send a message", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                            Text(tr(Str.SendAMessagePhone), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                         }
                         BasicTextField(
                             value = draft,
@@ -538,7 +541,7 @@ fun ChatPanel(
                             Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(
                                     progress = { progress.coerceIn(0f, 1f) },
-                                    modifier = Modifier.size(22.dp).semantics { contentDescription = "Uploading image" },
+                                    modifier = Modifier.size(22.dp).semantics { contentDescription = tr(Str.UploadingImage) },
                                     color = c.primary,
                                     trackColor = c.surfaceHighest,
                                     strokeWidth = 2.5.dp,
@@ -547,7 +550,7 @@ fun ChatPanel(
                         } else {
                             ExpressiveIconButton(
                                 icon = ExpressiveIcons.AddImage,
-                                contentDescription = "Share an image",
+                                contentDescription = tr(Str.ShareImage),
                                 onClick = { if (imageUploadNoticeSeen) pickImage() else uploadNoticeOpen = true },
                                 boxSize = 44.dp,
                                 iconSize = 22.dp,
@@ -556,7 +559,7 @@ fun ChatPanel(
                     }
                     ExpressiveIconButton(
                         icon = ExpressiveIcons.Emote,
-                        contentDescription = "Emotes",
+                        contentDescription = tr(Str.Emotes),
                         onClick = {
                             pickerOpen = !pickerOpen
                             // Opening the picker drops the keyboard so the grid gets the
@@ -572,7 +575,7 @@ fun ChatPanel(
                     )
                     ExpressiveIconButton(
                         icon = ExpressiveIcons.Send,
-                        contentDescription = "Send message",
+                        contentDescription = tr(Str.SendMessage),
                         onClick = send,
                         style = ExpressiveButtonStyle.Filled,
                         boxSize = 44.dp,
@@ -610,7 +613,7 @@ fun ChatPanel(
                 onCopyName = {
                     clipboard.setText(AnnotatedString(card.login))
                     onDismissUserCard()
-                    notify("Name copied")
+                    notify(tr(Str.NameCopied))
                 },
                 onDismiss = onDismissUserCard,
             )
@@ -642,19 +645,15 @@ private fun ImageUploadNotice(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         containerColor = c.surfaceContainer,
         titleContentColor = c.onSurface,
         textContentColor = c.onSurfaceVariant,
-        title = { Text("Share an image in chat?") },
+        title = { Text(tr(Str.ShareImageTitle)) },
         text = {
-            Text(
-                "The image you pick is uploaded to ${ImageUploader.HOST}, a public image host, and its link goes " +
-                    "into your message. Anyone with the link can see it, and PureTV has no way to delete it later. " +
-                    "Photos are saved again first, so their location and other details are not uploaded.",
-            )
+            Text(tr(Str.ShareImageBody, "host" to ImageUploader.HOST))
         },
         confirmButton = {
-            ExpressiveButton(text = "Choose image", onClick = onConfirm, size = ExpressiveButtonSize.Small)
+            ExpressiveButton(text = tr(Str.ChooseImage), onClick = onConfirm, size = ExpressiveButtonSize.Small)
         },
         dismissButton = {
-            ExpressiveButton(text = "Cancel", onClick = onDismiss, style = ExpressiveButtonStyle.Text, size = ExpressiveButtonSize.Small)
+            ExpressiveButton(text = tr(Str.Cancel), onClick = onDismiss, style = ExpressiveButtonStyle.Text, size = ExpressiveButtonSize.Small)
         },
     )
 }
@@ -664,10 +663,15 @@ private fun ImageUploadNotice(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 private fun ReplyBar(parent: ChatMessage, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val c = PureTvTheme.colors
     val nameColor = remember(parent.color) { parseChatColor(parent.color, c.primary) }
-    val text = remember(parent, nameColor) {
+    // Keyed on the language: the words around the name are translated, and the name
+    // keeps its colour wherever the translation puts it.
+    val text = remember(parent, nameColor, L10n.language) {
+        val marker = "\u0000"
+        val (before, after) = tr(Str.ReplyingToCap, "name" to marker).split(marker).let { it.first() to it.getOrElse(1) { "" } }
         buildAnnotatedString {
-            append("Replying to ")
+            append(before)
             withStyle(SpanStyle(color = nameColor, fontWeight = FontWeight.Bold)) { append("@" + parent.displayName) }
+            append(after)
             append(": " + parent.message)
         }
     }
@@ -688,7 +692,7 @@ private fun ReplyBar(parent: ChatMessage, onCancel: () -> Unit, modifier: Modifi
         )
         ExpressiveIconButton(
             icon = ExpressiveIcons.Close,
-            contentDescription = "Cancel reply",
+            contentDescription = tr(Str.CancelReply),
             onClick = onCancel,
             boxSize = 40.dp,
             iconSize = 18.dp,
@@ -753,7 +757,7 @@ private fun ChatMessageRow(
             .combinedClickable(
                 interactionSource = interaction,
                 indication = pressFill,
-                onLongClickLabel = "Copy message",
+                onLongClickLabel = tr(Str.CopyMessage),
                 onLongClick = { actions.onLongPress(message) },
                 onDoubleClick = actions.onDoubleTap?.let { reply -> { reply(message) } },
                 onClick = {},
@@ -762,7 +766,7 @@ private fun ChatMessageRow(
     ) {
         message.replyParentDisplayName?.let { parent ->
             Text(
-                "↪ replying to @$parent: ${message.replyParentBody.orEmpty()}",
+                "↪ " + tr(Str.ReplyingTo, "name" to parent) + ": " + message.replyParentBody.orEmpty(),
                 style = MaterialTheme.typography.labelMedium,
                 color = c.onSurfaceVariant,
                 maxLines = 1,
@@ -803,9 +807,9 @@ private fun ChatMessageRow(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .combinedClickable(
-                        onClickLabel = "Show user card",
+                        onClickLabel = tr(Str.ShowUserCard),
                         onClick = { actions.onNameClick(message) },
-                        onLongClickLabel = "Mention",
+                        onLongClickLabel = tr(Str.Mention),
                         onLongClick = actions.onNameLongClick?.let { mention -> { mention(message) } },
                     ),
             )
@@ -815,7 +819,7 @@ private fun ChatMessageRow(
             // A moderator removed this (timeout, ban or delete). The row stays as a
             // tombstone so the conversation around it still reads.
             Text(
-                "<message deleted>",
+                tr(Str.MessageDeleted),
                 style = MaterialTheme.typography.bodyLarge,
                 fontStyle = FontStyle.Italic,
                 color = c.onSurfaceVariant,
@@ -841,7 +845,7 @@ private fun HistoryDivider() {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.weight(1f).height(1.dp).background(c.outlineVariant))
-        Text("Earlier messages above", style = PureTvType.dataSmall, color = c.onSurfaceVariant)
+        Text(tr(Str.EarlierMessagesAbove), style = PureTvType.dataSmall, color = c.onSurfaceVariant)
         Box(Modifier.weight(1f).height(1.dp).background(c.outlineVariant))
     }
 }
@@ -852,7 +856,7 @@ private fun HistoryDivider() {
  */
 @Composable
 private fun RoomModeChips(modes: ChatRoomModes, modifier: Modifier = Modifier) {
-    val labels = remember(modes) { modes.labels() }
+    val labels = remember(modes, L10n.language) { modes.labels() }
     if (labels.isEmpty()) return
     val c = PureTvTheme.colors
     LazyRow(
@@ -890,9 +894,9 @@ private fun ChatBadgeChip(text: String, bg: Color, fg: Color) {
 
 /** Section headings in the picker, matching desktop's `EmotePickerPanel`. */
 private fun EmoteSource.pickerLabel(): String = when (this) {
-    EmoteSource.TWITCH_CHANNEL -> "Channel"
-    EmoteSource.TWITCH_USER -> "Your emotes"
-    EmoteSource.TWITCH_GLOBAL -> "Global"
+    EmoteSource.TWITCH_CHANNEL -> tr(Str.EmoteChannel)
+    EmoteSource.TWITCH_USER -> tr(Str.EmoteYours)
+    EmoteSource.TWITCH_GLOBAL -> tr(Str.EmoteGlobal)
     EmoteSource.BTTV -> "BetterTTV"
     EmoteSource.FFZ -> "FrankerFaceZ"
     EmoteSource.SEVENTV -> "7TV"
@@ -931,7 +935,7 @@ private fun EmotePicker(emotes: List<PickableEmote>, onPick: (String) -> Unit, m
             contentAlignment = Alignment.CenterStart,
         ) {
             if (query.isEmpty()) {
-                Text("Search emotes", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Text(tr(Str.SearchEmotes), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
             BasicTextField(
                 value = query,
@@ -949,7 +953,7 @@ private fun EmotePicker(emotes: List<PickableEmote>, onPick: (String) -> Unit, m
         if (grouped.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
-                    if (emotes.isEmpty()) "Emotes are still loading" else "No emotes match",
+                    tr(if (emotes.isEmpty()) Str.EmotesStillLoading else Str.NoEmotesMatch),
                     color = c.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )

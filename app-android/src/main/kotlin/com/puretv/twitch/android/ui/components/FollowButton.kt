@@ -42,6 +42,8 @@ import com.puretv.twitch.core.follows.FollowKind
 import com.puretv.twitch.core.follows.FollowStatus
 import com.puretv.twitch.core.follows.LocalFollow
 import com.puretv.twitch.core.follows.channel
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.session.SessionState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -117,7 +119,7 @@ fun rememberFollowControl(
         scope.launch {
             val result = status.recheckAfterVisit(userId, broadcasterId, login)
             if (result.changed) {
-                say(if (result.after == true) "You follow $displayName on Twitch now" else "You unfollowed $displayName on Twitch")
+                say(tr(if (result.after == true) Str.FollowNowOnTwitch else Str.UnfollowedOnTwitch, "name" to displayName))
             }
         }
     }
@@ -129,7 +131,7 @@ fun rememberFollowControl(
         awaitingReturn = true
         if (!openOnTwitch(context, login)) {
             awaitingReturn = false
-            say("Couldn't open twitch.tv")
+            say(tr(Str.CouldNotOpenTwitch))
         }
     }
     return FollowControl(
@@ -145,7 +147,7 @@ fun rememberFollowControl(
                 if (snackbar != null) {
                     val result = snackbar.showSnackbar(
                         FollowStatus.FOLLOWED_IN_PURETV,
-                        actionLabel = "Also on Twitch",
+                        actionLabel = tr(Str.AlsoOnTwitch),
                         duration = SnackbarDuration.Short,
                     )
                     if (result == SnackbarResult.ActionPerformed) openOnTwitch()
@@ -157,7 +159,7 @@ fun rememberFollowControl(
         unfollow = {
             scope.launch {
                 status.unfollowLocally(broadcasterId, login)
-                say("Unfollowed $displayName")
+                say(tr(Str.UnfollowedName, "name" to displayName))
             }
         },
         openOnTwitch = openOnTwitch,
@@ -200,7 +202,7 @@ fun FollowButton(control: FollowControl, modifier: Modifier = Modifier) {
         Box {
             when (control.state.kind) {
                 FollowKind.NONE -> ExpressiveButton(
-                    text = "Follow",
+                    text = tr(Str.Follow),
                     onClick = control.follow,
                     style = ExpressiveButtonStyle.Outlined,
                     size = ExpressiveButtonSize.Large,
@@ -208,7 +210,7 @@ fun FollowButton(control: FollowControl, modifier: Modifier = Modifier) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 FollowKind.PURETV, FollowKind.TWITCH -> ExpressiveButton(
-                    text = if (control.state.kind == FollowKind.TWITCH) "Following on Twitch" else "Following",
+                    text = tr(if (control.state.kind == FollowKind.TWITCH) Str.FollowingOnTwitch else Str.FollowButtonFollowing),
                     onClick = { menu = true },
                     style = ExpressiveButtonStyle.Tonal,
                     size = ExpressiveButtonSize.Large,
@@ -239,9 +241,9 @@ fun FollowIconButton(control: FollowControl, modifier: Modifier = Modifier) {
         ExpressiveIconButton(
             icon = if (following) ExpressiveIcons.Check else ExpressiveIcons.Add,
             contentDescription = when (control.state.kind) {
-                FollowKind.NONE -> "Follow ${control.displayName}"
-                FollowKind.PURETV -> "Following ${control.displayName} in PureTV"
-                FollowKind.TWITCH -> "Following ${control.displayName} on Twitch"
+                FollowKind.NONE -> tr(Str.FollowName, "name" to control.displayName)
+                FollowKind.PURETV -> tr(Str.FollowingInPureTvName, "name" to control.displayName)
+                FollowKind.TWITCH -> tr(Str.FollowingOnTwitchName, "name" to control.displayName)
             },
             onClick = { if (following) menu = true else control.follow() },
             style = if (following) ExpressiveButtonStyle.Tonal else ExpressiveButtonStyle.Outlined,
@@ -263,11 +265,11 @@ private fun FollowMenu(control: FollowControl, expanded: Boolean, onDismiss: () 
         when (control.state.kind) {
             FollowKind.NONE -> Unit
             FollowKind.PURETV -> {
-                MenuItem("Unfollow", ExpressiveIcons.Close) {
+                MenuItem(tr(Str.Unfollow), ExpressiveIcons.Close) {
                     onDismiss()
                     control.unfollow()
                 }
-                MenuItem("Follow on Twitch too", ExpressiveIcons.OpenInNew) {
+                MenuItem(tr(Str.FollowOnTwitchToo), ExpressiveIcons.OpenInNew) {
                     onDismiss()
                     control.openOnTwitch()
                 }
@@ -279,7 +281,7 @@ private fun FollowMenu(control: FollowControl, expanded: Boolean, onDismiss: () 
                     color = c.onSurfaceVariant,
                     modifier = Modifier.widthIn(max = 280.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                 )
-                MenuItem("Unfollow on Twitch", ExpressiveIcons.OpenInNew) {
+                MenuItem(tr(Str.UnfollowOnTwitch), ExpressiveIcons.OpenInNew) {
                     onDismiss()
                     control.openOnTwitch()
                 }

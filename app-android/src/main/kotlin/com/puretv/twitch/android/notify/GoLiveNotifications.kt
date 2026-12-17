@@ -15,6 +15,8 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
 import com.puretv.twitch.android.MainActivity
 import com.puretv.twitch.android.R
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.StreamInfo
 import com.puretv.twitch.core.notify.GoLiveAlerts
 import com.puretv.twitch.core.notify.GoLiveText
@@ -44,8 +46,9 @@ class GoLiveNotifications(private val context: Context) {
 
     fun ensureChannel() {
         val channel = NotificationChannelCompat.Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_DEFAULT)
-            .setName("Channels going live")
-            .setDescription("A channel you turned the bell on for just started streaming.")
+            // Re-creating a channel with the same id renames it, so this also follows a language change.
+            .setName(tr(Str.NotifChannelName))
+            .setDescription(tr(Str.NotifChannelDescription))
             .build()
         NotificationManagerCompat.from(context).createNotificationChannel(channel)
     }
@@ -90,7 +93,7 @@ class GoLiveNotifications(private val context: Context) {
         streams.take(INBOX_LINES).forEach { stream ->
             inbox.addLine("${GoLiveText.name(stream)}: ${GoLiveText.forStream(stream).body}")
         }
-        if (streams.size > INBOX_LINES) inbox.setSummaryText("and ${streams.size - INBOX_LINES} more")
+        if (streams.size > INBOX_LINES) inbox.setSummaryText(tr(Str.AndCountMore, "count" to streams.size - INBOX_LINES))
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_puretv)
             .setContentTitle(message.title)

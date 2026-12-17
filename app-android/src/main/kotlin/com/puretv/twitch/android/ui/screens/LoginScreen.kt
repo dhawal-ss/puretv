@@ -10,12 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,11 +24,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,8 +38,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.puretv.twitch.android.ui.components.pureTvMark
-import com.puretv.twitch.core.api.TwitchConfig
 import com.puretv.twitch.android.ui.LoginViewModel
 import com.puretv.twitch.android.ui.components.ExpressiveButton
 import com.puretv.twitch.android.ui.components.ExpressiveButtonSize
@@ -48,8 +46,12 @@ import com.puretv.twitch.android.ui.components.ExpressiveIconButton
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
 import com.puretv.twitch.android.ui.components.ShieldPill
 import com.puretv.twitch.android.ui.components.expressiveClickable
+import com.puretv.twitch.android.ui.components.pureTvMark
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
+import com.puretv.twitch.core.api.TwitchConfig
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
 
@@ -75,9 +77,9 @@ fun LoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Log in to Twitch", color = c.onSurface) },
+                title = { Text(tr(Str.LogInToTwitch), color = c.onSurface) },
                 navigationIcon = {
-                    ExpressiveIconButton(icon = ExpressiveIcons.Back, contentDescription = "Back", onClick = onBack)
+                    ExpressiveIconButton(icon = ExpressiveIcons.Back, contentDescription = tr(Str.Back), onClick = onBack)
                 },
             )
         },
@@ -107,16 +109,14 @@ fun LoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit) {
 
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    "Sign in once, then just watch.",
+                    tr(Str.LoginHeadline),
                     style = MaterialTheme.typography.displaySmall,
                     color = c.onSurface,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "PureTV needs your Twitch account to load who you follow and let you " +
-                        "chat. Sign-in happens on Twitch's own page, so your password never " +
-                        "reaches this app.",
+                    tr(Str.LoginBodyPhone),
                     style = MaterialTheme.typography.bodyLarge,
                     color = c.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -127,7 +127,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit) {
                 val code = state.userCode
                 if (code == null) {
                     ExpressiveButton(
-                        text = if (state.isAuthenticating) "Starting…" else "Sign in with Twitch",
+                        text = tr(if (state.isAuthenticating) Str.StartingShort else Str.SignInWithTwitch),
                         onClick = viewModel::beginLogin,
                         style = ExpressiveButtonStyle.Filled,
                         size = ExpressiveButtonSize.XLarge,
@@ -158,7 +158,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit) {
                 }
 
                 Spacer(Modifier.height(24.dp))
-                ShieldPill(text = "Ad blocking runs on-device, always")
+                ShieldPill(text = tr(Str.LoginAdBlockPill))
             }
         }
     }
@@ -182,7 +182,7 @@ internal fun CopyCodeButton(onCopyCode: () -> Unit) {
         }
     }
     ExpressiveButton(
-        text = if (copied) "Copied" else "Copy code",
+        text = tr(if (copied) Str.Copied else Str.CopyCode),
         onClick = { onCopyCode(); copied = true },
         style = ExpressiveButtonStyle.Filled,
         size = ExpressiveButtonSize.Small,
@@ -231,7 +231,7 @@ private fun AuthenticatingArea(
                 .background(c.surfaceHigh)
                 .padding(horizontal = 24.dp, vertical = 18.dp),
         ) {
-            Text("ENTER THIS CODE AT TWITCH.TV/ACTIVATE", style = PureTvType.kicker, color = c.onSurfaceVariant)
+            Text(tr(Str.LoginEnterCode).uppercase(), style = PureTvType.kicker, color = c.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
             Text(
                 userCode,
@@ -243,14 +243,14 @@ private fun AuthenticatingArea(
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CopyCodeButton(onCopyCode = onCopyCode)
-            ExpressiveButton(text = "Open Twitch", onClick = onOpenTwitch, style = ExpressiveButtonStyle.Outlined, size = ExpressiveButtonSize.Small)
+            ExpressiveButton(text = tr(Str.OpenTwitch), onClick = onOpenTwitch, style = ExpressiveButtonStyle.Outlined, size = ExpressiveButtonSize.Small)
         }
 
         if (isAuthenticating) {
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CircularProgressIndicator(color = c.primary, strokeWidth = 2.dp, modifier = Modifier.width(16.dp).height(16.dp))
-                Text("Waiting for you to authorize…", style = PureTvType.dataSmall, color = c.onSurfaceVariant)
+                Text(tr(Str.WaitingToAuthorize), style = PureTvType.dataSmall, color = c.onSurfaceVariant)
             }
         }
     }

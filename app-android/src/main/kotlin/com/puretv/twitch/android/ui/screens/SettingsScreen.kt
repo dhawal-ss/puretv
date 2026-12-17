@@ -7,17 +7,19 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -47,7 +49,6 @@ import com.puretv.twitch.android.data.AppSettingsStore
 import com.puretv.twitch.android.notify.GoLiveNotifications
 import com.puretv.twitch.android.ui.SettingsViewModel
 import com.puretv.twitch.android.ui.components.ExpressiveButton
-import com.puretv.twitch.android.ui.components.FollowsBackupPanel
 import com.puretv.twitch.android.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.android.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.android.ui.components.ExpressiveDivider
@@ -56,6 +57,7 @@ import com.puretv.twitch.android.ui.components.ExpressiveIconButton
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
 import com.puretv.twitch.android.ui.components.ExpressivePanel
 import com.puretv.twitch.android.ui.components.ExpressiveSwitch
+import com.puretv.twitch.android.ui.components.FollowsBackupPanel
 import com.puretv.twitch.android.ui.components.PageTitle
 import com.puretv.twitch.android.ui.components.SegmentedToggle
 import com.puretv.twitch.android.ui.components.expressiveClickable
@@ -70,6 +72,10 @@ import com.puretv.twitch.android.update.AndroidUpdateManager
 import com.puretv.twitch.android.update.AndroidUpdateState
 import com.puretv.twitch.core.adblock.AdSimulator
 import com.puretv.twitch.core.audio.AudioLevelling
+import com.puretv.twitch.core.i18n.LanguageSetting
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.core.model.ChatTextSize
 import com.puretv.twitch.core.model.StreamQuality
@@ -112,14 +118,20 @@ fun SettingsScreen(onBack: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Back,
-                contentDescription = "Back",
+                contentDescription = tr(Str.Back),
                 onClick = onBack,
                 style = ExpressiveButtonStyle.Tonal,
             )
             Spacer(Modifier.width(16.dp))
-            PageTitle("Settings")
+            PageTitle(tr(Str.NavSettings))
         }
         Spacer(Modifier.height(28.dp))
+
+        LanguagePanel(
+            current = state.settings.language,
+            onSelect = { choice -> scope.launch { settingsStore.update { it.copy(language = choice) } } },
+        )
+        Spacer(Modifier.height(16.dp))
 
         ColourPanel(
             currentVariant = ThemeVariant.fromKey(state.settings.theme),
@@ -197,6 +209,41 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
 }
 
+// ── Language ─────────────────────────────────────────────────────────────────
+
+/**
+ * System default plus each language, named in its own language so someone who
+ * picked one they can't read can still find their way back. The chips wrap, so
+ * the long names fit a narrow phone.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LanguagePanel(current: String, onSelect: (String) -> Unit) {
+    val c = PureTvTheme.colors
+    val selected = if (current in LanguageSetting.choices) current else LanguageSetting.SYSTEM
+    ExpressivePanel {
+        Column {
+            Text(tr(Str.LanguageTitle), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Spacer(Modifier.height(4.dp))
+            Text(tr(Str.LanguageHint), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            Spacer(Modifier.height(20.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LanguageSetting.choices.forEach { choice ->
+                    ExpressiveFilterChip(
+                        label = LanguageSetting.label(choice),
+                        selected = choice == selected,
+                        onClick = { onSelect(choice) },
+                    )
+                }
+            }
+        }
+    }
+}
+
 // ── Colour ───────────────────────────────────────────────────────────────────
 
 @Composable
@@ -204,11 +251,10 @@ private fun ColourPanel(currentVariant: ThemeVariant, onSelect: (ThemeVariant) -
     val c = PureTvTheme.colors
     ExpressivePanel {
         Column {
-            Text("Colour", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.SetColour), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(4.dp))
             Text(
-                "PureTV derives its whole scheme from one source colour, the way Material dynamic " +
-                    "colour does. Pick a palette and every surface, container and accent re-tones together.",
+                tr(Str.SetColourHint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )
@@ -304,12 +350,12 @@ private fun ShapeAndMotionPanel(currentIntensity: ShapeIntensity, onSelect: (Sha
     val c = PureTvTheme.colors
     ExpressivePanel {
         Column {
-            Text("Shape and motion", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.SetShapeMotion), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(20.dp))
-            Text("Expressiveness", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+            Text(tr(Str.SetExpressiveness), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
             Spacer(Modifier.height(4.dp))
             Text(
-                "How far corners round, morph on press, and how springy the motion feels.",
+                tr(Str.SetExpressivenessHintPhone),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )
@@ -344,13 +390,13 @@ private fun PlaybackPanel(
     val c = PureTvTheme.colors
     ExpressivePanel {
         Column {
-            Text("Playback", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.SetPlayback), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(20.dp))
 
-            Text("Preferred quality", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+            Text(tr(Str.SetPreferredQuality), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
             Spacer(Modifier.height(4.dp))
             Text(
-                "The variant PureTV reaches for first when a stream opens.",
+                tr(Str.SetPreferredQualityHint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )
@@ -372,10 +418,9 @@ private fun PlaybackPanel(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Low latency", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(tr(Str.SetLowLatency), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                     Text(
-                        "Play a few seconds closer to live, so the stream keeps up with chat. If streams " +
-                            "pause to buffer on a weak connection, turn this off. Applies to the next stream you open.",
+                        tr(Str.SetLowLatencyHintDesk),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
@@ -391,10 +436,9 @@ private fun PlaybackPanel(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Swipe for brightness and volume", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(tr(Str.SetSwipeGestures), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                     Text(
-                        "Slide up or down on the left side of the video to change brightness, on the right " +
-                            "side to change volume. The brightness only applies while you watch.",
+                        tr(Str.SetSwipeGesturesHint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
@@ -410,11 +454,9 @@ private fun PlaybackPanel(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Even out loud and quiet audio", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(tr(Str.SetEvenAudio), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                     Text(
-                        "Turns down sudden loud moments and lifts quiet voices a little, so you can " +
-                            "leave the volume alone. Music can sound flatter with it on. You can also " +
-                            "switch it from the player controls.",
+                        tr(Str.SetEvenAudioHintPhone),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
@@ -446,10 +488,9 @@ private fun PlaybackPanel(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Keep playing in a mini player when you leave a stream", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(tr(Str.SetMiniPlayer), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                     Text(
-                        "Going back to Home or another page keeps the stream playing in a small bar above " +
-                            "the tabs. Tap it to return to the stream. Off stops the stream when you leave it.",
+                        tr(Str.SetMiniPlayerHintPhone),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
@@ -465,10 +506,9 @@ private fun PlaybackPanel(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Background play", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(tr(Str.SetBackgroundPlay), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                     Text(
-                        "Keep listening after you leave the app or turn the screen off, with controls " +
-                            "in the notification and on the lock screen. Off pauses the stream instead.",
+                        tr(Str.SetBackgroundPlayHint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
@@ -484,10 +524,9 @@ private fun PlaybackPanel(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Picture-in-picture on leave", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(tr(Str.SetPip), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                     Text(
-                        "Float the video in a small window when you go Home. Turn it off to keep just the " +
-                            "audio going in the background while you use other apps.",
+                        tr(Str.SetPipHint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
@@ -503,10 +542,9 @@ private fun PlaybackPanel(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Audio only in the background", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(tr(Str.SetAudioOnlyBackground), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                     Text(
-                        "When you're listening with the screen off or another app open, download just the " +
-                            "sound. Saves a lot of data and battery. The picture comes back when you return.",
+                        tr(Str.SetAudioOnlyBackgroundHint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
@@ -522,9 +560,9 @@ private fun PlaybackPanel(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Animate emotes", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(tr(Str.SetAnimateEmotes), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                     Text(
-                        "Play animated emotes in chat. Off shows a still frame, which is lighter on the battery.",
+                        tr(Str.SetAnimateEmotesHintPhone),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
@@ -563,7 +601,7 @@ private fun NotificationsPanel(
 
     ExpressivePanel {
         Column {
-            Text("Notifications", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.SetNotifications), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(20.dp))
             if (showNote) {
                 Row(
@@ -572,7 +610,7 @@ private fun NotificationsPanel(
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     Text(GoLiveText.PER_CHANNEL_NOTE, style = MaterialTheme.typography.bodyMedium, color = c.onSurface, modifier = Modifier.weight(1f))
-                    ExpressiveButton(text = "Got it", onClick = onDismissNote, style = ExpressiveButtonStyle.Outlined, size = ExpressiveButtonSize.Small)
+                    ExpressiveButton(text = tr(Str.GotIt), onClick = onDismissNote, style = ExpressiveButtonStyle.Outlined, size = ExpressiveButtonSize.Small)
                 }
                 ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             }
@@ -582,11 +620,9 @@ private fun NotificationsPanel(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Tell me when channels with a bell go live", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(tr(Str.SetBellAlerts), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                     Text(
-                        "PureTV asks Twitch itself, every couple of minutes while it's open and about every " +
-                            "15 minutes in the background. In the background an alert may arrive a few minutes " +
-                            "late while the phone is idle. Alerts are per channel: open a channel and tap the bell.",
+                        tr(Str.SetBellAlertsHintPhone),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
@@ -603,8 +639,7 @@ private fun NotificationsPanel(
             if (enabled && blocked) {
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    "Android is not showing PureTV notifications, so these alerts can't appear. " +
-                        "Turn them on in notification settings.",
+                    tr(Str.SetNotificationsBlocked),
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.error,
                 )
@@ -613,7 +648,7 @@ private fun NotificationsPanel(
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             if (alertChannels.isEmpty()) {
                 Text(
-                    "No channels yet. Open a channel and tap the bell to get an alert when it goes live.",
+                    tr(Str.SetNoAlertChannelsPhone),
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onSurfaceVariant,
                 )
@@ -625,15 +660,14 @@ private fun NotificationsPanel(
                 ) {
                     Text(
                         when {
-                            !signedIn -> "Paused until you sign in (${alertChannels.size} saved)"
-                            alertChannels.size == 1 -> "Alerts for 1 channel"
-                            else -> "Alerts for ${alertChannels.size} channels"
+                            !signedIn -> tr(Str.SetAlertsPausedSignIn, "count" to alertChannels.size)
+                            else -> trn(Str.SetAlertsForCount, alertChannels.size)
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = c.onSurface,
                         modifier = Modifier.weight(1f),
                     )
-                    ExpressiveButton(text = "Turn off all", onClick = onTurnOffAll, style = ExpressiveButtonStyle.Outlined)
+                    ExpressiveButton(text = tr(Str.SetTurnOffAll), onClick = onTurnOffAll, style = ExpressiveButtonStyle.Outlined)
                 }
                 alertChannels.sorted().forEach { login ->
                     Spacer(Modifier.height(12.dp))
@@ -644,7 +678,7 @@ private fun NotificationsPanel(
                     ) {
                         Text(login, style = MaterialTheme.typography.bodyLarge, color = c.onSurface, modifier = Modifier.weight(1f))
                         ExpressiveButton(
-                            text = "Remove",
+                            text = tr(Str.Remove),
                             onClick = { onRemoveChannel(login) },
                             style = ExpressiveButtonStyle.Outlined,
                             size = ExpressiveButtonSize.Small,
@@ -655,7 +689,7 @@ private fun NotificationsPanel(
 
             Spacer(Modifier.height(20.dp))
             ExpressiveButton(
-                text = "Notification settings",
+                text = tr(Str.NotificationSettings),
                 onClick = {
                     notifications.ensureChannel()
                     // With the whole app blocked, the channel page has nothing to
@@ -695,12 +729,12 @@ private fun ChatPanel(
     val c = PureTvTheme.colors
     ExpressivePanel {
         Column {
-            Text("Chat", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.Chat), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(20.dp))
-            Text("Text size", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+            Text(tr(Str.SetTextSize), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
             Spacer(Modifier.height(4.dp))
             Text(
-                "How big chat reads. Emotes grow with the text.",
+                tr(Str.SetTextSizeHintPhone),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )
@@ -717,9 +751,9 @@ private fun ChatPanel(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Show badges", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(tr(Str.SetShowBadges), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                     Text(
-                        "Show subscriber, moderator and other badges next to names. Off keeps chat to names and messages.",
+                        tr(Str.SetShowBadgesHintPhone),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
@@ -733,10 +767,9 @@ private fun ChatPanel(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Load recent chat history", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(tr(Str.SetChatHistory), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                     Text(
-                        "Show the last messages from before you opened chat, slightly faded. They come from " +
-                            "recent-messages.robotty.de, a public service other chat apps use too.",
+                        tr(Str.SetChatHistoryHintPhone),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
@@ -752,7 +785,7 @@ private fun AdBlockPanel(adBlockEnabled: Boolean, onAdBlockEnabledChange: (Boole
     val c = PureTvTheme.colors
     ExpressivePanel {
         Column {
-            Text("Ad blocking", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.SetAdBlocking), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(20.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -760,9 +793,9 @@ private fun AdBlockPanel(adBlockEnabled: Boolean, onAdBlockEnabledChange: (Boole
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Enable ad block", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(tr(Str.SetEnableAdBlock), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
                     Text(
-                        "Ads are filtered on-device. No proxy setup required.",
+                        tr(Str.SetEnableAdBlockHint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
@@ -804,7 +837,7 @@ private fun AccountPanel(isLoggedIn: Boolean, username: String?, onLogOut: () ->
     val c = PureTvTheme.colors
     ExpressivePanel {
         Column {
-            Text("Account", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.SetAccount), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(20.dp))
             if (isLoggedIn) {
                 Row(
@@ -813,18 +846,18 @@ private fun AccountPanel(isLoggedIn: Boolean, username: String?, onLogOut: () ->
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     Text(
-                        username ?: "Logged in",
+                        username ?: tr(Str.LoggedIn),
                         style = MaterialTheme.typography.titleMedium,
                         color = c.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    ExpressiveButton(text = "Log out", onClick = onLogOut, style = ExpressiveButtonStyle.Outlined)
+                    ExpressiveButton(text = tr(Str.LogOut), onClick = onLogOut, style = ExpressiveButtonStyle.Outlined)
                 }
             } else {
                 Text(
-                    "Not logged in. Log in to follow channels and chat.",
+                    tr(Str.NotLoggedInPhone),
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onSurfaceVariant,
                 )
@@ -855,7 +888,7 @@ private fun AboutPanel(
                     ExpressiveDivider()
                     Spacer(Modifier.height(20.dp))
                     Text(
-                        "Update available: ${state.info.versionName}",
+                        tr(Str.UpdateAvailable, "version" to state.info.versionName),
                         style = PureTvType.data,
                         color = c.primary,
                     )
@@ -868,14 +901,14 @@ private fun AboutPanel(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    ExpressiveButton(text = "Download and install", onClick = { onInstall(state.info) })
+                    ExpressiveButton(text = tr(Str.DownloadAndInstall), onClick = { onInstall(state.info) })
                 }
                 is AndroidUpdateState.Downloading -> {
                     Spacer(Modifier.height(20.dp))
                     ExpressiveDivider()
                     Spacer(Modifier.height(20.dp))
                     Text(
-                        "Downloading, ${(state.progress * 100).toInt()}%",
+                        tr(Str.DownloadingPercent, "percent" to (state.progress * 100).toInt().toString()),
                         style = PureTvType.data,
                         color = c.onSurfaceVariant,
                     )
@@ -884,21 +917,21 @@ private fun AboutPanel(
                     Spacer(Modifier.height(20.dp))
                     ExpressiveDivider()
                     Spacer(Modifier.height(20.dp))
-                    Text("Starting installer...", style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+                    Text(tr(Str.StartingInstaller), style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
                 }
                 AndroidUpdateState.Checking -> {
                     Spacer(Modifier.height(20.dp))
                     ExpressiveDivider()
                     Spacer(Modifier.height(20.dp))
-                    Text("Checking for updates...", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                    Text(tr(Str.CheckingForUpdates), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 }
                 AndroidUpdateState.UpToDate -> {
                     Spacer(Modifier.height(20.dp))
                     ExpressiveDivider()
                     Spacer(Modifier.height(20.dp))
-                    Text("You're on the latest version.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                    Text(tr(Str.OnLatestVersion), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                     Spacer(Modifier.height(12.dp))
-                    ExpressiveButton(text = "Check again", onClick = onCheck, style = ExpressiveButtonStyle.Outlined)
+                    ExpressiveButton(text = tr(Str.CheckAgain), onClick = onCheck, style = ExpressiveButtonStyle.Outlined)
                 }
                 is AndroidUpdateState.Error -> {
                     Spacer(Modifier.height(20.dp))
@@ -906,14 +939,14 @@ private fun AboutPanel(
                     Spacer(Modifier.height(20.dp))
                     Text(state.message, style = MaterialTheme.typography.bodyMedium, color = c.error)
                     Spacer(Modifier.height(12.dp))
-                    ExpressiveButton(text = "Try again", onClick = onCheck, style = ExpressiveButtonStyle.Outlined)
+                    ExpressiveButton(text = tr(Str.TryAgain), onClick = onCheck, style = ExpressiveButtonStyle.Outlined)
                 }
                 is AndroidUpdateState.NeedsInstallConsent -> {
                     Spacer(Modifier.height(20.dp))
                     ExpressiveDivider()
                     Spacer(Modifier.height(20.dp))
                     Text(
-                        "Update ${state.info.versionName} is ready to install.",
+                        tr(Str.UpdateReadyToInstall, "version" to state.info.versionName),
                         style = PureTvType.data,
                         color = c.primary,
                     )
@@ -922,30 +955,27 @@ private fun AboutPanel(
                         // Nothing is downloaded yet, so leaving for Settings costs
                         // nothing even if this app is stopped on the way back.
                         Text(
-                            "Android needs your permission before PureTV can install it. " +
-                                "Choose Allow on the next screen, then come back and the update will continue.",
+                            tr(Str.UpdateNeedsPermission),
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(12.dp))
-                        ExpressiveButton(text = "Allow and continue", onClick = onGrantConsent)
+                        ExpressiveButton(text = tr(Str.AllowAndContinue), onClick = onGrantConsent)
                     } else {
                         Text(
-                            "This device has no in-app permission screen. Open Settings, find Apps, " +
-                                "then Special app access, then Install unknown apps, and turn it on for " +
-                                "PureTV. Then come back and press Check for updates.",
+                            tr(Str.UpdateNoPermissionScreen),
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(12.dp))
-                        ExpressiveButton(text = "Check for updates", onClick = onCheck, style = ExpressiveButtonStyle.Outlined)
+                        ExpressiveButton(text = tr(Str.SetCheckForUpdates), onClick = onCheck, style = ExpressiveButtonStyle.Outlined)
                     }
                 }
                 AndroidUpdateState.Idle -> {
                     Spacer(Modifier.height(20.dp))
                     ExpressiveDivider()
                     Spacer(Modifier.height(20.dp))
-                    ExpressiveButton(text = "Check for updates", onClick = onCheck, style = ExpressiveButtonStyle.Outlined)
+                    ExpressiveButton(text = tr(Str.SetCheckForUpdates), onClick = onCheck, style = ExpressiveButtonStyle.Outlined)
                 }
             }
 
@@ -953,7 +983,7 @@ private fun AboutPanel(
             ExpressiveDivider()
             Spacer(Modifier.height(20.dp))
             Text(
-                "PureTV for Twitch: sideloaded build. Not affiliated with Twitch Interactive, Inc.",
+                tr(Str.SideloadedDisclaimer),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )

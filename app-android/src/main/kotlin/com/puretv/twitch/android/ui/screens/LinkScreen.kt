@@ -24,12 +24,14 @@ import androidx.compose.ui.unit.dp
 import com.puretv.twitch.android.ui.components.ExpressiveButton
 import com.puretv.twitch.android.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.android.ui.theme.PureTvTheme
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.link.OpenTarget
 import com.puretv.twitch.core.link.OpenTargetResolver
 import com.puretv.twitch.core.link.TwitchLinkParser
+import com.puretv.twitch.core.repository.ClipRepository
 import com.puretv.twitch.core.repository.StreamRepository
 import com.puretv.twitch.core.repository.VodRepository
-import com.puretv.twitch.core.repository.ClipRepository
 import org.koin.compose.koinInject
 
 /**
@@ -49,7 +51,7 @@ fun LinkScreen(url: String, onOpen: (OpenTarget) -> Unit, onBack: () -> Unit) {
     LaunchedEffect(url) {
         val link = TwitchLinkParser.parse(url)
         val target = if (link == null) {
-            OpenTarget.Unavailable("PureTV can't open this link.")
+            OpenTarget.Unavailable(tr(Str.LinkCantOpen))
         } else {
             OpenTargetResolver.from(streams, vods, clips).resolve(link)
         }
@@ -70,7 +72,7 @@ fun LinkScreen(url: String, onOpen: (OpenTarget) -> Unit, onBack: () -> Unit) {
             CircularProgressIndicator(color = c.primary)
         } else {
             Text(message, style = MaterialTheme.typography.bodyLarge, color = c.onSurface, textAlign = TextAlign.Center)
-            ExpressiveButton(text = "Go back", onClick = onBack, style = ExpressiveButtonStyle.Tonal)
+            ExpressiveButton(text = tr(Str.GoBack), onClick = onBack, style = ExpressiveButtonStyle.Tonal)
         }
     }
 }

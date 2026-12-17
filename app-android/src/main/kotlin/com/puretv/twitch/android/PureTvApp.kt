@@ -1,6 +1,7 @@
 package com.puretv.twitch.android
 
 import android.app.Application
+import android.content.res.Configuration
 import android.os.Build
 import android.util.Log
 import androidx.annotation.OptIn
@@ -8,13 +9,10 @@ import androidx.media3.common.util.UnstableApi
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
-import coil3.disk.DiskCache
 import coil3.network.ktor3.KtorNetworkFetcherFactory
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
-import okio.Path.Companion.toOkioPath
 import coil3.request.transitionFactory
 import com.puretv.twitch.android.data.AppSettingsStore
 import com.puretv.twitch.android.data.TokenRefresher
@@ -23,14 +21,17 @@ import com.puretv.twitch.android.notify.GoLiveMonitor
 import com.puretv.twitch.android.notify.GoLiveNotifications
 import com.puretv.twitch.android.notify.GoLiveScheduler
 import com.puretv.twitch.android.player.BackgroundPlayback
-import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.player.PowerSaveMode
-import com.puretv.twitch.android.ui.theme.crossfadeFactory
+import com.puretv.twitch.android.player.TwitchPlayer
+import com.puretv.twitch.android.ui.UiLanguage
 import com.puretv.twitch.android.ui.components.AwaitEmotePrefetch
+import com.puretv.twitch.android.ui.theme.crossfadeFactory
 import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.di.coreModule
 import com.puretv.twitch.core.notify.LiveFollowsMonitor
 import com.puretv.twitch.core.perf.TimingLog
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,10 +42,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okio.Path.Companion.toOkioPath
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
-import org.koin.core.logger.Level
 import org.koin.core.context.startKoin
+import org.koin.core.logger.Level
 
 /**
  * SECTION 11: wires `coreModule` (shared) + `androidModule` (phone/tablet
@@ -108,6 +110,8 @@ class PureTvApp : Application(), SingletonImageLoader.Factory {
         // Local-only timing marks (time to first frame and so on) go to logcat;
         // read them with `adb logcat -s PureTvTiming`. Nothing is sent anywhere.
         TimingLog.sink = { line -> Log.i("PureTvTiming", line) }
+        // Before anything builds text: notifications from a background start use it too.
+        UiLanguage.install(this)
         val koinApp = startKoin {
             // Koin's own logging costs startup time and has nothing to say to a release build.
             androidLogger(if (BuildConfig.DEBUG) Level.INFO else Level.NONE)
@@ -215,12 +219,26 @@ class PureTvApp : Application(), SingletonImageLoader.Factory {
                 }
         }
 
+        // The Language setting applies as soon as it changes, on every open screen.
+        appScope.launch {
+            koinApp.koin.get<AppSettingsStore>().flow
+                .map { it.language }
+                .distinctUntilChanged()
+                .collect { value -> withContext(Dispatchers.Main) { UiLanguage.apply(this@PureTvApp, value) } }
+        }
+
         // Battery saver caps Auto quality at 720p, live. The player is main-thread only.
         appScope.launch {
             val player = koinApp.koin.get<TwitchPlayer>()
             val mode = koinApp.koin.get<PowerSaveMode>()
             withContext(Dispatchers.Main) { mode.on.collect { player.setPowerSave(it) } }
         }
+    }
+
+    // "System default" follows a device language change without a restart.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        UiLanguage.refresh()
     }
 
     private companion object {

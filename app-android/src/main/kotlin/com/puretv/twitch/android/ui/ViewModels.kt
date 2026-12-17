@@ -1,10 +1,10 @@
 package com.puretv.twitch.android.ui
 
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
-import android.net.Uri
 import com.puretv.twitch.android.data.AppSettingsStore
 import com.puretv.twitch.android.data.ImageUploader
 import com.puretv.twitch.android.data.SessionManager
@@ -22,12 +22,12 @@ import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.ui.components.EmoteStills
 import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.adblock.AdBlockStatus
-import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.api.ChannelSearchResult
 import com.puretv.twitch.core.api.DeviceAuth
 import com.puretv.twitch.core.api.DevicePollResult
 import com.puretv.twitch.core.api.TwitchApiClient
 import com.puretv.twitch.core.api.TwitchConfig
+import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.chat.BadgeIndex
 import com.puretv.twitch.core.chat.BadgeRepository
 import com.puretv.twitch.core.chat.ChatChange
@@ -37,85 +37,87 @@ import com.puretv.twitch.core.chat.ChatRoomModes
 import com.puretv.twitch.core.chat.ChatSendOutcome
 import com.puretv.twitch.core.chat.ChatTimeline
 import com.puretv.twitch.core.chat.ChatTimelineState
+import com.puretv.twitch.core.chat.ChatUserCard
+import com.puretv.twitch.core.chat.ChatUserCardLoader
 import com.puretv.twitch.core.chat.TwitchChatClient
 import com.puretv.twitch.core.chat.applying
 import com.puretv.twitch.core.chat.batchedEvery
 import com.puretv.twitch.core.chat.buildSelfEcho
 import com.puretv.twitch.core.chat.canReplyTo
-import com.puretv.twitch.core.chat.ChatUserCard
-import com.puretv.twitch.core.chat.ChatUserCardLoader
-import com.puretv.twitch.core.chat.updatedFor
 import com.puretv.twitch.core.chat.localNoticeRow
 import com.puretv.twitch.core.chat.outgoingChatBody
+import com.puretv.twitch.core.chat.updatedFor
 import com.puretv.twitch.core.emotes.EmoteRepository
-import com.puretv.twitch.core.emotes.UserEmoteRepository
-import com.puretv.twitch.core.emotes.ownTwitchEmotes
 import com.puretv.twitch.core.emotes.PickableEmote
 import com.puretv.twitch.core.emotes.ResolvedEmote
 import com.puretv.twitch.core.emotes.SevenTvEmoteDelta
 import com.puretv.twitch.core.emotes.SevenTvEventClient
+import com.puretv.twitch.core.emotes.UserEmoteRepository
 import com.puretv.twitch.core.emotes.applySevenTvDelta
-import com.puretv.twitch.core.emotes.replaySevenTvDeltas
 import com.puretv.twitch.core.emotes.buildEmoteIndex
 import com.puretv.twitch.core.emotes.buildPickableEmotes
+import com.puretv.twitch.core.emotes.ownTwitchEmotes
 import com.puretv.twitch.core.emotes.prioritizeThirdParty
+import com.puretv.twitch.core.emotes.replaySevenTvDeltas
 import com.puretv.twitch.core.follows.FollowRow
-import com.puretv.twitch.core.follows.FollowedChannelsSource
 import com.puretv.twitch.core.follows.FollowStatus
+import com.puretv.twitch.core.follows.FollowedChannelsSource
+import com.puretv.twitch.core.history.WatchHistory
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.core.model.Badge
 import com.puretv.twitch.core.model.CategorySort
-import com.puretv.twitch.core.model.sortedCategories
-import com.puretv.twitch.core.model.ChatMessage
-import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.model.ChannelEmote
+import com.puretv.twitch.core.model.ChatEvent
+import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.ChatTextSize
 import com.puretv.twitch.core.model.EmoteProvider
 import com.puretv.twitch.core.model.GameInfo
 import com.puretv.twitch.core.model.StreamInfo
+import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.model.VideoInfo
 import com.puretv.twitch.core.model.VideoType
+import com.puretv.twitch.core.model.sortedCategories
 import com.puretv.twitch.core.notify.GoLiveAlerts
 import com.puretv.twitch.core.notify.LiveFollowsMonitor
+import com.puretv.twitch.core.perf.StreamOpenTiming
 import com.puretv.twitch.core.repository.ChannelRepository
 import com.puretv.twitch.core.repository.StreamRepository
 import com.puretv.twitch.core.repository.UserRepository
 import com.puretv.twitch.core.repository.VodRepository
-import com.puretv.twitch.core.perf.StreamOpenTiming
-import com.puretv.twitch.core.vod.ResumePolicy
-import com.puretv.twitch.core.vod.WatchProgress
+import com.puretv.twitch.core.session.SessionState
 import com.puretv.twitch.core.stream.PlayableStreamCache
 import com.puretv.twitch.core.stream.StreamFailures
-import com.puretv.twitch.core.session.SessionState
+import com.puretv.twitch.core.vod.ResumePolicy
+import com.puretv.twitch.core.vod.WatchProgress
 import io.ktor.client.HttpClient
 import kotlin.jvm.Volatile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import com.puretv.twitch.core.history.WatchHistory
-import kotlinx.coroutines.flow.flowOn
-import com.puretv.twitch.core.model.ChatEvent
 
 /**
  * SECTION 11: ViewModels backing the phone/tablet screens. Each pulls
@@ -252,7 +254,7 @@ class HomeViewModel(
         _state.update {
             it.copy(
                 isLoading = false,
-                error = if (failed) StreamFailures.classify(top.exceptionOrNull()).sentence("Couldn't load") else null,
+                error = if (failed) StreamFailures.classify(top.exceptionOrNull()).sentence(tr(Str.CouldntLoad)) else null,
             )
         }
     }
@@ -270,7 +272,7 @@ class HomeViewModel(
                 it.copy(
                     isLoading = false,
                     error = if (top.isFailure && it.topStreams.isEmpty()) {
-                        StreamFailures.classify(top.exceptionOrNull()).sentence("Couldn't refresh")
+                        StreamFailures.classify(top.exceptionOrNull()).sentence(tr(Str.CouldntRefresh))
                     } else {
                         null
                     },
@@ -355,7 +357,7 @@ class BrowseViewModel(
                     _state.update { it.copy(isLoading = false) }
                     applySort()
                 }
-                .onFailure { e -> _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence("Couldn't load categories")) } }
+                .onFailure { e -> _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence(tr(Str.CategoriesLoadFailed))) } }
         }
     }
 
@@ -468,7 +470,7 @@ class CategoryViewModel(
                     it.copy(streams = streams, gameName = streams.firstOrNull()?.gameName ?: it.gameName, isLoading = false)
                 }
             }
-            .onFailure { e -> _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence("Couldn't load this category")) } }
+            .onFailure { e -> _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence(tr(Str.CategoryLoadFailed))) } }
     }
 }
 
@@ -520,7 +522,7 @@ class SearchViewModel(
                 .onSuccess { hits ->
                     _state.update { it.copy(results = hits.channels, categories = hits.categories, isSearching = false) }
                 }
-                .onFailure { e -> _state.update { it.copy(isSearching = false, error = StreamFailures.classify(e).sentence("Search didn't work")) } }
+                .onFailure { e -> _state.update { it.copy(isSearching = false, error = StreamFailures.classify(e).sentence(tr(Str.SearchFailed))) } }
         }
     }
 
@@ -972,7 +974,7 @@ class StreamViewModel(
             _imageUploads.send(
                 result.fold(
                     onSuccess = { ImageUploadResult.Uploaded(it) },
-                    onFailure = { ImageUploadResult.Failed(it.message ?: "Couldn't upload the image.") },
+                    onFailure = { ImageUploadResult.Failed(it.message ?: tr(Str.ImageUploadFailed)) },
                 ),
             )
         }
@@ -1139,8 +1141,7 @@ class StreamViewModel(
         val ALL_THIRD_PARTY = setOf(EmoteProvider.SEVENTV, EmoteProvider.BTTV, EmoteProvider.FFZ)
         const val MAX_FRESH_SESSION_RETRIES = 1
         const val HISTORY_EVERY_MS = 30_000L
-        const val STOPPED_PLAYING =
-            "This stream stopped playing. PureTV tried to reconnect but couldn't. Check your connection, then try again."
+        val STOPPED_PLAYING: String get() = tr(Str.StreamStoppedPlaying)
     }
 }
 
@@ -1215,7 +1216,7 @@ class ChannelViewModel(
                     // and the new request owns the loading state.
                     if (e is CancellationException) return@onFailure
                     _state.update {
-                        it.copy(videosLoading = false, videosError = StreamFailures.classify(e).sentence("Couldn't load videos"))
+                        it.copy(videosLoading = false, videosError = StreamFailures.classify(e).sentence(tr(Str.VideosLoadFailedShort)))
                     }
                 }
         }
@@ -1236,12 +1237,12 @@ class ChannelViewModel(
                     liveStream = live,
                     isLive = live != null,
                     isLoading = false,
-                    error = if (channel == null) "Channel not found." else null,
+                    error = if (channel == null) tr(Str.ChannelNotFound) else null,
                 )
             }
             if (channel != null) loadVideos(reset = true)
         }.onFailure { e ->
-            _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence("Couldn't load this channel")) }
+            _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence(tr(Str.ChannelLoadFailed))) }
         }
     }
 }
@@ -1383,7 +1384,7 @@ class LoginViewModel(
             _state.value = LoginUiState(isAuthenticating = true)
 
             val device = runCatching { DeviceAuth.requestDeviceCode(httpClient) }.getOrElse { e ->
-                _state.update { it.copy(isAuthenticating = false, error = e.message ?: "Could not start sign-in.") }
+                _state.update { it.copy(isAuthenticating = false, error = e.message ?: tr(Str.SignInStartFailedShort)) }
                 return@launch
             }
             _state.update { it.copy(userCode = device.userCode, verificationUri = device.verificationUri) }
@@ -1423,14 +1424,14 @@ class LoginViewModel(
                     is DevicePollResult.Expired -> {
                         // Clear the now-dead code so the screen returns to the start
                         // state and the "Continue with Twitch" retry button reappears.
-                        _state.update { it.copy(isAuthenticating = false, userCode = null, verificationUri = null, error = "Sign-in expired, please try again.") }
+                        _state.update { it.copy(isAuthenticating = false, userCode = null, verificationUri = null, error = tr(Str.SignInCodeExpired)) }
                         return@launch
                     }
                     // Pending, or a transient null from a network hiccup: keep polling.
                     else -> {}
                 }
             }
-            _state.update { it.copy(isAuthenticating = false, userCode = null, verificationUri = null, error = "Sign-in timed out, please try again.") }
+            _state.update { it.copy(isAuthenticating = false, userCode = null, verificationUri = null, error = tr(Str.SignInTimedOut)) }
         }
     }
 

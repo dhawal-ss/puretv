@@ -69,13 +69,16 @@ import com.puretv.twitch.android.player.tapZoneOf
 import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 // ---- Brightness and volume swipes (issue #46) ------------------------------------
 
@@ -342,7 +345,7 @@ fun PlayerSwipeIndicator(state: PlayerSwipeState, modifier: Modifier = Modifier)
         ) {
             Icon(
                 icon,
-                contentDescription = if (shown.kind == SwipeKind.Brightness) "Brightness" else "Volume",
+                contentDescription = tr(if (shown.kind == SwipeKind.Brightness) Str.Brightness else Str.KeyVolume),
                 tint = Color.White,
                 modifier = Modifier.size(20.dp),
             )
@@ -465,7 +468,7 @@ internal fun BoxScope.SeekBurstIndicator(burst: MutableState<SeekBurst?>) {
                         modifier = Modifier.size(28.dp).scale(pop.value),
                     )
                     Text(
-                        "${(shown?.totalMs ?: DoubleTapSeek.SKIP_MS) / 1000} seconds",
+                        trn(Str.DurationSeconds, (shown?.totalMs ?: DoubleTapSeek.SKIP_MS) / 1000),
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White,
                         maxLines = 1,

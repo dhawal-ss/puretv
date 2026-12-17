@@ -6,11 +6,11 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +48,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -56,12 +60,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -71,8 +75,6 @@ import com.puretv.twitch.android.player.PlayerSurface
 import com.puretv.twitch.android.player.SeekBurst
 import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.ui.VodLaunch
-import com.puretv.twitch.android.ui.fullVideoLaunch
-import androidx.compose.ui.draw.clip
 import com.puretv.twitch.android.ui.VodPlayerUiState
 import com.puretv.twitch.android.ui.VodPlayerViewModel
 import com.puretv.twitch.android.ui.components.ChatPanel
@@ -86,21 +88,21 @@ import com.puretv.twitch.android.ui.components.PlayerSwipeState
 import com.puretv.twitch.android.ui.components.SeekBurstIndicator
 import com.puretv.twitch.android.ui.components.StoryboardPreview
 import com.puretv.twitch.android.ui.components.doubleTapSeekGestures
+import com.puretv.twitch.android.ui.components.expressiveClickable
 import com.puretv.twitch.android.ui.components.playerSwipeGestures
 import com.puretv.twitch.android.ui.components.rememberPlayerSwipeGesturesEnabled
 import com.puretv.twitch.android.ui.components.rememberPlayerSwipeState
-import com.puretv.twitch.android.ui.components.expressiveClickable
+import com.puretv.twitch.android.ui.fullVideoLaunch
 import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
-import com.puretv.twitch.core.model.StreamQuality
-import com.puretv.twitch.core.vod.VodSpeed
-import com.puretv.twitch.core.vod.VodFormat
-import com.puretv.twitch.core.vod.MutedStretches
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.MutedSegment
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import com.puretv.twitch.core.model.StreamQuality
+import com.puretv.twitch.core.vod.MutedStretches
+import com.puretv.twitch.core.vod.VodFormat
+import com.puretv.twitch.core.vod.VodSpeed
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
@@ -179,7 +181,7 @@ fun VodPlayerScreen(
                 messages = chatMessages,
                 onSend = {},
                 canSend = false,
-                noComposerText = "Chat replay",
+                noComposerText = tr(Str.ChatReplay),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
         }
@@ -266,13 +268,13 @@ private fun VodTitleBlock(launch: VodLaunch, state: VodPlayerUiState) {
     // A clip names its channel and who clipped it; a video its channel. The looked-up
     // title stands in when the launch had none (a clip's full video).
     val title = when {
-        launch.isClip -> (clip?.title ?: launch.title).ifBlank { "Clip" }
-        else -> launch.title.ifBlank { state.videoTitle ?: "Past broadcast" }
+        launch.isClip -> (clip?.title ?: launch.title).ifBlank { tr(Str.Clip) }
+        else -> launch.title.ifBlank { state.videoTitle ?: tr(Str.HistoryUntitledVideo) }
     }
     val byline = if (clip != null) {
         listOfNotNull(
             clip.broadcasterName.ifBlank { clip.broadcasterLogin }.takeIf { it.isNotBlank() },
-            clip.creatorName.takeIf { it.isNotBlank() }?.let { "clipped by $it" },
+            clip.creatorName.takeIf { it.isNotBlank() }?.let { tr(Str.ClippedBy, "name" to it) },
         ).joinToString("  ·  ")
     } else {
         launch.channelLogin
@@ -423,13 +425,13 @@ private fun VodPlayerArea(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ExpressiveButton(
-                    text = "Resume from ${VodFormat.timecode(lastOffer[0])}",
+                    text = tr(Str.ResumeFromPlain, "time" to VodFormat.timecode(lastOffer[0])),
                     onClick = { if (!answered) { answered = true; onResume() } },
                     style = ExpressiveButtonStyle.Filled,
                     size = ExpressiveButtonSize.Small,
                 )
                 ExpressiveButton(
-                    text = "Start over",
+                    text = tr(Str.StartOver),
                     onClick = { if (!answered) { answered = true; onStartOver() } },
                     style = ExpressiveButtonStyle.Tonal,
                     size = ExpressiveButtonSize.Small,
@@ -452,7 +454,7 @@ private fun VodPlayerArea(
                 VodErrorPanel(message = lastError[0].first, permanent = lastError[0].second, onRetry = onRetry, onBack = onBack)
                 VodScrimButton(
                     icon = ExpressiveIcons.Back,
-                    contentDescription = "Back",
+                    contentDescription = tr(Str.Back),
                     onClick = onBack,
                     modifier = Modifier.align(Alignment.TopStart).then(topInset).padding(6.dp),
                 )
@@ -468,7 +470,7 @@ private fun VodPlayerArea(
                 Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
                     VodScrimButton(
                         icon = ExpressiveIcons.Back,
-                        contentDescription = "Back",
+                        contentDescription = tr(Str.Back),
                         onClick = onBack,
                         modifier = Modifier.align(Alignment.TopStart).then(topInset).padding(6.dp),
                     )
@@ -479,14 +481,14 @@ private fun VodPlayerArea(
                         if (!isClip) {
                             VodScrimButton(
                                 icon = ExpressiveIcons.Chat,
-                                contentDescription = if (chatVisible) "Hide chat" else "Show chat",
+                                contentDescription = tr(if (chatVisible) Str.HideChat else Str.ShowChat),
                                 onClick = onToggleChat,
                                 tint = if (chatVisible) PureTvTheme.colors.primary else Color.White,
                             )
                         }
                         VodScrimButton(
                             icon = ExpressiveIcons.Tune,
-                            contentDescription = if (state.audioNormalizer) "Even out audio: on" else "Even out audio: off",
+                            contentDescription = tr(if (state.audioNormalizer) Str.EvenAudioOnDesc else Str.EvenAudioOffDesc),
                             onClick = onToggleAudioNormalizer,
                             tint = if (state.audioNormalizer) PureTvTheme.colors.primary else Color.White,
                         )
@@ -498,7 +500,7 @@ private fun VodPlayerArea(
                         )
                         VodScrimButton(
                             icon = if (fullscreen) ExpressiveIcons.FullscreenExit else ExpressiveIcons.Fullscreen,
-                            contentDescription = if (fullscreen) "Exit fullscreen" else "Fullscreen",
+                            contentDescription = tr(if (fullscreen) Str.ExitFullscreen else Str.Fullscreen),
                             onClick = onToggleFullscreen,
                         )
                     }
@@ -508,10 +510,10 @@ private fun VodPlayerArea(
                         horizontalArrangement = Arrangement.spacedBy(28.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        VodScrimButton(ExpressiveIcons.Back10, "Back 10 seconds", { seekBy(-SKIP_MS) })
+                        VodScrimButton(ExpressiveIcons.Back10, tr(Str.Back10), { seekBy(-SKIP_MS) })
                         VodScrimButton(
                             icon = if (isPlaying) ExpressiveIcons.Pause else ExpressiveIcons.Play,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            contentDescription = tr(if (isPlaying) Str.Pause else Str.Play),
                             morphIcon = true,
                             onClick = {
                                 // Pauses while buffering too, and after the notification's Stop
@@ -521,7 +523,7 @@ private fun VodPlayerArea(
                             },
                             boxSize = 64,
                         )
-                        VodScrimButton(ExpressiveIcons.Forward10, "Forward 10 seconds", { seekBy(SKIP_MS) })
+                        VodScrimButton(ExpressiveIcons.Forward10, tr(Str.Forward10), { seekBy(SKIP_MS) })
                     }
                     // The frame at the dragged spot, floating above the bar.
                     val dragging = scrubMs
@@ -649,7 +651,7 @@ private fun VodErrorPanel(message: String, permanent: Boolean, onRetry: () -> Un
     ) {
         Text(message, color = c.onSurface, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
         ExpressiveButton(
-            text = if (permanent) "Go back" else "Try again",
+            text = tr(if (permanent) Str.GoBack else Str.TryAgain),
             onClick = if (permanent) onBack else onRetry,
             style = ExpressiveButtonStyle.Filled,
             size = ExpressiveButtonSize.Medium,
@@ -674,7 +676,7 @@ private fun VodQualityButton(
     Box {
         VodScrimButton(
             icon = ExpressiveIcons.Quality,
-            contentDescription = "Quality: ${quality.label}, speed: ${VodSpeed.label(speed)}",
+            contentDescription = tr(Str.QualitySpeedDesc, "quality" to quality.label, "speed" to VodSpeed.label(speed)),
             onClick = { open = true },
             tint = if (quality != StreamQuality.AUTO || speed != VodSpeed.NORMAL) c.primary else Color.White,
         )
@@ -696,7 +698,7 @@ private fun VodQualityButton(
             }
             HorizontalDivider(color = c.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
             Text(
-                "Speed",
+                tr(Str.MenuSpeed),
                 style = MaterialTheme.typography.labelMedium,
                 color = c.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -790,7 +792,7 @@ private fun ClipEndCard(onReplay: () -> Unit, onWatchVod: (() -> Unit)?) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ExpressiveButton(
-            text = "Replay",
+            text = tr(Str.Replay),
             onClick = onReplay,
             style = ExpressiveButtonStyle.Filled,
             size = ExpressiveButtonSize.Medium,
@@ -798,13 +800,13 @@ private fun ClipEndCard(onReplay: () -> Unit, onWatchVod: (() -> Unit)?) {
         )
         if (onWatchVod != null) {
             ExpressiveButton(
-                text = "Watch full video at this moment",
+                text = tr(Str.WatchFullVideo),
                 onClick = onWatchVod,
                 style = ExpressiveButtonStyle.Tonal,
                 size = ExpressiveButtonSize.Medium,
             )
         } else {
-            Text("The full broadcast isn't available any more.", style = PureTvType.data, color = Color.White)
+            Text(tr(Str.FullBroadcastGone), style = PureTvType.data, color = Color.White)
         }
     }
 }

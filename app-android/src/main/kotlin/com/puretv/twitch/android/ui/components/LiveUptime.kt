@@ -17,6 +17,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.puretv.twitch.android.ui.theme.PureTvType
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.StreamUptime
 import kotlinx.coroutines.delay
 
@@ -69,7 +71,7 @@ fun LiveUptimeText(
         style = style,
         color = color,
         maxLines = 1,
-        modifier = modifier.semantics { contentDescription = "Live for $label" },
+        modifier = modifier.semantics { contentDescription = tr(Str.LiveForDesc, "time" to label) },
     )
 }
 

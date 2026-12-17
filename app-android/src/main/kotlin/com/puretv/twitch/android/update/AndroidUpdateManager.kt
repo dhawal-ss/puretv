@@ -8,8 +8,13 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.update.UpdateGate
 import com.puretv.twitch.core.update.updateGate
+import java.io.File
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,9 +26,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import java.io.File
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * SECTION 09, in-app updater for the sideloaded phone/tablet APK, over GitHub
@@ -97,7 +99,7 @@ class AndroidUpdateManager(private val context: Context) {
         scope.launch {
             AndroidUpdateInstallBus.events.collect { result ->
                 _state.value = if (result.success) AndroidUpdateState.Idle
-                else AndroidUpdateState.Error(result.message ?: "Install was cancelled or failed.")
+                else AndroidUpdateState.Error(result.message ?: tr(Str.InstallCancelled))
             }
         }
     }
@@ -173,7 +175,7 @@ class AndroidUpdateManager(private val context: Context) {
                     _state.value = AndroidUpdateState.Installing
                     installApk(apk)
                 }.onFailure { e ->
-                    _state.value = AndroidUpdateState.Error(e.message ?: "Update failed.")
+                    _state.value = AndroidUpdateState.Error(e.message ?: tr(Str.UpdateFailedShort))
                 }
             } finally {
                 // By here the state is Installing (the system confirm dialog is

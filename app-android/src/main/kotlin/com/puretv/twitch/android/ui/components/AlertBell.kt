@@ -9,6 +9,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.puretv.twitch.android.data.AppSettingsStore
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.core.notify.GoLiveAlerts
 import com.puretv.twitch.core.notify.GoLiveText
@@ -41,7 +43,7 @@ fun rememberAlertBell(login: String, displayName: String): AlertBell {
     }
     return AlertBell(on, message) {
         if (!on && settings.accessToken.isBlank()) {
-            message = "Sign in to get go-live alerts"
+            message = tr(Str.SignInForAlerts)
         } else {
             scope.launch { store.update { GoLiveAlerts.bellTapped(it, login) } }
             if (!on) askPermission()

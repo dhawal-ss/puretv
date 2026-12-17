@@ -40,8 +40,10 @@ import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.ui.StreamViewModel
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
-import org.koin.compose.koinInject
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import kotlin.math.abs
+import org.koin.compose.koinInject
 
 /** The mini player's picture, 16:9. */
 private val THUMB_WIDTH = 112.dp
@@ -118,9 +120,9 @@ fun LiveMiniBar(
             )
             Text(
                 when {
-                    state.playbackError != null -> "Stopped"
-                    !playing -> "Paused"
-                    else -> state.streamInfo?.gameName?.ifBlank { null } ?: "Live"
+                    state.playbackError != null -> tr(Str.Stopped)
+                    !playing -> tr(Str.Paused)
+                    else -> state.streamInfo?.gameName?.ifBlank { null } ?: tr(Str.FilterLive)
                 },
                 style = PureTvType.data,
                 color = c.onSurfaceVariant,
@@ -130,7 +132,7 @@ fun LiveMiniBar(
         }
         ExpressiveIconButton(
             icon = if (playing) ExpressiveIcons.Pause else ExpressiveIcons.Play,
-            contentDescription = if (playing) "Pause" else "Play",
+            contentDescription = tr(if (playing) Str.Pause else Str.Play),
             onClick = {
                 val player = twitchPlayer.exoPlayer
                 if (player.isPlaying) player.pause() else player.play()
@@ -138,7 +140,7 @@ fun LiveMiniBar(
         )
         ExpressiveIconButton(
             icon = ExpressiveIcons.Close,
-            contentDescription = "Close the mini player",
+            contentDescription = tr(Str.MiniClose),
             onClick = onClose,
         )
     }

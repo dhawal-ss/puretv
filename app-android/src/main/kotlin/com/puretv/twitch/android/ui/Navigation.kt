@@ -1,5 +1,7 @@
 package com.puretv.twitch.android.ui
 
+import android.app.Activity
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -7,36 +9,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.viewmodel.compose.viewModel
-import android.app.Activity
-import com.puretv.twitch.android.data.AppSettingsStore
-import com.puretv.twitch.android.ui.components.LiveMiniBar
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import org.koin.androidx.compose.koinViewModel
-import org.koin.core.parameter.parametersOf
-import androidx.compose.runtime.collectAsState
-import com.puretv.twitch.android.data.SessionManager
-import com.puretv.twitch.android.ui.screens.WelcomeScreen
-import com.puretv.twitch.core.session.SessionState
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
-import org.koin.compose.koinInject
-import org.koin.compose.getKoin
-import androidx.compose.runtime.produceState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
@@ -49,42 +28,65 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.NavType
 import androidx.navigation.navArgument
-import android.net.Uri
-import com.puretv.twitch.android.ui.screens.LinkScreen
-import com.puretv.twitch.android.ui.screens.HistoryScreen
-import com.puretv.twitch.android.ui.screens.VodPlayerScreen
-import com.puretv.twitch.core.link.OpenTarget
-import com.puretv.twitch.core.vod.VodFormat
+import com.puretv.twitch.android.data.AppSettingsStore
+import com.puretv.twitch.android.data.SessionManager
 import com.puretv.twitch.android.ui.components.AskForGoLiveNotifications
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
+import com.puretv.twitch.android.ui.components.LiveMiniBar
 import com.puretv.twitch.android.ui.components.expressiveClickable
 import com.puretv.twitch.android.ui.screens.BrowseScreen
 import com.puretv.twitch.android.ui.screens.CategoryScreen
 import com.puretv.twitch.android.ui.screens.ChannelScreen
 import com.puretv.twitch.android.ui.screens.FollowingScreen
+import com.puretv.twitch.android.ui.screens.HistoryScreen
 import com.puretv.twitch.android.ui.screens.HomeScreen
+import com.puretv.twitch.android.ui.screens.LinkScreen
 import com.puretv.twitch.android.ui.screens.LoginScreen
 import com.puretv.twitch.android.ui.screens.SearchScreen
 import com.puretv.twitch.android.ui.screens.SettingsScreen
 import com.puretv.twitch.android.ui.screens.StreamScreen
+import com.puretv.twitch.android.ui.screens.VodPlayerScreen
+import com.puretv.twitch.android.ui.screens.WelcomeScreen
 import com.puretv.twitch.android.ui.theme.LocalReducedMotion
 import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.link.OpenTarget
+import com.puretv.twitch.core.session.SessionState
+import com.puretv.twitch.core.vod.VodFormat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.getKoin
+import org.koin.compose.koinInject
+import org.koin.core.parameter.parametersOf
 
 /**
  * Navigate, collapsing a rapid double-tap into a single destination. Without
@@ -175,13 +177,15 @@ object Routes {
 }
 
 /** [filledIcon] marks the selected destination, [outlinedIcon] every other tab. */
-private data class TopTab(val route: String, val label: String, val filledIcon: ImageVector, val outlinedIcon: ImageVector)
+private data class TopTab(val route: String, private val labelKey: Str, val filledIcon: ImageVector, val outlinedIcon: ImageVector) {
+    val label: String get() = tr(labelKey)
+}
 
 private val TOP_TABS = listOf(
-    TopTab(Routes.HOME, "Home", ExpressiveIcons.Home, ExpressiveIcons.HomeOutlined),
-    TopTab(Routes.BROWSE, "Browse", ExpressiveIcons.Browse, ExpressiveIcons.BrowseOutlined),
-    TopTab(Routes.SEARCH, "Search", ExpressiveIcons.Search, ExpressiveIcons.SearchOutlined),
-    TopTab(Routes.FOLLOWING, "Following", ExpressiveIcons.Following, ExpressiveIcons.FollowingOutlined),
+    TopTab(Routes.HOME, Str.NavHome, ExpressiveIcons.Home, ExpressiveIcons.HomeOutlined),
+    TopTab(Routes.BROWSE, Str.NavBrowse, ExpressiveIcons.Browse, ExpressiveIcons.BrowseOutlined),
+    TopTab(Routes.SEARCH, Str.NavSearch, ExpressiveIcons.Search, ExpressiveIcons.SearchOutlined),
+    TopTab(Routes.FOLLOWING, Str.NavFollowing, ExpressiveIcons.Following, ExpressiveIcons.FollowingOutlined),
 )
 
 private val TOP_TAB_ROUTES = TOP_TABS.map { it.route }.toSet()

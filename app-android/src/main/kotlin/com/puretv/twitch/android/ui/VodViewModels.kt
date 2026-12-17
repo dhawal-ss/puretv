@@ -14,26 +14,29 @@ import com.puretv.twitch.android.data.db.toCore
 import com.puretv.twitch.android.data.db.toEntity
 import com.puretv.twitch.android.player.BackgroundPlayback
 import com.puretv.twitch.android.player.TwitchPlayer
-import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.emotes.EmoteRepository
+import com.puretv.twitch.core.history.WatchHistory
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.link.OpenTargetResolver
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.ClipInfo
 import com.puretv.twitch.core.model.MutedSegment
 import com.puretv.twitch.core.model.PlayableClip
-import com.puretv.twitch.core.repository.ClipRepository
-import com.puretv.twitch.core.link.OpenTargetResolver
+import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.model.VideoInfo
-import com.puretv.twitch.core.history.WatchHistory
 import com.puretv.twitch.core.repository.ChannelRepository
+import com.puretv.twitch.core.repository.ClipRepository
 import com.puretv.twitch.core.repository.VodRepository
 import com.puretv.twitch.core.stream.Storyboard
 import com.puretv.twitch.core.vod.ResumePolicy
 import com.puretv.twitch.core.vod.VodChatReplayController
 import com.puretv.twitch.core.vod.VodFailures
 import com.puretv.twitch.core.vod.VodFormat
-import com.puretv.twitch.core.vod.loadVodEmoteIndex
-import com.puretv.twitch.core.vod.WatchProgress
 import com.puretv.twitch.core.vod.VodSpeed
+import com.puretv.twitch.core.vod.WatchProgress
+import com.puretv.twitch.core.vod.loadVodEmoteIndex
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,7 +49,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Everything the VOD player needs at launch: the id to play, plus display
@@ -168,7 +170,7 @@ class VodPlayerViewModel(
 
     /** What the media notification and lock screen show. */
     private val metadata: MediaMetadata = MediaMetadata.Builder()
-        .setTitle(launch.title.ifBlank { if (launch.isClip) "Clip" else "Past broadcast" })
+        .setTitle(launch.title.ifBlank { tr(if (launch.isClip) Str.Clip else Str.HistoryUntitledVideo) })
         .setArtist(launch.channelLogin)
         .setArtworkUri(launch.thumbnailUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
         .build()
@@ -258,7 +260,7 @@ class VodPlayerViewModel(
                         if (had) progressDao.delete(launch.vodId)
                         had
                     }.getOrDefault(false)
-                    if (removed) message += " It has been removed from Continue watching."
+                    if (removed) message += " " + tr(Str.RemovedFromContinue)
                 }
                 _state.update { it.copy(error = message, errorIsPermanent = VodFailures.isPermanent(e)) }
             }
@@ -437,7 +439,6 @@ class VodPlayerViewModel(
     private companion object {
         const val MAX_FRESH_SESSION_RETRIES = 1
         const val SAVE_EVERY_MS = 10_000L
-        const val STOPPED_PLAYING =
-            "This video stopped playing. PureTV tried to reconnect but couldn't. Check your connection, then try again."
+        val STOPPED_PLAYING: String get() = tr(Str.VideoStoppedPlaying)
     }
 }

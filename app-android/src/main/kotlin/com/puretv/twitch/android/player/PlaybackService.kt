@@ -16,6 +16,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.puretv.twitch.android.MainActivity
 import com.puretv.twitch.android.R
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import org.koin.android.ext.android.inject
 
 /**
@@ -141,8 +143,9 @@ class PlaybackService : MediaSessionService() {
     private companion object {
         const val ACTION_STOP = "com.puretv.twitch.android.STOP_PLAYBACK"
         val stopCommand = SessionCommand(ACTION_STOP, Bundle.EMPTY)
-        val stopButton: CommandButton = CommandButton.Builder(CommandButton.ICON_STOP)
-            .setDisplayName("Stop")
+        // Built on each read so the button is named in the current UI language.
+        val stopButton: CommandButton get() = CommandButton.Builder(CommandButton.ICON_STOP)
+            .setDisplayName(tr(Str.Stop))
             .setSessionCommand(stopCommand)
             .build()
     }

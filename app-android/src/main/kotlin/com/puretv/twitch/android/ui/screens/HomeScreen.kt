@@ -5,14 +5,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,25 +22,27 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.puretv.twitch.android.data.db.WatchHistoryEntry
+import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.ui.HomeViewModel
 import com.puretv.twitch.android.ui.VodLaunch
-import com.puretv.twitch.core.vod.VodFormat
-import com.puretv.twitch.core.vod.WatchProgress
 import com.puretv.twitch.android.ui.components.AdFreeChip
 import com.puretv.twitch.android.ui.components.EmptyState
 import com.puretv.twitch.android.ui.components.ErrorState
@@ -62,19 +62,22 @@ import com.puretv.twitch.android.ui.components.rememberLiveUptime
 import com.puretv.twitch.android.ui.components.streamThumbUrl
 import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
-import com.puretv.twitch.android.ui.theme.itemFade
 import com.puretv.twitch.android.ui.theme.PureTvType
+import com.puretv.twitch.android.ui.theme.itemFade
 import com.puretv.twitch.android.update.AndroidUpdateManager
 import com.puretv.twitch.android.update.AndroidUpdateState
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.StreamInfo
-import org.koin.androidx.compose.koinViewModel
-import org.koin.compose.koinInject
-import org.koin.compose.getKoin
-import com.puretv.twitch.android.player.TwitchPlayer
-import androidx.compose.runtime.LaunchedEffect
+import com.puretv.twitch.core.vod.VodFormat
+import com.puretv.twitch.core.vod.WatchProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.getKoin
+import org.koin.compose.koinInject
 
 /**
  * Home in the Material 3 Expressive language, adapted from the desktop's
@@ -128,12 +131,12 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    ExpressiveIconButton(icon = ExpressiveIcons.Search, contentDescription = "Search", onClick = onOpenSearch)
-                    ExpressiveIconButton(icon = ExpressiveIcons.History, contentDescription = "History", onClick = onOpenHistory)
-                    ExpressiveIconButton(icon = ExpressiveIcons.Settings, contentDescription = "Settings", onClick = onOpenSettings)
+                    ExpressiveIconButton(icon = ExpressiveIcons.Search, contentDescription = tr(Str.NavSearch), onClick = onOpenSearch)
+                    ExpressiveIconButton(icon = ExpressiveIcons.History, contentDescription = tr(Str.NavHistory), onClick = onOpenHistory)
+                    ExpressiveIconButton(icon = ExpressiveIcons.Settings, contentDescription = tr(Str.NavSettings), onClick = onOpenSettings)
                     ExpressiveIconButton(
                         icon = ExpressiveIcons.Account,
-                        contentDescription = "Account",
+                        contentDescription = tr(Str.NavAccount),
                         onClick = if (state.isLoggedIn) onOpenSettings else onOpenLogin,
                     )
                 },
@@ -167,7 +170,7 @@ fun HomeScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    item { SectionHeading(title = "Live now") }
+                    item { SectionHeading(title = tr(Str.LiveNow)) }
                     items(4) { StreamCardSkeleton(modifier = Modifier.fillMaxWidth()) }
                 }
                 HomePhase.Error -> ErrorState(
@@ -176,8 +179,8 @@ fun HomeScreen(
                     modifier = Modifier.padding(padding),
                 )
                 HomePhase.Empty -> EmptyState(
-                    title = "Nothing to watch yet",
-                    subtitle = "We couldn't load any streams. Check your connection and try again.",
+                    title = tr(Str.NothingToWatch),
+                    subtitle = tr(Str.NothingToWatchHint),
                     modifier = Modifier.padding(padding),
                 )
                 // Sections are keyed (logins never contain "-"), so cached top streams showing
@@ -206,7 +209,7 @@ fun HomeScreen(
                     if (state.continueWatching.isNotEmpty() || state.resumableVods.isNotEmpty()) {
                         item(key = "home-continue", contentType = "row") {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                SectionHeading(title = "Continue watching")
+                                SectionHeading(title = tr(Str.ContinueWatching))
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     items(state.resumableVods, key = { "vod-" + it.vodId }) { progress ->
                                         ResumeVodCard(
@@ -227,7 +230,7 @@ fun HomeScreen(
                     if (state.followedLive.isNotEmpty()) {
                         item(key = "home-live", contentType = "row") {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                SectionHeading(title = "Live now")
+                                SectionHeading(title = tr(Str.LiveNow))
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     items(state.followedLive, key = { it.userLogin }) { s ->
                                         StreamCard(stream = s, onClick = { onOpenStream(s.userLogin) }, modifier = Modifier.width(260.dp))
@@ -240,7 +243,7 @@ fun HomeScreen(
                     if (state.games.isNotEmpty()) {
                         item(key = "home-categories", contentType = "row") {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                SectionHeading(title = "Browse categories", actionLabel = "See all", onAction = onOpenBrowse)
+                                SectionHeading(title = tr(Str.BrowseCategories), actionLabel = tr(Str.SeeAll), onAction = onOpenBrowse)
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     items(state.games, key = { it.id }) { g ->
                                         GameTile(game = g, onClick = { onOpenCategory(g.id, g.name) })
@@ -251,7 +254,7 @@ fun HomeScreen(
                     }
 
                     if (state.topStreams.isNotEmpty()) {
-                        item(key = "home-top-heading", contentType = "heading") { SectionHeading(title = "Top streams") }
+                        item(key = "home-top-heading", contentType = "heading") { SectionHeading(title = tr(Str.TopStreams)) }
                         items(state.topStreams, key = { it.userLogin }, contentType = { "stream" }) { s ->
                             StreamCard(stream = s, onClick = { onOpenStream(s.userLogin) }, modifier = Modifier.fillMaxWidth().then(itemFade()))
                         }
@@ -364,7 +367,7 @@ private fun HomeHero(hero: Featured, onWatch: () -> Unit, modifier: Modifier = M
             )
             Spacer(Modifier.height(18.dp))
             ExpressiveButton(
-                text = "Watch now",
+                text = tr(Str.WatchNow),
                 onClick = onWatch,
                 style = ExpressiveButtonStyle.Filled,
                 size = ExpressiveButtonSize.XLarge,
@@ -379,8 +382,8 @@ private fun heroMetaLine(hero: Featured, uptime: String?): String =
     listOfNotNull(
         hero.userName,
         hero.gameName.takeIf { it.isNotBlank() },
-        "${formatViewerCount(hero.viewerCount.toLong())} watching",
-        uptime?.let { "live $it" },
+        trn(Str.WatchingCount, hero.viewerCount.toLong(), "count" to formatViewerCount(hero.viewerCount.toLong())),
+        uptime?.let { tr(Str.LiveFor, "time" to it) },
     ).joinToString(" · ")
 
 @Composable
@@ -390,7 +393,7 @@ private fun UpdateAvailableBanner(versionName: String, onClick: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(ExpressiveIcons.Download, contentDescription = null, tint = c.primary, modifier = Modifier.size(22.dp))
             Text(
-                "Update available: $versionName. Open Settings to install.",
+                tr(Str.UpdateAvailableOpenSettings, "version" to versionName),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurface,
                 modifier = Modifier.weight(1f),
@@ -422,7 +425,7 @@ private fun ContinueWatchingCard(entry: WatchHistoryEntry, onClick: () -> Unit, 
                 )
             }
             Text(
-                "Watched ${formatRecency(entry.lastWatchedEpochMs)}",
+                tr(Str.WatchedWhen, "when" to formatRecency(entry.lastWatchedEpochMs)),
                 style = PureTvType.data,
                 color = c.onSurfaceVariant,
                 maxLines = 1,
@@ -458,14 +461,14 @@ private fun ResumeVodCard(progress: WatchProgress, onClick: () -> Unit, modifier
                 )
             }
             Text(
-                progress.title.ifBlank { "Past broadcast" },
+                progress.title.ifBlank { tr(Str.HistoryUntitledVideo) },
                 style = MaterialTheme.typography.titleSmall,
                 color = c.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "${progress.channelLogin}  ·  ${VodFormat.timecode(progress.durationMs - progress.positionMs)} left",
+                progress.channelLogin + "  ·  " + tr(Str.TimeLeft, "time" to VodFormat.timecode(progress.durationMs - progress.positionMs)),
                 style = PureTvType.data,
                 color = c.onSurfaceVariant,
                 maxLines = 1,
@@ -479,9 +482,9 @@ private fun ResumeVodCard(progress: WatchProgress, onClick: () -> Unit, modifier
 private fun formatRecency(epochMs: Long): String {
     val minutes = (System.currentTimeMillis() - epochMs).coerceAtLeast(0) / 60_000
     return when {
-        minutes < 1 -> "just now"
-        minutes < 60 -> "$minutes min ago"
-        minutes < 1_440 -> "${minutes / 60}h ago"
-        else -> "${minutes / 1_440}d ago"
+        minutes < 1 -> tr(Str.RecencyJustNow)
+        minutes < 60 -> tr(Str.RecencyMinutes, "n" to minutes)
+        minutes < 1_440 -> tr(Str.RecencyHours, "n" to minutes / 60)
+        else -> tr(Str.RecencyDays, "n" to minutes / 1_440)
     }
 }

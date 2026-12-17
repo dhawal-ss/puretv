@@ -1,6 +1,7 @@
 package com.puretv.twitch.android.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +54,8 @@ import com.puretv.twitch.core.history.HistoryFilter
 import com.puretv.twitch.core.history.WatchHistoryEntry
 import com.puretv.twitch.core.history.WatchHistoryText
 import com.puretv.twitch.core.history.WatchKind
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.link.OpenTarget
 import com.puretv.twitch.core.vod.VodFormat
 import org.koin.androidx.compose.koinViewModel
@@ -90,15 +92,15 @@ fun HistoryScreen(
         ) {
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Back,
-                contentDescription = "Back",
+                contentDescription = tr(Str.Back),
                 onClick = onBack,
                 style = ExpressiveButtonStyle.Tonal,
             )
             Spacer(Modifier.width(16.dp))
-            PageTitle("History", modifier = Modifier.weight(1f))
+            PageTitle(tr(Str.NavHistory), modifier = Modifier.weight(1f))
             if (!state.isEmpty) {
                 TextButton(onClick = { confirmClear = true }) {
-                    Text("Clear all", color = c.primary, style = MaterialTheme.typography.labelLarge)
+                    Text(tr(Str.ClearAll), color = c.primary, style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -121,11 +123,10 @@ fun HistoryScreen(
         when {
             state.loading -> Unit
             state.isEmpty -> EmptyState(
-                title = "Nothing watched yet",
-                subtitle = "Streams and videos you watch show up here, so you can pick up where you left off. " +
-                    "It stays on this device.",
+                title = tr(Str.HistoryEmptyTitle),
+                subtitle = tr(Str.HistoryEmptyHintDevice),
             )
-            state.groups.isEmpty() -> EmptyState(title = "Nothing here", subtitle = "Try another filter.")
+            state.groups.isEmpty() -> EmptyState(title = tr(Str.NothingHere), subtitle = tr(Str.TryAnotherFilter))
             else -> LazyColumn(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -156,15 +157,15 @@ fun HistoryScreen(
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Clear watch history?") },
-            text = { Text("This removes every entry from this device. Saved video positions for Resume are kept.") },
+            title = { Text(tr(Str.ClearHistoryTitle)) },
+            text = { Text(tr(Str.ClearHistoryBody)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
                     browser.clearAll()
-                }) { Text("Clear all") }
+                }) { Text(tr(Str.ClearAll)) }
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(tr(Str.Cancel)) } },
             containerColor = c.surfaceHigh,
         )
     }
@@ -211,7 +212,7 @@ private fun HistoryRow(entry: WatchHistoryEntry, opening: Boolean, onClick: () -
                     maxLines = 1,
                 )
             }
-            ExpressiveIconButton(icon = ExpressiveIcons.Close, contentDescription = "Remove from history", onClick = onRemove)
+            ExpressiveIconButton(icon = ExpressiveIcons.Close, contentDescription = tr(Str.RemoveFromHistory), onClick = onRemove)
         }
     }
 }

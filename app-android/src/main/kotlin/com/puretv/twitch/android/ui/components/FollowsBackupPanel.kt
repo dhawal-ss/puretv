@@ -24,9 +24,12 @@ import com.puretv.twitch.android.data.FollowsImportResult
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.core.follows.LocalFollowStore
 import com.puretv.twitch.core.follows.LocalFollowsFile
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
-import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Settings panel for the PureTV follow list: how many there are, and Export / Import
@@ -51,9 +54,9 @@ fun FollowsBackupPanel() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: IllegalArgumentException) {
-                e.message ?: "That file isn't a PureTV follow list."
+                e.message ?: tr(Str.BackupNotAFollowList)
             } catch (_: Exception) {
-                "Couldn't read or write that file."
+                tr(Str.BackupReadWriteFailed)
             } finally {
                 busy = false
             }
@@ -61,7 +64,7 @@ fun FollowsBackupPanel() {
     }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(LocalFollowsFile.MIME_TYPE)) { uri ->
-        if (uri != null) run { backup.export(uri).let { n -> "Saved $n ${if (n == 1) "follow" else "follows"}." } }
+        if (uri != null) run { backup.export(uri).let { n -> trn(Str.BackupSaved, n) } }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) run { importNote(backup.import(uri)) }
@@ -69,13 +72,12 @@ fun FollowsBackupPanel() {
 
     ExpressivePanel {
         Column {
-            Text("PureTV follows", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.BackupTitle), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(8.dp))
             Text(
                 when (follows.size) {
-                    0 -> "Channels you follow in PureTV are kept on this phone. Uninstalling removes them, so export a copy to keep them or move them to a new phone."
-                    1 -> "1 channel followed in PureTV on this phone. Uninstalling removes it, so export a copy to keep it or move it to a new phone."
-                    else -> "${follows.size} channels followed in PureTV on this phone. Uninstalling removes them, so export a copy to keep them or move them to a new phone."
+                    0 -> tr(Str.BackupHintNonePhone)
+                    else -> trn(Str.BackupHintCountPhone, follows.size)
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
@@ -83,14 +85,14 @@ fun FollowsBackupPanel() {
             Spacer(Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExpressiveButton(
-                    text = "Export",
+                    text = tr(Str.Export),
                     onClick = { exportLauncher.launch(LocalFollowsFile.SUGGESTED_NAME) },
                     style = ExpressiveButtonStyle.Tonal,
                     icon = ExpressiveIcons.Download,
                     enabled = !busy && follows.isNotEmpty(),
                 )
                 ExpressiveButton(
-                    text = "Import",
+                    text = tr(Str.Import),
                     // Some file providers label .json as plain text or a generic binary.
                     onClick = { importLauncher.launch(arrayOf(LocalFollowsFile.MIME_TYPE, "text/*", "application/octet-stream")) },
                     style = ExpressiveButtonStyle.Outlined,
@@ -106,11 +108,10 @@ fun FollowsBackupPanel() {
 }
 
 private fun importNote(result: FollowsImportResult): String {
-    fun follows(n: Int) = if (n == 1) "1 follow" else "$n follows"
     val parts = buildList {
-        add(if (result.added == 0) "No new follows" else "Added ${follows(result.added)}")
-        if (result.alreadySaved > 0) add("${result.alreadySaved} already saved")
-        if (result.skipped > 0) add("${result.skipped} skipped")
+        add(if (result.added == 0) tr(Str.BackupNoNew) else trn(Str.BackupAdded, result.added))
+        if (result.alreadySaved > 0) add(trn(Str.BackupAlreadySaved, result.alreadySaved))
+        if (result.skipped > 0) add(trn(Str.BackupSkipped, result.skipped))
     }
     return parts.joinToString(", ") + "."
 }

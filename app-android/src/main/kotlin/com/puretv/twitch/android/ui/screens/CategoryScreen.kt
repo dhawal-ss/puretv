@@ -12,10 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -43,8 +43,11 @@ import com.puretv.twitch.android.ui.components.StreamCard
 import com.puretv.twitch.android.ui.components.StreamCardSkeleton
 import com.puretv.twitch.android.ui.components.formatViewerCount
 import com.puretv.twitch.android.ui.theme.PureTvTheme
-import com.puretv.twitch.android.ui.theme.itemMotion
 import com.puretv.twitch.android.ui.theme.PureTvType
+import com.puretv.twitch.android.ui.theme.itemMotion
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -69,7 +72,7 @@ fun CategoryScreen(
 ) {
     val viewModel: CategoryViewModel = koinViewModel(parameters = { parametersOf(gameId) })
     val state by viewModel.state.collectAsState()
-    val displayName = state.gameName.ifBlank { gameName }.ifBlank { "Category" }
+    val displayName = state.gameName.ifBlank { gameName }.ifBlank { tr(Str.Category) }
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 300.dp),
@@ -96,8 +99,8 @@ fun CategoryScreen(
             }
             state.streams.isEmpty() -> fullSpan(key = "empty") {
                 EmptyState(
-                    title = "No one live",
-                    subtitle = "No channels are streaming this category right now.",
+                    title = tr(Str.NoOneLive),
+                    subtitle = tr(Str.NoOneLiveHint),
                 )
             }
             else -> items(state.streams, key = { it.userLogin }) { stream ->
@@ -148,7 +151,7 @@ private fun CategoryHeader(
         ) {
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Back,
-                contentDescription = "Back",
+                contentDescription = tr(Str.Back),
                 onClick = onBack,
                 style = ExpressiveButtonStyle.Tonal,
             )
@@ -162,9 +165,9 @@ private fun CategoryHeader(
                 )
                 Spacer(Modifier.height(8.dp))
                 Row {
-                    Text("${formatViewerCount(totalViewers.toLong())} watching", style = PureTvType.data, color = c.onSurfaceVariant)
+                    Text(trn(Str.WatchingCount, totalViewers.toLong(), "count" to formatViewerCount(totalViewers.toLong())), style = PureTvType.data, color = c.onSurfaceVariant)
                     Text("  ·  ", style = PureTvType.data, color = c.outline)
-                    Text("$streamCount live channels", style = PureTvType.data, color = c.onSurfaceVariant)
+                    Text(trn(Str.LiveChannelsCount, streamCount), style = PureTvType.data, color = c.onSurfaceVariant)
                 }
             }
         }

@@ -8,6 +8,8 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.onUpload
 import io.ktor.client.plugins.timeout
@@ -17,11 +19,11 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Uploads a picked image to a public image host and returns its link, the way
@@ -69,14 +71,14 @@ class ImageUploader(private val context: Context, private val httpClient: HttpCl
         }
         val body = response.bodyAsText().trim()
         if (!response.status.isSuccess() || !body.startsWith("https://")) {
-            throw UploadException("The image host didn't accept it (${response.status.value}). Try again later.")
+            throw UploadException(tr(Str.ImageHostRejected, "code" to response.status.value.toString()))
         }
         body
     }.recoverCatching { e ->
         throw when (e) {
             is UploadException -> e
             is kotlinx.coroutines.CancellationException -> e
-            else -> UploadException("Couldn't upload the image. Check your connection and try again.")
+            else -> UploadException(tr(Str.ImageUploadNetwork))
         }
     }
 
@@ -86,18 +88,18 @@ class ImageUploader(private val context: Context, private val httpClient: HttpCl
         val resolver = context.contentResolver
         val type = resolver.getType(uri).orEmpty()
         if (type == "image/gif") {
-            val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw UploadException("Couldn't read that image.")
-            if (bytes.size > MAX_BYTES) throw UploadException("That GIF is too big to upload.")
+            val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw UploadException(tr(Str.ImageUnreadable))
+            if (bytes.size > MAX_BYTES) throw UploadException(tr(Str.GifTooBig))
             return Prepared(bytes, type, "image.gif")
         }
-        val bitmap = decodeUpright(uri) ?: throw UploadException("Couldn't read that image.")
+        val bitmap = decodeUpright(uri) ?: throw UploadException(tr(Str.ImageUnreadable))
         // Screenshots and anything with transparency stay lossless; photos become JPEG.
         val png = type == "image/png" || bitmap.hasAlpha()
         val out = ByteArrayOutputStream()
         bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
         bitmap.recycle()
         val bytes = out.toByteArray()
-        if (bytes.size > MAX_BYTES) throw UploadException("That image is too big to upload.")
+        if (bytes.size > MAX_BYTES) throw UploadException(tr(Str.ImageTooBig))
         return if (png) Prepared(bytes, "image/png", "image.png") else Prepared(bytes, "image/jpeg", "image.jpg")
     }
 

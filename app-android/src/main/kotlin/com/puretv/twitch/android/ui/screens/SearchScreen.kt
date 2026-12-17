@@ -1,8 +1,8 @@
 package com.puretv.twitch.android.ui.screens
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -10,8 +10,8 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -50,7 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import androidx.compose.ui.layout.ContentScale
 import com.puretv.twitch.android.ui.SearchViewModel
 import com.puretv.twitch.android.ui.components.EmptyState
 import com.puretv.twitch.android.ui.components.ErrorState
@@ -62,7 +63,6 @@ import com.puretv.twitch.android.ui.components.ExpressiveIcons
 import com.puretv.twitch.android.ui.components.FollowIconButton
 import com.puretv.twitch.android.ui.components.FollowListCheck
 import com.puretv.twitch.android.ui.components.FollowSnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import com.puretv.twitch.android.ui.components.FullScreenLoading
 import com.puretv.twitch.android.ui.components.LivePill
 import com.puretv.twitch.android.ui.components.expressiveClickable
@@ -71,6 +71,8 @@ import com.puretv.twitch.android.ui.theme.PureTvMotion
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.itemMotion
 import com.puretv.twitch.core.api.ChannelSearchResult
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.GameInfo
 import org.koin.androidx.compose.koinViewModel
 
@@ -128,8 +130,8 @@ fun SearchScreen(onOpenChannel: (String) -> Unit, onOpenCategory: (gameId: Strin
                     SearchPhase.Loading -> FullScreenLoading()
                     SearchPhase.Idle -> if (state.recentSearches.isEmpty()) {
                         EmptyState(
-                            title = "Search Twitch",
-                            subtitle = "Find channels and games to watch ad-free.",
+                            title = tr(Str.SearchTwitch),
+                            subtitle = tr(Str.SearchTwitchHint),
                         )
                     } else {
                         RecentSearches(
@@ -139,8 +141,8 @@ fun SearchScreen(onOpenChannel: (String) -> Unit, onOpenCategory: (gameId: Strin
                         )
                     }
                     SearchPhase.NoResults -> EmptyState(
-                        title = "No results",
-                        subtitle = "Nothing matches \"${state.query}\".",
+                        title = tr(Str.NoMatches),
+                        subtitle = tr(Str.NothingMatchesQuery, "query" to state.query),
                     )
                     SearchPhase.Results -> SearchResults(
                         results = state.results,
@@ -205,7 +207,7 @@ private fun SearchField(
         Box(modifier = Modifier.weight(1f)) {
             if (query.isEmpty()) {
                 Text(
-                    "Search channels & games",
+                    tr(Str.SearchPlaceholderPhone),
                     style = MaterialTheme.typography.bodyLarge,
                     color = c.onSurfaceVariant,
                     maxLines = 1,
@@ -231,7 +233,7 @@ private fun SearchField(
         if (query.isNotEmpty()) {
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Close,
-                contentDescription = "Clear search",
+                contentDescription = tr(Str.ClearSearch),
                 onClick = { onQueryChange("") },
                 boxSize = 36.dp,
                 iconSize = 18.dp,
@@ -263,7 +265,7 @@ private fun SearchResults(
         if (categories.isNotEmpty()) {
             item(key = "section:categories") {
                 Column(modifier = Modifier.padding(bottom = 16.dp)) {
-                    SearchSectionLabel("Categories")
+                    SearchSectionLabel(tr(Str.Categories))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                         items(categories, key = { it.id }) { game ->
                             SearchCategoryTile(game = game, onClick = { onOpenCategory(game) })
@@ -271,7 +273,7 @@ private fun SearchResults(
                     }
                 }
             }
-            if (results.isNotEmpty()) item(key = "section:channels") { SearchSectionLabel("Channels") }
+            if (results.isNotEmpty()) item(key = "section:channels") { SearchSectionLabel(tr(Str.Channels)) }
         }
         itemsIndexed(results, key = { _, result -> result.id }) { index, result ->
             val shape = RoundedCornerShape(
@@ -375,7 +377,7 @@ private fun SearchResultRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                if (result.is_live) result.game_name.ifBlank { result.title.ifBlank { "Live" } } else "Offline",
+                if (result.is_live) result.game_name.ifBlank { result.title.ifBlank { tr(Str.FilterLive) } } else tr(Str.Offline),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
                 maxLines = 1,
@@ -436,8 +438,8 @@ private fun RecentSearches(recent: List<String>, onPick: (String) -> Unit, onCle
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Recent searches", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
-            ExpressiveButton("Clear", onClear, style = ExpressiveButtonStyle.Text, size = ExpressiveButtonSize.Small)
+            Text(tr(Str.RecentSearches), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+            ExpressiveButton(tr(Str.Clear), onClear, style = ExpressiveButtonStyle.Text, size = ExpressiveButtonSize.Small)
         }
         Spacer(Modifier.height(8.dp))
         Box(

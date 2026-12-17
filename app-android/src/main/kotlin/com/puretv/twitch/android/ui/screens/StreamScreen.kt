@@ -107,6 +107,8 @@ import com.puretv.twitch.core.model.StreamQuality
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 
 /**
  * SECTION 06.4 [CRITICAL]: adaptive playback. Portrait stacks a 16:9 player over
@@ -385,7 +387,7 @@ private fun ChannelHeaderRow(
             )
             streamInfo?.let { info ->
                 Text(
-                    info.gameName.takeIf { it.isNotBlank() } ?: "No category",
+                    info.gameName.takeIf { it.isNotBlank() } ?: tr(Str.NoCategory),
                     style = PureTvType.data,
                     color = c.onSurfaceVariant,
                     maxLines = 1,
@@ -396,7 +398,7 @@ private fun ChannelHeaderRow(
         }
         ExpressiveIconButton(
             icon = if (bell.on) ExpressiveIcons.NotifyOn else ExpressiveIcons.Notify,
-            contentDescription = if (bell.on) "Turn off go-live alerts" else "Tell me when this channel goes live",
+            contentDescription = tr(if (bell.on) Str.AlertsTurnOff else Str.AlertsTurnOnChannel),
             onClick = bell.toggle,
             tint = if (bell.on) c.primary else null,
         )
@@ -495,7 +497,7 @@ private fun PlayerArea(
                             textAlign = TextAlign.Center,
                         )
                         ExpressiveButton(
-                            text = "Try again",
+                            text = tr(Str.TryAgain),
                             onClick = onRetry,
                             style = ExpressiveButtonStyle.Filled,
                             size = ExpressiveButtonSize.Medium,
@@ -579,7 +581,7 @@ private fun PlayerBackButton(onClick: () -> Unit, minimises: Boolean, modifier: 
         // With the mini player on, leaving keeps the stream playing: a chevron down says so.
         Icon(
             if (minimises) ExpressiveIcons.ExpandMore else ExpressiveIcons.Back,
-            contentDescription = if (minimises) "Minimise" else "Back",
+            contentDescription = tr(if (minimises) Str.Minimise else Str.Back),
             tint = Color.White,
             modifier = Modifier.size(if (minimises) 26.dp else 22.dp),
         )
@@ -617,7 +619,7 @@ private fun PlayerControlsGroup(
         GroupDivider()
         ControlsGroupButton(
             icon = ExpressiveIcons.Chat,
-            contentDescription = if (chatVisible) "Hide chat" else "Show chat",
+            contentDescription = tr(if (chatVisible) Str.HideChat else Str.ShowChat),
             onClick = onToggleChat,
             tint = if (chatVisible) c.primary else null,
         )
@@ -625,7 +627,7 @@ private fun PlayerControlsGroup(
         // The same flag as Settings > Even out loud and quiet audio, applied live.
         ControlsGroupButton(
             icon = ExpressiveIcons.Tune,
-            contentDescription = if (audioNormalizer) "Even out audio: on" else "Even out audio: off",
+            contentDescription = tr(if (audioNormalizer) Str.EvenAudioOnDesc else Str.EvenAudioOffDesc),
             onClick = onToggleAudioNormalizer,
             tint = if (audioNormalizer) c.primary else null,
         )
@@ -635,7 +637,7 @@ private fun PlayerControlsGroup(
                 GroupDivider()
                 ControlsGroupButton(
                     icon = ExpressiveIcons.AspectRatio,
-                    contentDescription = if (fillScreen) "Fit to screen" else "Fill screen",
+                    contentDescription = tr(if (fillScreen) Str.FitToScreen else Str.FillScreen),
                     onClick = onToggleFill,
                     tint = if (fillScreen) c.primary else null,
                 )
@@ -644,7 +646,7 @@ private fun PlayerControlsGroup(
         GroupDivider()
         ControlsGroupButton(
             icon = if (fullscreen) ExpressiveIcons.FullscreenExit else ExpressiveIcons.Fullscreen,
-            contentDescription = if (fullscreen) "Exit fullscreen" else "Fullscreen",
+            contentDescription = tr(if (fullscreen) Str.ExitFullscreen else Str.Fullscreen),
             onClick = onToggleFullscreen,
         )
     }
@@ -662,7 +664,7 @@ private fun QualityMenuButton(quality: StreamQuality, onSelect: (StreamQuality) 
     Box {
         ControlsGroupButton(
             icon = ExpressiveIcons.Quality,
-            contentDescription = "Quality: ${quality.label}",
+            contentDescription = tr(Str.QualityDesc, "quality" to quality.label),
             onClick = { open = true },
             tint = if (quality != StreamQuality.AUTO) c.primary else null,
         )

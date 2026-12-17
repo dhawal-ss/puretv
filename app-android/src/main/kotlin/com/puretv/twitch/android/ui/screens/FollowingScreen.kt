@@ -6,10 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,13 +16,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,7 +51,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import com.puretv.twitch.android.ui.FollowingViewModel
 import com.puretv.twitch.android.ui.components.ExpressiveButton
-import com.puretv.twitch.android.ui.components.rememberNotificationPermissionRequest
 import com.puretv.twitch.android.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.android.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.android.ui.components.ExpressiveCard
@@ -59,18 +58,22 @@ import com.puretv.twitch.android.ui.components.ExpressiveIcons
 import com.puretv.twitch.android.ui.components.ExpressivePanel
 import com.puretv.twitch.android.ui.components.LivePill
 import com.puretv.twitch.android.ui.components.LiveUptimeText
-import com.puretv.twitch.android.ui.components.rememberLiveUptime
 import com.puretv.twitch.android.ui.components.PageTitle
 import com.puretv.twitch.android.ui.components.SegmentedToggle
 import com.puretv.twitch.android.ui.components.StreamCardSkeleton
 import com.puretv.twitch.android.ui.components.expressiveClickable
 import com.puretv.twitch.android.ui.components.formatViewerCount
+import com.puretv.twitch.android.ui.components.rememberLiveUptime
+import com.puretv.twitch.android.ui.components.rememberNotificationPermissionRequest
 import com.puretv.twitch.android.ui.components.streamThumbUrl
 import com.puretv.twitch.android.ui.theme.PureTvTheme
-import com.puretv.twitch.android.ui.theme.itemMotion
 import com.puretv.twitch.android.ui.theme.PureTvType
+import com.puretv.twitch.android.ui.theme.itemMotion
 import com.puretv.twitch.core.follows.FOLLOWING_REFRESH_INTERVAL_MS
 import com.puretv.twitch.core.follows.FollowRow
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
 
@@ -86,7 +89,11 @@ import org.koin.androidx.compose.koinViewModel
  * Long-pressing any follow turns that channel's go-live alerts on or off;
  * a channel with alerts on says so under its name.
  */
-private enum class FollowingLayout(val label: String) { GRID("Grid"), LIST("List") }
+private enum class FollowingLayout(private val labelKey: Str) {
+    GRID(Str.LayoutGrid), LIST(Str.LayoutList);
+
+    val label: String get() = tr(labelKey)
+}
 
 @Composable
 fun FollowingScreen(
@@ -151,9 +158,9 @@ fun FollowingScreen(
                     Column(Modifier.then(itemMotion())) {
                         Spacer(Modifier.height(24.dp))
                         MessagePanel(
-                            title = "Couldn't load your follows",
-                            message = state.errorReason ?: "The last request failed. Check your connection and try again.",
-                            actionLabel = "Try again",
+                            title = tr(Str.FollowingLoadFailed),
+                            message = state.errorReason ?: tr(Str.LastRequestFailed),
+                            actionLabel = tr(Str.TryAgain),
                             onAction = { viewModel.refresh() },
                         )
                     }
@@ -163,8 +170,8 @@ fun FollowingScreen(
                     Column(Modifier.then(itemMotion())) {
                         Spacer(Modifier.height(24.dp))
                         MessagePanel(
-                            title = "No follows yet",
-                            message = "Channels you follow, on Twitch or in PureTV, show up here, live ones first.",
+                            title = tr(Str.NoFollowsYet),
+                            message = tr(Str.NoFollowsYetHintPhone),
                         )
                     }
                 }
@@ -180,7 +187,7 @@ fun FollowingScreen(
                             Spacer(Modifier.height(14.dp))
                             if (state.live.isEmpty()) {
                                 Text(
-                                    "None of your follows are live right now.",
+                                    tr(Str.NoFollowsLiveNow),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = c.onSurfaceVariant,
                                 )
@@ -211,7 +218,7 @@ fun FollowingScreen(
                         item(key = "offline-header", contentType = "heading") {
                             Column(Modifier.then(itemMotion())) {
                                 Spacer(Modifier.height(28.dp))
-                                Text("Offline · ${state.offline.size}", style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
+                                Text(tr(Str.Offline) + " · " + state.offline.size, style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
                                 Spacer(Modifier.height(12.dp))
                             }
                         }
@@ -239,13 +246,12 @@ fun FollowingScreen(
 private fun FollowingHeader() {
     val c = PureTvTheme.colors
     Column {
-        Text("Your follows".uppercase(), style = PureTvType.kicker, color = c.primary)
+        Text(tr(Str.YourFollows).uppercase(), style = PureTvType.kicker, color = c.primary)
         Spacer(Modifier.height(8.dp))
-        PageTitle("Following")
+        PageTitle(tr(Str.NavFollowing))
         Spacer(Modifier.height(8.dp))
         Text(
-            "Every channel you follow lives here, live ones first so you always know who to check on next. " +
-                "Everyone else sits below, ready the moment they go live.",
+            tr(Str.FollowingIntroPhone),
             style = MaterialTheme.typography.bodyLarge,
             color = c.onSurfaceVariant,
         )
@@ -257,16 +263,16 @@ private fun SignedOutPanel(onSignIn: () -> Unit) {
     val c = PureTvTheme.colors
     ExpressivePanel {
         Column {
-            Text("Sign in to see who's live", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.SignInToSeeLive), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Connect your Twitch account to pull in your follows and their live status.",
+                tr(Str.FollowingSignInHintPhone),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )
             Spacer(Modifier.height(20.dp))
             ExpressiveButton(
-                text = "Connect with Twitch",
+                text = tr(Str.ConnectWithTwitch),
                 onClick = onSignIn,
                 style = ExpressiveButtonStyle.Filled,
                 size = ExpressiveButtonSize.Medium,
@@ -309,7 +315,7 @@ private fun LoadingList() {
 private fun LiveSectionHeader(count: Int, layout: FollowingLayout, onLayoutChange: (FollowingLayout) -> Unit) {
     val c = PureTvTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Live · $count", style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
+        Text(tr(Str.FilterLive) + " · " + count, style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
         Spacer(Modifier.weight(1f))
         SegmentedToggle(
             options = FollowingLayout.entries,
@@ -425,7 +431,10 @@ private fun LiveListRow(row: FollowRow, onClick: () -> Unit, alerts: Boolean, on
             // uptime rides on the watching line instead.
             val uptime = rememberLiveUptime(row.startedAt)
             Text(
-                listOfNotNull("${formatViewerCount(row.viewerCount.toLong())} watching", uptime?.let { "live $it" }).joinToString(" · "),
+                listOfNotNull(
+                    trn(Str.WatchingCount, row.viewerCount.toLong(), "count" to formatViewerCount(row.viewerCount.toLong())),
+                    uptime?.let { tr(Str.LiveFor, "time" to it) },
+                ).joinToString(" · "),
                 style = PureTvType.dataSmall,
                 color = c.onSurfaceVariant,
                 maxLines = 1,
@@ -510,7 +519,7 @@ private fun OfflineRow(row: FollowRow, onClick: () -> Unit, alerts: Boolean, onT
             AlertsMenu(open = menuOpen, alerts = alerts, onDismiss = { menuOpen = false }, onToggle = onToggleAlerts)
         }
         ExpressiveButton(
-            text = "View channel",
+            text = tr(Str.ViewChannel),
             onClick = onClick,
             style = ExpressiveButtonStyle.Outlined,
             size = ExpressiveButtonSize.Small,
@@ -526,7 +535,7 @@ private fun AlertsMenu(open: Boolean, alerts: Boolean, onDismiss: () -> Unit, on
         DropdownMenuItem(
             text = {
                 Text(
-                    if (alerts) "Turn off go-live alerts" else "Tell me when they go live",
+                    tr(if (alerts) Str.AlertsTurnOff else Str.AlertsTurnOn),
                     style = MaterialTheme.typography.bodyLarge,
                     color = c.onSurface,
                 )
@@ -545,7 +554,7 @@ private fun AlertsMenu(open: Boolean, alerts: Boolean, onDismiss: () -> Unit, on
  */
 @Composable
 private fun FollowNotes(pureTvOnly: Boolean, alerts: Boolean) {
-    val notes = listOfNotNull("PureTV follow".takeIf { pureTvOnly }, "Go-live alerts on".takeIf { alerts })
+    val notes = listOfNotNull(tr(Str.PureTvFollow).takeIf { pureTvOnly }, tr(Str.AlertsOnDesc).takeIf { alerts })
     if (notes.isEmpty()) return
     Text(notes.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = PureTvTheme.colors.onSurfaceVariant, maxLines = 1)
 }
