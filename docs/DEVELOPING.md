@@ -14,6 +14,15 @@ Kotlin Multiplatform:
 - `app-tv` shares `core` only. It has its own 10-foot Leanback and D-pad UI, and
   duplicates the player wiring because ExoPlayer cannot live in `core`.
 
+## Translations
+
+Every user-facing string lives in one shared catalogue in `core`
+(`core/i18n/Str.kt` for the keys and English, `core/i18n/lang/` for the other
+languages); the apps call `tr(Str.Key)` instead of writing English. A new string
+needs a key in `Str.kt` and a line in each language file, or `CatalogueTest`
+fails. Terms, tone and what to leave untranslated are in
+[TRANSLATION-GLOSSARY.md](TRANSLATION-GLOSSARY.md).
+
 ## Running
 
 ```bash
