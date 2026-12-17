@@ -25,6 +25,7 @@ sealed interface TwitchLink {
  *   https://(www.|m.)twitch.tv/<login>[/videos|/about|/schedule|...]
  *   https://(www.|m.)twitch.tv/videos/<id>?t=1h2m3s
  *   https://(www.|m.)twitch.tv/<login>/clip/<slug>
+ *   https://m.twitch.tv/clip/<slug>
  *   https://clips.twitch.tv/<slug>
  *   puretv://channel/<login>
  *   puretv://video/<id>?t=1h2m3s
@@ -107,6 +108,11 @@ object TwitchLinkParser {
     private fun parseTwitch(path: List<String>, query: Map<String, String>): TwitchLink? {
         val first = path.firstOrNull() ?: return null
         if (first.lowercase() == "videos") return path.getOrNull(1)?.let { video(it, query) }
+        // The mobile site shares clips as m.twitch.tv/clip/<slug>, without the channel.
+        // "clip" is never a channel there, so a bare /clip is nothing rather than a channel.
+        if (first.lowercase() == "clip") {
+            return path.getOrNull(1)?.takeIf(SLUG::matches)?.let { TwitchLink.Clip(it, null) }
+        }
         if (first.lowercase() in RESERVED) return null
         val login = login(first) ?: return null
         return when (path.getOrNull(1)?.lowercase()) {

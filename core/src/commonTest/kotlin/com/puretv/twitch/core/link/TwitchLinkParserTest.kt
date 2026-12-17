@@ -39,6 +39,14 @@ class TwitchLinkParserTest {
         assertEquals(Clip("FunnyClipSlug-x", null), p(TwitchLinkParser.clipLink("FunnyClipSlug-x")))
     }
 
+    @Test fun mobileClipLinksAreClipsNotAChannelCalledClip() {
+        assertEquals(Clip("FunnyClipSlug-abc_12", null), p("https://m.twitch.tv/clip/FunnyClipSlug-abc_12?sr=a"))
+        assertEquals(Clip("FunnyClipSlug", null), p("https://www.twitch.tv/clip/FunnyClipSlug"))
+        assertNull(p("https://m.twitch.tv/clip"))
+        assertNull(p("https://m.twitch.tv/Clip/"))
+        assertNull(p("https://m.twitch.tv/clip/bad%20slug"))
+    }
+
     @Test fun pureTvScheme() {
         assertEquals(Channel("forsen"), p("puretv://channel/Forsen"))
         assertEquals(Video("42", 3600), p("puretv://video/42?t=1h"))
