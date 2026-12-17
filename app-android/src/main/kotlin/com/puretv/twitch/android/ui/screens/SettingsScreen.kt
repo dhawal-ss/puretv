@@ -140,6 +140,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             onAnimateEmotesChange = viewModel::setAnimateEmotes,
             onBackgroundPlayChange = viewModel::setBackgroundPlay,
             onPipOnLeaveChange = viewModel::setPipOnLeave,
+            onMiniPlayerChange = viewModel::setMiniPlayerOnLeave,
             onAudioOnlyInBackgroundChange = viewModel::setAudioOnlyInBackground,
             onAudioNormalizerChange = viewModel::setAudioNormalizer,
             onAudioLevellingChange = viewModel::setAudioLevelling,
@@ -334,6 +335,7 @@ private fun PlaybackPanel(
     onAnimateEmotesChange: (Boolean) -> Unit,
     onBackgroundPlayChange: (Boolean) -> Unit,
     onPipOnLeaveChange: (Boolean) -> Unit,
+    onMiniPlayerChange: (Boolean) -> Unit,
     onAudioOnlyInBackgroundChange: (Boolean) -> Unit,
     onAudioNormalizerChange: (Boolean) -> Unit,
     onAudioLevellingChange: (AudioLevelling) -> Unit,
@@ -434,6 +436,25 @@ private fun PlaybackPanel(
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onSurfaceVariant,
                 )
+            }
+
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Keep playing in a mini player when you leave a stream", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(
+                        "Going back to Home or another page keeps the stream playing in a small bar above " +
+                            "the tabs. Tap it to return to the stream. Off stops the stream when you leave it.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.onSurfaceVariant,
+                    )
+                }
+                ExpressiveSwitch(checked = settings.miniPlayerOnLeave, onCheckedChange = onMiniPlayerChange)
             }
 
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))

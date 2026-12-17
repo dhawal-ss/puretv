@@ -77,6 +77,12 @@ import com.puretv.twitch.android.player.PlayerSurface
 import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.ui.StreamUiState
 import com.puretv.twitch.android.ui.StreamViewModel
+import com.puretv.twitch.android.ui.LocalLiveStreamHost
+import com.puretv.twitch.android.ui.components.swipeDownToMinimise
+import com.puretv.twitch.android.data.AppSettingsStore
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.puretv.twitch.android.ui.components.AdBlockPill
 import com.puretv.twitch.android.ui.components.ChatPanel
 import com.puretv.twitch.android.ui.components.ExpressiveButton
@@ -110,7 +116,24 @@ import org.koin.core.parameter.parametersOf
  */
 @Composable
 fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
-    val viewModel: StreamViewModel = koinViewModel(parameters = { parametersOf(channelLogin) })
+    // The session lives in the app shell (see LiveStreamHost), not in this screen's navigation
+    // entry, so leaving can keep it playing in the mini player and coming back takes it as it is.
+    val live = LocalLiveStreamHost.current
+    val session = remember(channelLogin, live) { live?.acquire(channelLogin) }
+    val viewModel: StreamViewModel = if (session != null) {
+        koinViewModel(viewModelStoreOwner = session, parameters = { parametersOf(channelLogin) })
+    } else {
+        koinViewModel(parameters = { parametersOf(channelLogin) })
+    }
+    if (live != null && session != null) {
+        DisposableEffect(session, viewModel) {
+            session.viewModel = viewModel
+            live.shown(session)
+            onDispose { }
+        }
+    }
+    // Back (and a swipe down on the player in portrait) goes to the mini player while it is on.
+    val minimises = live != null && rememberMiniPlayerEnabled()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isInPip = LocalIsInPip.current
@@ -229,6 +252,8 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                 playTicket = viewModel.playTicket,
                 swipe = swipe,
                 swipeEnabled = swipeEnabled,
+                minimises = minimises,
+                swipeToMinimise = minimises && !sideBySide,
                 modifier = playerModifier,
             )
         },
@@ -249,7 +274,7 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                 enter = PureTvMotion.SwapEnter + expandVertically(tween(PureTvMotion.Medium, easing = PureTvMotion.Standard)),
                 exit = PureTvMotion.SwapExit + shrinkVertically(tween(PureTvMotion.Exit, easing = PureTvMotion.Accelerate)),
             ) {
-                lastChannel[0]?.let { ChannelHeaderRow(channel = it, streamInfo = state.streamInfo) }
+                lastChannel[0]?.let { ChannelHeaderRow(channel = it, streamInfo = state.streamInfo, modifier = Modifier.swipeDownToMinimise(enabled = minimises && !isInPip, onMinimise = onBack)) }
             }
             AnimatedVisibility(
                 visible = showChat,
@@ -332,11 +357,15 @@ private fun BackgroundPlayNotificationPermission() {
  * behind it. Left out rather than faked.
  */
 @Composable
-private fun ChannelHeaderRow(channel: com.puretv.twitch.core.model.ChannelInfo, streamInfo: com.puretv.twitch.core.model.StreamInfo?) {
+private fun ChannelHeaderRow(
+    channel: com.puretv.twitch.core.model.ChannelInfo,
+    streamInfo: com.puretv.twitch.core.model.StreamInfo?,
+    modifier: Modifier = Modifier,
+) {
     val c = PureTvTheme.colors
     val bell = rememberAlertBell(channel.login, channel.displayName)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(12.dp),
+        modifier = modifier.fillMaxWidth().padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -399,6 +428,8 @@ private fun PlayerArea(
     playTicket: TwitchPlayer.PlayTicket,
     swipe: PlayerSwipeState,
     swipeEnabled: Boolean,
+    minimises: Boolean,
+    swipeToMinimise: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val c = PureTvTheme.colors
@@ -413,7 +444,13 @@ private fun PlayerArea(
     // below), which owns that state; this overlay only adds the chrome around it.
     var controlsVisible by remember { mutableStateOf(true) }
 
-    Box(modifier = modifier.background(Color.Black).playerSwipeGestures(swipe, enabled = swipeEnabled && !isInPip)) {
+    Box(
+        modifier = modifier
+            .background(Color.Black)
+            .playerSwipeGestures(swipe, enabled = swipeEnabled && !isInPip)
+            // Inside the brightness and volume swipes, which keep every drag they apply to.
+            .swipeDownToMinimise(enabled = swipeToMinimise && !isInPip, onMinimise = onBack),
+    ) {
         // In PiP the controller is hidden too: the small window is video only.
         PlayerSurface(
             playableUrl = playableUrl,
@@ -464,7 +501,7 @@ private fun PlayerArea(
                             size = ExpressiveButtonSize.Medium,
                         )
                     }
-                    PlayerBackButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).then(topInset).padding(6.dp))
+                    PlayerBackButton(onClick = onBack, minimises = false, modifier = Modifier.align(Alignment.TopStart).then(topInset).padding(6.dp))
                 }
             }
             run {
@@ -476,7 +513,7 @@ private fun PlayerArea(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        PlayerBackButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).then(topInset).padding(6.dp))
+                        PlayerBackButton(onClick = onBack, minimises = minimises, modifier = Modifier.align(Alignment.TopStart).then(topInset).padding(6.dp))
 
                         PlayerControlsGroup(
                             quality = quality,
@@ -525,7 +562,7 @@ private fun PlayerArea(
  * theme role tuned for the app's own dark surfaces would not guarantee.
  */
 @Composable
-private fun PlayerBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PlayerBackButton(onClick: () -> Unit, minimises: Boolean, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
@@ -539,7 +576,13 @@ private fun PlayerBackButton(onClick: () -> Unit, modifier: Modifier = Modifier)
                 color = Color.Black.copy(alpha = 0.45f),
             ),
     ) {
-        Icon(ExpressiveIcons.Back, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(22.dp))
+        // With the mini player on, leaving keeps the stream playing: a chevron down says so.
+        Icon(
+            if (minimises) ExpressiveIcons.ExpandMore else ExpressiveIcons.Back,
+            contentDescription = if (minimises) "Minimise" else "Back",
+            tint = Color.White,
+            modifier = Modifier.size(if (minimises) 26.dp else 22.dp),
+        )
     }
 }
 
@@ -679,4 +722,12 @@ private fun ControlsGroupButton(
             Icon(glyph, contentDescription = contentDescription, tint = shownTint, modifier = Modifier.size(22.dp))
         }
     }
+}
+
+/** Settings > Keep playing in a mini player, as it is now. */
+@Composable
+private fun rememberMiniPlayerEnabled(): Boolean {
+    val store = koinInject<AppSettingsStore>()
+    val enabled = remember(store) { store.flow.map { it.miniPlayerOnLeave }.distinctUntilChanged() }
+    return enabled.collectAsState(initial = true).value
 }

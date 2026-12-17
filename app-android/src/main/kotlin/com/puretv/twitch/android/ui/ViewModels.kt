@@ -1302,6 +1302,10 @@ class SettingsViewModel(private val settingsStore: AppSettingsStore) : ViewModel
         settingsStore.update { it.copy(pipOnLeave = enabled) }
     }
 
+    fun setMiniPlayerOnLeave(enabled: Boolean) = viewModelScope.launch {
+        settingsStore.update { it.copy(miniPlayerOnLeave = enabled) }
+    }
+
     fun setLowLatency(enabled: Boolean) = viewModelScope.launch {
         settingsStore.update { it.copy(lowLatencyMode = enabled) }
     }

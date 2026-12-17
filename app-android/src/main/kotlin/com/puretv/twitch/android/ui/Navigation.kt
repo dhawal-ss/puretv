@@ -8,6 +8,19 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
+import android.app.Activity
+import com.puretv.twitch.android.data.AppSettingsStore
+import com.puretv.twitch.android.ui.components.LiveMiniBar
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
 import androidx.compose.runtime.collectAsState
 import com.puretv.twitch.android.data.SessionManager
 import com.puretv.twitch.android.ui.screens.WelcomeScreen
@@ -247,16 +260,63 @@ fun MainScaffold(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showBar = currentRoute in TOP_TAB_ROUTES
+
+    // The live stream, kept in the Activity's view model store so it can outlive the stream
+    // screen in the mini player (see LiveStreamHost).
+    val liveHolder: LiveStreamHostHolder = viewModel()
+    val live = liveHolder.host
+    val settingsStore = koinInject<AppSettingsStore>()
+    val miniEnabled by remember(settingsStore) { settingsStore.flow.map { it.miniPlayerOnLeave }.distinctUntilChanged() }
+        .collectAsState(initial = liveHolder.miniPlayerEnabled)
+    LaunchedEffect(miniEnabled) {
+        liveHolder.miniPlayerEnabled = miniEnabled
+        live.settingChanged(miniEnabled)
+    }
+    // Leaving the stream screen docks or ends its stream; a past broadcast or clip closes the mini player.
+    LaunchedEffect(currentRoute) { live.routeChanged(currentRoute) }
+    // Signing out leaves the shell: nothing plays on behind the welcome screen. A recreated
+    // Activity (a font or language change) keeps the stream, as its view models do.
+    val activity = LocalContext.current as? Activity
+    DisposableEffect(live) { onDispose { if (activity?.isChangingConfigurations != true) live.endAll() } }
+
+    val docked = live.docked
+    val showMini = docked != null && !currentRoute.hostsPlayer()
     Scaffold(
         containerColor = c.surfaceLowest,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (showBar) {
-                ExpressiveBottomBar(currentRoute = currentRoute, onSelect = { navController.switchTab(it) })
+            Column {
+                // Above the tabs; on a page without them it clears the navigation bar itself.
+                val lastDocked = remember { arrayOfNulls<StreamSession>(1) }
+                if (docked != null) lastDocked[0] = docked
+                AnimatedVisibility(visible = showMini, enter = PureTvMotion.BannerEnter, exit = PureTvMotion.BannerExit) {
+                    val session = lastDocked[0] ?: return@AnimatedVisibility
+                    val viewModel: StreamViewModel = koinViewModel(
+                        viewModelStoreOwner = session,
+                        parameters = { parametersOf(session.login) },
+                    )
+                    LiveMiniBar(
+                        viewModel = viewModel,
+                        login = session.login,
+                        onOpen = { live.expandTarget()?.let { navController.go(Routes.stream(it)) } },
+                        onClose = live::close,
+                        modifier = if (showBar) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars),
+                    )
+                }
+                if (showBar) {
+                    ExpressiveBottomBar(currentRoute = currentRoute, onSelect = { navController.switchTab(it) })
+                }
             }
         },
     ) { innerPadding ->
-        PureTvNavHost(navController = navController, modifier = Modifier.padding(innerPadding))
+        CompositionLocalProvider(LocalLiveStreamHost provides live) {
+            // Consumed, so a page that clears the navigation bar itself does not clear it again
+            // above the mini player. Tabs never do, and the rest only have padding with it up.
+            PureTvNavHost(
+                navController = navController,
+                modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
+            )
+        }
     }
 }
 
