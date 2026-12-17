@@ -97,6 +97,10 @@ class PrefetchGate(
         version.value += 1
     }
 
+    /** The variant whose playlist gave [hint], or null for a backup's hint (or one not seen). */
+    @Synchronized
+    fun sourceOf(hint: String): String? = hintSources[hint]
+
     /** True when [hint] came from a variant that has since gone (see [markGone]). */
     @Synchronized
     fun sourceGone(hint: String): Boolean = hintSources[hint]?.let { it in gone } == true

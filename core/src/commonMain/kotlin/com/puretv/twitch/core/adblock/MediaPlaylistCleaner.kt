@@ -324,9 +324,10 @@ class MediaPlaylistCleaner(
      * happens within [promotedWaitMs] (a segment Twitch never confirmed is not
      * worth the risk). The player's own refreshes usually answer it, and the
      * answer is taken the moment one does; when none has come for
-     * [promotedPollMs], the variant is fetched here. A hint whose variant has
-     * since gone (see [PrefetchGate.markGone]) is let through. Without a gate
-     * every hint may be played.
+     * [promotedPollMs], the variant is fetched here (for its own hints: a
+     * backup's are answered when the player's refresh reads the backup). A hint
+     * whose variant has since gone (see [PrefetchGate.markGone]) is let
+     * through. Without a gate every hint may be played.
      */
     suspend fun awaitPromoted(segmentUrl: String, variantUrl: String): Boolean {
         val gate = prefetchGate ?: return true
@@ -340,7 +341,10 @@ class MediaPlaylistCleaner(
             if (now >= deadline) return false
             // The last time anything looked at the variant: the player, or this loop.
             val lastLook = listOfNotNull(gate.lastObserved(variantUrl), fetchedAt).maxOrNull()
-            if (lastLook == null || now - lastLook >= promotedPollMs) {
+            // Only the variant that gave the hint can list it (a backup's hint is
+            // answered when the player's refresh reads the backup again).
+            val ownHint = gate.sourceOf(segmentUrl) == variantUrl
+            if (ownHint && (lastLook == null || now - lastLook >= promotedPollMs)) {
                 fetchedAt = now
                 val fresh = withTimeoutOrNull(minOf(holdFetchTimeoutMs, deadline - now)) {
                     attempt {
@@ -352,7 +356,7 @@ class MediaPlaylistCleaner(
                 if (fresh != null && fresh.trimStart().startsWith("#EXTM3U")) observe(variantUrl, fresh)
                 continue
             }
-            val untilLook = promotedPollMs - (now - lastLook)
+            val untilLook = if (ownHint && lastLook != null) promotedPollMs - (now - lastLook) else deadline - now
             withTimeoutOrNull(minOf(deadline - now, untilLook).coerceAtLeast(1)) {
                 gate.changes.first { it != seen }
             }

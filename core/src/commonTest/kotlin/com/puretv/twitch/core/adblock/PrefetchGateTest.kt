@@ -139,6 +139,16 @@ class PrefetchGateTest {
         assertEquals(1, fetches)
     }
 
+
+    @Test
+    fun aBackupsHintIsNotLookedForInThePrimary() = runTest {
+        var fetches = 0
+        val cleaner = cleaner(this) { fetches++; BEFORE_POD }
+        cleaner.clean(variantUrl, BEFORE_POD, null, null, singleRendition = true)
+        // A hint the primary never gave (it came from a backup's playlist).
+        assertFalse(cleaner.awaitPromoted("$CDN/backup-9", variantUrl))
+        assertEquals(0, fetches, "the primary cannot list a backup's segment")
+    }
     @Test
     fun aHintNeverListedIsRefusedAtTheDeadline() = runTest {
         // The variant keeps answering with the window before the pod.

@@ -137,7 +137,7 @@ android {
 // The ad-block replay benchmark (ReplayBenchmarkTest) reads these from the test
 // JVM: a label for its JSON report, and an optional folder of real captures.
 tasks.withType<Test>().configureEach {
-    for (key in listOf("puretv.replayLabel", "puretv.replayDir", "puretv.replayTrace")) {
+    for (key in listOf("puretv.replayLabel", "puretv.replayDir", "puretv.replayTrace", "puretv.replayGate")) {
         providers.systemProperty(key).orNull?.let { systemProperty(key, it) }
     }
 }

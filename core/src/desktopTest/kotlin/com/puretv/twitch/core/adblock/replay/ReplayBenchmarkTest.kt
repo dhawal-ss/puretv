@@ -540,7 +540,11 @@ class ReplayBenchmarkTest {
 
         val PROFILES = listOf(
             // LocalStreamProxy: VLC/mpv, low latency on, one rendition, promoted hints held by its prefetch gate.
-            Profile("desktop", holdEmptyWindows = true, lowLatency = true, singleRendition = true, failover = true, gatePrefetch = true),
+            Profile(
+                "desktop", holdEmptyWindows = true, lowLatency = true, singleRendition = true, failover = true,
+                // -Dpuretv.replayGate=off replays the hints ungated, for comparison.
+                gatePrefetch = System.getProperty("puretv.replayGate") != "off",
+            ),
             // Phone and TV: ExoPlayer, automatic quality.
             Profile("exoplayer", holdEmptyWindows = true, lowLatency = false, singleRendition = false, failover = false),
         )
