@@ -4,6 +4,7 @@ import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.adblock.AdMarkers
 import com.puretv.twitch.core.adblock.BackupStreamResolver
 import com.puretv.twitch.core.adblock.MediaPlaylistCleaner
+import com.puretv.twitch.core.adblock.PrefetchGate
 import com.puretv.twitch.core.model.AdBlockStrategyResult
 import com.puretv.twitch.core.model.CleanStreamResult
 import com.puretv.twitch.core.model.StreamQuality
@@ -14,16 +15,19 @@ import com.puretv.twitch.core.stream.Failure
 import com.puretv.twitch.core.stream.FailureKind
 import com.puretv.twitch.core.stream.StreamFailures
 import io.ktor.client.HttpClient
+import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
 import io.ktor.server.application.ApplicationCallPipeline
 import io.ktor.server.application.call
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
@@ -33,6 +37,8 @@ import io.ktor.client.plugins.timeout
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -75,6 +81,10 @@ class LocalStreamProxy(
         // A playlist refresh normally takes 100 to 300 ms; see fetchVariant.
         private const val VARIANT_TIMEOUT_MS = 3_000L
         private const val VARIANT_ATTEMPTS = 2
+
+        // A promoted segment is still being written: it arrives at about its own
+        // length (2 s), and the player has moved past it well before this.
+        private const val SEGMENT_TIMEOUT_MS = 10_000L
 
         /**
          * The longest the first media playlist can take to reach the player: every
@@ -225,6 +235,8 @@ class LocalStreamProxy(
     private val variantSequenceNormalizations = AtomicInteger(0)
     private val variantTimelineSegmentsTrimmed = AtomicInteger(0)
     private val variantFailures = AtomicInteger(0)
+    private val prefetchServed = AtomicInteger(0)
+    private val prefetchRefused = AtomicInteger(0)
     private val variantFallback = VariantFallback()
 
     private sealed interface VariantFetch {
@@ -260,6 +272,20 @@ class LocalStreamProxy(
         }
         return outcome
     }
+
+    private class Segment(val bytes: ByteArray, val contentType: ContentType)
+
+    /** A segment from Twitch's CDN, or null if it could not be had. */
+    private suspend fun fetchSegment(url: String): Segment? = try {
+        val response = httpClient.get(url) { timeout { requestTimeoutMillis = SEGMENT_TIMEOUT_MS } }
+        if (!response.status.isSuccess()) null
+        else Segment(response.body<ByteArray>(), response.contentType() ?: ContentType("video", "mp2t"))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
     private val lastSuccess = AtomicReference<FetchSnapshot?>(null)
     private val lastFailure = AtomicReference<FetchSnapshot?>(null)
     private val lastVariant = AtomicReference<FetchSnapshot?>(null)
@@ -304,6 +330,7 @@ class LocalStreamProxy(
         onHold = { channel, holding ->
             if (!channel.isNullOrBlank()) if (holding) adHolds.started(channel) else adHolds.ended(channel)
         },
+        prefetchGate = PrefetchGate("http://$HOST:$PORT/prefetch"),
     )
 
     /**
@@ -578,6 +605,38 @@ class LocalStreamProxy(
                     }
                 }
 
+                // A prefetch hint promoted into a segment (low latency, one
+                // rendition). It may be the first segment of an ad pod that no
+                // playlist has marked yet, so it is only served once Twitch lists
+                // it as content (see PrefetchGate); refused, VLC and mpv skip it.
+                // Twitch is still writing it, so the download starts at once and
+                // the wait for the listing runs alongside it.
+                get("/prefetch") {
+                    val url = call.request.queryParameters["url"].orEmpty()
+                    val variant = call.request.queryParameters["variant"].orEmpty()
+                    if (!isAllowedVariantHost(url) || !isAllowedVariantHost(variant)) {
+                        call.respondText("Disallowed upstream host", status = HttpStatusCode.Forbidden)
+                        return@get
+                    }
+                    val (allowed, segment) = coroutineScope {
+                        val download = async { fetchSegment(url) }
+                        val allowed = cleaner.awaitPromoted(url, variant)
+                        if (!allowed) download.cancel()
+                        allowed to if (allowed) download.await() else null
+                    }
+                    when {
+                        !allowed -> {
+                            prefetchRefused.incrementAndGet()
+                            call.respondText("", status = HttpStatusCode.NotFound)
+                        }
+                        segment == null -> call.respondText("", status = HttpStatusCode.BadGateway)
+                        else -> {
+                            prefetchServed.incrementAndGet()
+                            call.respondBytes(segment.bytes, segment.contentType)
+                        }
+                    }
+                }
+
                 get("/health") {
                     call.respondText("ok")
                 }
@@ -650,7 +709,8 @@ class LocalStreamProxy(
         appendLine("master requests ${totalRequests.get()}, failures ${failures.get()}, rewriter ${rewriterFallbacks.get()}")
         appendLine(
             "variant fetches ${variantFetches.get()}, backup swaps ${variantBackupSwaps.get()}, " +
-                "ad segments stripped ${variantAdSegmentsStripped.get()}, variant failures ${variantFailures.get()}",
+                "ad segments stripped ${variantAdSegmentsStripped.get()}, variant failures ${variantFailures.get()}, " +
+                "prefetch served ${prefetchServed.get()}, refused ${prefetchRefused.get()}",
         )
         lastFailure.get()?.let { appendLine("last failure: ${it.channel} ${it.strategy} ${it.errorMessage.orEmpty()}") }
         lastVariant.get()?.let { appendLine("last variant: ${it.channel} ${it.strategy}, ad marker ${it.containsStitchedAdMarker}") }
@@ -818,7 +878,9 @@ class LocalStreamProxy(
                 "variant_ad_segments_stripped": ${variantAdSegmentsStripped.get()},
                 "variant_sequence_normalizations": ${variantSequenceNormalizations.get()},
                 "variant_timeline_segments_trimmed": ${variantTimelineSegmentsTrimmed.get()},
-                "variant_failures": ${variantFailures.get()}
+                "variant_failures": ${variantFailures.get()},
+                "prefetch_served": ${prefetchServed.get()},
+                "prefetch_refused": ${prefetchRefused.get()}
             },
             "last_master_success": ${snap(success)},
             "last_master_failure": ${snap(failure)},
@@ -828,6 +890,7 @@ class LocalStreamProxy(
                 "variant_sequence_normalizations > 0 means backup/primary HLS session timelines were mapped onto one continuous VLC timeline; this prevents ad-transition freezes.",
                 "variant_timeline_segments_trimmed > 0 means overlapping backup segments were removed to keep the served timeline monotonic.",
                 "variant_ad_segments_stripped > 0 means every backup player type was also showing the ad, so ad segments were removed and HLS sequence metadata was repaired.",
+                "prefetch_refused > 0 means a low-latency prefetch hint turned out to be an ad segment (or was never confirmed) and the player skipped it instead of playing it.",
                 "variant_fetches grows at roughly 1/sec per active stream once VLC settles, since live variants refresh every 2s.",
                 "the primary stream is resolved with playerType='${StreamResolver.PRIMARY_PLAYER_TYPE}', which Twitch targets with far fewer ads than the default 'site' web player, so many streams never trigger a swap at all."
             ]

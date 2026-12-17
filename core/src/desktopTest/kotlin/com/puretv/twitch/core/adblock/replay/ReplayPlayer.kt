@@ -11,8 +11,14 @@ package com.puretv.twitch.core.adblock.replay
  * Segments are recognised by the URIs [SyntheticPodGenerator] writes, so the
  * player knows which ones were ads, which content slot they carried and which
  * session served them.
+ *
+ * A segment whose URI starts with [gateRoute] is a promoted prefetch hint held
+ * by the ad blocker's gate: the player fetches segments in order, so it and
+ * everything after it wait until [resolveGated] says whether the gate served
+ * it (it is then played as the hint's own URI) or refused it (it is skipped,
+ * as VLC and mpv skip a segment that fails to load).
  */
-class ReplayPlayer(private val openedAtMs: Long) {
+class ReplayPlayer(private val openedAtMs: Long, private val gateRoute: String? = null) {
     class Metrics {
         var refreshes = 0
         var adSegmentsLeaked = 0
@@ -27,6 +33,13 @@ class ReplayPlayer(private val openedAtMs: Long) {
         var longestStallMs = 0L
         var stalledMs = 0L
         var timeToFirstContentMs: Long? = null
+        /** Summed over content segments: when each starts playing, minus when its slot began on the broadcast clock. */
+        var liveLatencyMsSum = 0L
+        var contentSegmentsPlayed = 0
+        /** Promoted hints the gate refused to serve (the player skipped them). */
+        var gatedSegmentsRefused = 0
+        /** Requests for the primary media playlist, the player's and the ad blocker's own (set by the harness). */
+        var primaryPlaylistFetches = 0
         var refreshNanos = 0L
         val malformedReasons = LinkedHashMap<String, Int>()
 
@@ -47,6 +60,9 @@ class ReplayPlayer(private val openedAtMs: Long) {
     private var started = false
     private var clockMs = openedAtMs
     private var stallStartedMs: Long? = null
+
+    // Segments taken but not yet played: waiting behind a gated one.
+    private val queue = ArrayDeque<Queued>()
 
     /** Plays out the buffer up to [nowMs]. */
     fun advanceTo(nowMs: Long) {
@@ -87,7 +103,55 @@ class ReplayPlayer(private val openedAtMs: Long) {
             }
             else -> parsed.segments.filter { it.sequence > last }
         }
-        for (segment in take) consume(segment, nowMs)
+        for (segment in take) {
+            lastSequence = segment.sequence
+            queue.addLast(Queued(segment, gated = gateRoute != null && segment.uri.startsWith(gateRoute)))
+        }
+        drain(nowMs)
+    }
+
+    /**
+     * The gated segment at the head of the queue that the player would fetch
+     * next, as (sequence, the hint's own URI), once; null if the head is not a
+     * gated segment or was already asked for.
+     */
+    fun nextGatedRequest(): Pair<Long, String>? {
+        val head = queue.firstOrNull() ?: return null
+        if (!head.gated || head.requested) return null
+        head.requested = true
+        return head.segment.sequence to hintUri(head.segment.uri)
+    }
+
+    /** The gate answered for the segment [sequence] at [nowMs]: [served], or refused. */
+    fun resolveGated(sequence: Long, served: Boolean, nowMs: Long) {
+        advanceTo(nowMs)
+        queue.firstOrNull { it.segment.sequence == sequence }?.served = served
+        drain(nowMs)
+    }
+
+    /** Plays every queued segment it can, in order, up to the first unanswered gated one. */
+    private fun drain(nowMs: Long) {
+        while (true) {
+            val head = queue.firstOrNull() ?: return
+            if (!head.gated) {
+                consume(head.segment, nowMs)
+            } else {
+                when (head.served) {
+                    null -> return
+                    true -> consume(head.segment.copy(uri = hintUri(head.segment.uri)), nowMs)
+                    false -> metrics.gatedSegmentsRefused++
+                }
+            }
+            queue.removeFirst()
+        }
+    }
+
+    private fun hintUri(gated: String): String =
+        java.net.URLDecoder.decode(gated.substringAfter("url=").substringBefore('&'), Charsets.UTF_8)
+
+    private class Queued(val segment: Segment, val gated: Boolean) {
+        var requested = false
+        var served: Boolean? = null
     }
 
     /** Ends the run: a stall still open counts up to [nowMs]. */
@@ -97,7 +161,6 @@ class ReplayPlayer(private val openedAtMs: Long) {
     }
 
     private fun consume(segment: Segment, nowMs: Long) {
-        lastSequence = segment.sequence
         if (segment.discontinuityBefore) metrics.discontinuities++
         val identity = SyntheticPodGenerator.parseSegmentUri(segment.uri)
         if (identity != null) {
@@ -118,6 +181,11 @@ class ReplayPlayer(private val openedAtMs: Long) {
                 }
                 if (previous == null || slot > previous) lastContentSlot = slot
                 if (metrics.timeToFirstContentMs == null) metrics.timeToFirstContentMs = nowMs - openedAtMs
+                // It plays once the buffer ahead of it has played out, or now
+                // if the picture is waiting (or has not started yet).
+                val playsAt = if (!started || stallStartedMs != null) nowMs else nowMs + (bufferSeconds * 1000).toLong()
+                metrics.liveLatencyMsSum += playsAt - slot * SyntheticPodGenerator.SLOT_MS
+                metrics.contentSegmentsPlayed++
             }
         }
         closeStall(nowMs)

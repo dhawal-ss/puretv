@@ -4,6 +4,7 @@ import com.puretv.twitch.core.adblock.AdBlockConfig
 import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.adblock.BackupStreamResolver
 import com.puretv.twitch.core.adblock.MediaPlaylistCleaner
+import com.puretv.twitch.core.adblock.PrefetchGate
 import com.puretv.twitch.core.adblock.replay.SyntheticPodGenerator.DateRangeStyle
 import com.puretv.twitch.core.adblock.replay.SyntheticPodGenerator.Pod
 import com.puretv.twitch.core.adblock.replay.SyntheticPodGenerator.SessionSpec
@@ -26,6 +27,7 @@ import io.ktor.http.headersOf
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -59,6 +61,8 @@ class ReplayBenchmarkTest {
         val singleRendition: Boolean,
         /** Serve a backup when the primary variant answers 4xx (the desktop proxy does). */
         val failover: Boolean,
+        /** Promoted prefetch hints go through a [PrefetchGate] (the desktop proxy serves its route). */
+        val gatePrefetch: Boolean = false,
     )
 
     /** The player types the code under test asks for, primary first. */
@@ -124,11 +128,15 @@ class ReplayBenchmarkTest {
         val world = SyntheticPodGenerator(scenario.sessions(roles))
         val origin = testScheduler.currentTime
         val clock = { OPEN_MS + testScheduler.currentTime - origin }
-        val http = mockClient { request -> serve(world, request, clock()) }
+        var primaryFetches = 0
+        val http = mockClient { request ->
+            if (request.url.host.startsWith("video-weaver.") && request.url.segments.getOrNull(2) == roles.primary) primaryFetches++
+            serve(world, request, clock())
+        }
         val primaryUrl = mediaUrl(roles.primary, PRIMARY_QUALITY.resolution)
         return drive(http, clock, primaryUrl, scenario.durationMs, profile, "${scenario.name}/${profile.name}") { cleanerScope ->
             newCleaner(http, clock, profile, cleanerScope)
-        }
+        }.also { it.primaryPlaylistFetches = primaryFetches }
     }
 
     private suspend fun TestScope.runCapture(primary: List<String>, backup: List<String>, profile: Profile): ReplayPlayer.Metrics {
@@ -152,10 +160,11 @@ class ReplayBenchmarkTest {
             }
         }
         val duration = primary.size * SyntheticPodGenerator.SLOT_MS
-        return drive(http, clock, mediaUrl("primary", "1920x1080"), duration, profile) { scope -> newCleaner(http, clock, profile, scope) }
+        // Every primary request reads the next captured file, so the gate must not fetch any of its own.
+        return drive(http, clock, mediaUrl("primary", "1920x1080"), duration, profile) { scope -> newCleaner(http, clock, profile, scope, gateFetches = false) }
     }
 
-    private fun newCleaner(http: HttpClient, clock: () -> Long, profile: Profile, scope: CoroutineScope): MediaPlaylistCleaner {
+    private fun newCleaner(http: HttpClient, clock: () -> Long, profile: Profile, scope: CoroutineScope, gateFetches: Boolean = true): MediaPlaylistCleaner {
         val engine = AdBlockEngine(AdBlockConfig(), http)
         val resolver = BackupStreamResolver(http, StreamResolver(http, TwitchGqlClient(http)), scope = scope)
         return MediaPlaylistCleaner(
@@ -165,6 +174,8 @@ class ReplayBenchmarkTest {
             nowMs = clock,
             holdEmptyWindows = profile.holdEmptyWindows,
             lowLatency = { profile.lowLatency },
+            prefetchGate = if (profile.gatePrefetch) PrefetchGate(GATE_ROUTE) else null,
+            promotedPollMs = if (gateFetches) MediaPlaylistCleaner.DEFAULT_PROMOTED_POLL_MS else Long.MAX_VALUE,
         )
     }
 
@@ -180,7 +191,17 @@ class ReplayBenchmarkTest {
     ): ReplayPlayer.Metrics {
         val cleaner = makeCleaner(backgroundScope)
         val trace = System.getProperty("puretv.replayTrace")?.let { it == traceName } == true
-        val player = ReplayPlayer(clock())
+        val player = ReplayPlayer(clock(), GATE_ROUTE.takeIf { cleaner.prefetchGate != null })
+        // The player fetches segments one at a time, in order: a gated one is
+        // asked for once it is next, and answered when the gate decides.
+        fun fetchGated() {
+            val (sequence, hint) = player.nextGatedRequest() ?: return
+            backgroundScope.launch {
+                val served = cleaner.awaitPromoted(hint, primaryUrl)
+                player.resolveGated(sequence, served, clock())
+                fetchGated()
+            }
+        }
         val end = clock() + durationMs
         while (clock() < end) {
             val startedAt = clock()
@@ -198,9 +219,10 @@ class ReplayBenchmarkTest {
                 player.metrics.refreshNanos += System.nanoTime() - t0
                 if (trace) println("replay trace t=${clock() - OPEN_MS} strategy=${cleaned.strategy} backup=${cleaned.backupPlayerType}\n--- raw\n$raw\n--- served\n${cleaned.content}")
                 player.load(cleaned.content, clock())
+                fetchGated()
             } else if (profile.failover && response.status.value in 400..499) {
                 cleaner.failover(primaryUrl, CHANNEL, PRIMARY_QUALITY, profile.singleRendition)
-                    ?.let { player.load(it.content, clock()) }
+                    ?.let { player.load(it.content, clock()); fetchGated() }
             }
             val next = startedAt + SyntheticPodGenerator.SLOT_MS
             if (clock() < next) delay(next - clock()) else player.advanceTo(clock())
@@ -413,18 +435,21 @@ class ReplayBenchmarkTest {
         "longest_stall_ms" to longestStallMs.toDouble(),
         "stalled_ms" to stalledMs.toDouble(),
         "time_to_first_content_ms" to (timeToFirstContentMs ?: -1L).toDouble(),
+        "mean_live_latency_ms" to if (contentSegmentsPlayed == 0) 0.0 else liveLatencyMsSum.toDouble() / contentSegmentsPlayed,
         "refreshes" to refreshes.toDouble(),
         "ms_per_refresh" to if (refreshes == 0) 0.0 else refreshNanos / 1e6 / refreshes,
+        "gated_segments_refused" to gatedSegmentsRefused.toDouble(),
+        "primary_playlist_fetches" to primaryPlaylistFetches.toDouble(),
     ).also { map -> malformedReasons.forEach { (reason, n) -> map["malformed: $reason"] = n.toDouble() } }
 
-    /** Sums scale by weight; the worst stall and first-content time are maxima; ms per refresh is a mean. */
+    /** Sums scale by weight; the worst stall and first-content time are maxima; ms per refresh and latency are means. */
     private fun weighted(parts: List<Pair<Int, Map<String, Double>>>): Map<String, Double> {
         val total = parts.sumOf { it.first }.toDouble()
         val keys = parts.flatMap { it.second.keys }.distinct()
         return keys.associateWith { key ->
             when (key) {
                 "longest_stall_ms", "time_to_first_content_ms" -> parts.maxOf { it.second[key] ?: 0.0 }
-                "ms_per_refresh" -> parts.sumOf { (w, m) -> w * (m[key] ?: 0.0) } / total
+                "ms_per_refresh", "mean_live_latency_ms" -> parts.sumOf { (w, m) -> w * (m[key] ?: 0.0) } / total
                 else -> parts.sumOf { (w, m) -> w * (m[key] ?: 0.0) }
             }
         }
@@ -453,7 +478,8 @@ class ReplayBenchmarkTest {
         val columns = listOf(
             "ad_segments_leaked", "content_segments_dropped", "empty_playlists", "malformed_playlists",
             "backward_sequence_moves", "discontinuities", "unmarked_source_switches", "source_switches",
-            "longest_stall_ms", "time_to_first_content_ms", "ms_per_refresh",
+            "longest_stall_ms", "stalled_ms", "time_to_first_content_ms", "mean_live_latency_ms", "ms_per_refresh",
+            "gated_segments_refused", "primary_playlist_fetches",
         )
         println("replay " + columns.joinToString(" | "))
         for ((name, m) in results) println("replay $name: " + columns.joinToString(" | ") { number(m[it] ?: 0.0) })
@@ -508,12 +534,13 @@ class ReplayBenchmarkTest {
     private companion object {
         const val OPEN_MS = 3_600_000L
         const val CHANNEL = "somechannel"
+        const val GATE_ROUTE = "http://127.0.0.1:7979/prefetch"
         val PRIMARY_QUALITY = MediaPlaylistCleaner.VariantQuality("1920x1080", 60.0)
         val JSON = headersOf(HttpHeaders.ContentType, "application/json")
 
         val PROFILES = listOf(
-            // LocalStreamProxy: VLC/mpv, low latency on, one rendition.
-            Profile("desktop", holdEmptyWindows = true, lowLatency = true, singleRendition = true, failover = true),
+            // LocalStreamProxy: VLC/mpv, low latency on, one rendition, promoted hints held by its prefetch gate.
+            Profile("desktop", holdEmptyWindows = true, lowLatency = true, singleRendition = true, failover = true, gatePrefetch = true),
             // Phone and TV: ExoPlayer, automatic quality.
             Profile("exoplayer", holdEmptyWindows = true, lowLatency = false, singleRendition = false, failover = false),
         )
@@ -526,12 +553,14 @@ class ReplayBenchmarkTest {
          * Scenario/metric pairs the current code is known to fail, each to be
          * deleted by the change that fixes it.
          *
-         * The desktop ad leaks are the two prefetch hints promoted (low latency,
-         * one rendition) on the refresh just before a pod's first segment is
-         * listed: nothing in that window says the hinted segments are ads yet.
+         * The desktop mid-roll with a clean backup waits 6.1 s for content
+         * (limit 6 s). The two prefetch hints promoted just before the pod are
+         * its first segments; the prefetch gate now refuses them, where they
+         * used to play as 4 s of ad, and the backup is 2 s behind, so its
+         * content for those slots comes after the player has moved past them.
          */
         val KNOWN_GAPS: Set<String> = gaps(
-            "ad_segments_leaked" to "backup_flaky_403/desktop backup_gets_its_own_ad/desktop backup_media_hangs/desktop midroll_backup_clean/desktop midroll_backup_lags_4s/desktop midroll_daterange_scrolls_out/desktop midroll_no_backup/desktop midroll_titles_only/desktop six_spot_midroll/desktop",
+            "longest_stall_ms" to "midroll_backup_clean/desktop",
         )
 
         private fun gaps(vararg byMetric: Pair<String, String>): Set<String> =

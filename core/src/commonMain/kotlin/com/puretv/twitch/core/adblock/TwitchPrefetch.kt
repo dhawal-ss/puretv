@@ -6,11 +6,11 @@ package com.puretv.twitch.core.adblock
  * Twitch's low-latency hint: a live media playlist (requested with `fast_bread`)
  * ends with `#EXT-X-TWITCH-PREFETCH:<url>` lines, the next one or two segments,
  * still being written but already fetchable before Twitch lists them. Players
- * ignore the tag. Handing those over as ordinary segments ([promote], what
- * streamlink's low-latency mode does) moves the end of the playlist a few
- * seconds closer to live. When Twitch lists the segment, the next refresh has
- * the very same URL in the same position (checked on a live stream, 2026-10-19),
- * so the player's view of the timeline stays consistent.
+ * ignore the tag. Handing those over as ordinary segments ([promote]) moves
+ * the end of the playlist a few seconds closer to live. When Twitch lists the
+ * segment, the next refresh has the very same URL in the same position (checked
+ * on a live stream, 2026-10-19), so the player's view of the timeline stays
+ * consistent.
  *
  * Only for a player that plays ONE rendition. A segment that is still being
  * written downloads at about its own bitrate (measured 2026-10-19: 860 KB of a
@@ -20,7 +20,11 @@ package com.puretv.twitch.core.adblock
  *
  * Never during an ad: a prefetched segment can be an ad segment the ad markers
  * have not caught up with yet, which is why these lines are dropped whenever
- * ads are stripped ([strip]).
+ * ads are stripped ([strip]). Outside an ad the same is true of the refresh
+ * just before a pod: the hints are its first segments and nothing in the window
+ * says so yet. Where a [PrefetchGate] is available (the desktop proxy), promoted
+ * hints are routed through it and only reach the player once Twitch has listed
+ * them as content.
  */
 object TwitchPrefetch {
     /**
@@ -38,19 +42,20 @@ object TwitchPrefetch {
 
     /**
      * An ad-free playlist at the live edge: [tightenTargetDuration] always, and
-     * [promote] when [promotePrefetch] (a player playing one rendition).
+     * [promote] when [promotePrefetch] (a player playing one rendition), with
+     * each promoted URI passed through [route].
      */
-    fun liveEdge(playlist: String, promotePrefetch: Boolean): String {
+    fun liveEdge(playlist: String, promotePrefetch: Boolean, route: (String) -> String = { it }): String {
         val tightened = tightenTargetDuration(playlist)
-        return if (promotePrefetch) promote(tightened) else strip(tightened)
+        return if (promotePrefetch) promote(tightened, route) else strip(tightened)
     }
 
     /**
      * Turns each prefetch line into a segment, as long as the last listed one
-     * (Twitch's segments are all the same length). A URL that is already listed
-     * is dropped rather than repeated.
+     * (Twitch's segments are all the same length), at the URI [route] gives for
+     * the hint. A URL that is already listed is dropped rather than repeated.
      */
-    fun promote(playlist: String): String {
+    fun promote(playlist: String, route: (String) -> String = { it }): String {
         if (TAG !in playlist) return playlist
         val lines = playlist.lines()
         val listed = lines.mapNotNullTo(HashSet()) { line ->
@@ -63,9 +68,14 @@ object TwitchPrefetch {
         return lines.flatMap { line ->
             if (!line.startsWith(TAG)) return@flatMap listOf(line)
             val uri = line.removePrefix(TAG).trim()
-            if (uri.isEmpty() || uri in listed) emptyList() else listOf("#EXTINF:$duration,$PROMOTED_TITLE", uri)
+            if (uri.isEmpty() || uri in listed) emptyList() else listOf("#EXTINF:$duration,$PROMOTED_TITLE", route(uri))
         }.joinToString("\n")
     }
+
+    /** The URIs of [playlist]'s prefetch hints, in order. */
+    fun hints(playlist: String): List<String> =
+        if (TAG !in playlist) emptyList()
+        else playlist.lineSequence().filter { it.startsWith(TAG) }.map { it.removePrefix(TAG).trim() }.filter { it.isNotEmpty() }.toList()
 
     /** Removes the prefetch lines, leaving only what Twitch has listed. */
     fun strip(playlist: String): String =

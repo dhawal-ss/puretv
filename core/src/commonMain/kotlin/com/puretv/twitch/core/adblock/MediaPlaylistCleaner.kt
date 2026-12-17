@@ -5,6 +5,7 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.jvm.Synchronized
@@ -36,7 +37,10 @@ import kotlin.jvm.Synchronized
  * playlist refreshes every segment, and for a player on one rendition Twitch's
  * prefetch hints become ordinary segments ([TwitchPrefetch.liveEdge]). Results
  * that still had ads (3, or a failure) keep Twitch's own target duration and
- * never keep prefetch hints, since those can be ad segments.
+ * never keep prefetch hints, since those can be ad segments. With a
+ * [prefetchGate], promoted hints go through it and the player gets each one
+ * only once Twitch lists it as content ([awaitPromoted]): on the refresh just
+ * before a pod the hints are its first segments, and nothing says so yet.
  *
  * Every result then goes through [HlsTimelineNormalizer], because a backup
  * session numbers its segments differently from the primary one and the
@@ -65,6 +69,16 @@ class MediaPlaylistCleaner(
      * instead of always allowing for the longest hold.
      */
     private val onHold: (channelLogin: String?, holding: Boolean) -> Unit = { _, _ -> },
+    /**
+     * Where promoted hints are held until Twitch lists them, or null to hand
+     * them to the player as they are (a player with no local route to hold
+     * them on).
+     */
+    val prefetchGate: PrefetchGate? = null,
+    /** How long a promoted hint may stay unlisted before it is given up on (and not played). */
+    private val promotedWaitMs: Long = DEFAULT_PROMOTED_WAIT_MS,
+    /** How often [awaitPromoted] looks at the variant itself when the player has not refreshed it. */
+    private val promotedPollMs: Long = DEFAULT_PROMOTED_POLL_MS,
 ) {
     private val timeline = HlsTimelineNormalizer()
 
@@ -120,6 +134,7 @@ class MediaPlaylistCleaner(
         val quality: VariantQuality?,
         val forceAd: Boolean,
         val singleRendition: Boolean,
+        val variantUrl: String,
         val state: VariantState,
     )
 
@@ -144,7 +159,8 @@ class MediaPlaylistCleaner(
         val (state, firstEntry) = stateFor(variantUrl)
         // Mint the backups now, so the first ad finds them ready.
         if (firstEntry && !channelLogin.isNullOrBlank()) backupStreamResolver.prewarm(channelLogin, nowMs())
-        val refresh = Refresh(channelLogin, quality, forceAd, singleRendition, state)
+        val refresh = Refresh(channelLogin, quality, forceAd, singleRendition, variantUrl, state)
+        observe(variantUrl, raw)
         var result = cleanOnce(raw, refresh, firstEntry)
         if (holdEmptyWindows && result.strategy == Strategy.STRIP && segmentCount(result.content) == 0) {
             result = hold(variantUrl, result, refresh, isCancelled)
@@ -173,9 +189,10 @@ class MediaPlaylistCleaner(
         quality: VariantQuality?,
         singleRendition: Boolean = false,
     ): Result? {
+        prefetchGate?.markGone(variantUrl)
         if (channelLogin.isNullOrBlank() || quality == null) return null
         val (state, _) = stateFor(variantUrl)
-        val refresh = Refresh(channelLogin, quality, forceAd = false, singleRendition = singleRendition, state = state)
+        val refresh = Refresh(channelLogin, quality, forceAd = false, singleRendition = singleRendition, variantUrl = variantUrl, state = state)
         val backup = state.stickyBackup?.let { resolveBackup(channelLogin, quality, fullWindowBudgetMs, only = it) }
             ?: resolveBackup(channelLogin, quality, fullWindowBudgetMs, only = null)
             ?: return null.also { state.stickyBackup = null }
@@ -264,6 +281,8 @@ class MediaPlaylistCleaner(
 
     private fun backupResult(backup: BackupStreamResolver.BackupResult, refresh: Refresh, verdict: AdVerdict): Result {
         adBlockEngine.reportAdBlocked(refresh.channelLogin)
+        // Hints promoted from a backup are answered by the backup's own listings.
+        observe(null, backup.mediaPlaylist)
         return Result(
             atLiveEdge(backup.mediaPlaylist, refresh, backup.session),
             Strategy.BACKUP,
@@ -278,12 +297,66 @@ class MediaPlaylistCleaner(
      * allows. Prefetch hints are only promoted once the same session has served
      * a clean window before: on the first refresh after a switch, or after an ad,
      * a hint can still be an ad segment whose markers have not reached the window.
+     * Even then the hints can be the first segments of a pod that starts next,
+     * so with a [prefetchGate] each one is routed through it.
      */
     private fun atLiveEdge(playlist: String, refresh: Refresh, source: String): String {
         if (!lowLatency()) return playlist
         val last = refresh.state.lastSource
         val settled = (last == null || last == source) && refresh.state.lastVerdict == AdVerdict.CLEAN
-        return TwitchPrefetch.liveEdge(playlist, promotePrefetch = refresh.singleRendition && settled)
+        return TwitchPrefetch.liveEdge(
+            playlist,
+            promotePrefetch = refresh.singleRendition && settled,
+            route = { hint -> prefetchGate?.wrap(hint, refresh.variantUrl) ?: hint },
+        )
+    }
+
+    /** Tells the [prefetchGate] what [playlist] lists, and which of it is ad. */
+    private fun observe(variantUrl: String?, playlist: String) {
+        val gate = prefetchGate ?: return
+        gate.observe(variantUrl, playlist, adBlockEngine.adSegmentFlags(playlist), nowMs())
+    }
+
+    /**
+     * Whether the promoted hint [segmentUrl] (from a playlist of [variantUrl])
+     * may be played: true once a playlist lists it as content, false once one
+     * lists it as an ad (or ends in one before it), and false if neither
+     * happens within [promotedWaitMs] (a segment Twitch never confirmed is not
+     * worth the risk). The player's own refreshes usually answer it, and the
+     * answer is taken the moment one does; when none has come for
+     * [promotedPollMs], the variant is fetched here. A hint whose variant has
+     * since gone (see [PrefetchGate.markGone]) is let through. Without a gate
+     * every hint may be played.
+     */
+    suspend fun awaitPromoted(segmentUrl: String, variantUrl: String): Boolean {
+        val gate = prefetchGate ?: return true
+        val deadline = nowMs() + promotedWaitMs
+        var fetchedAt: Long? = null
+        while (true) {
+            val seen = gate.changes.value
+            gate.verdict(segmentUrl)?.let { return it }
+            if (gate.sourceGone(segmentUrl)) return true
+            val now = nowMs()
+            if (now >= deadline) return false
+            // The last time anything looked at the variant: the player, or this loop.
+            val lastLook = listOfNotNull(gate.lastObserved(variantUrl), fetchedAt).maxOrNull()
+            if (lastLook == null || now - lastLook >= promotedPollMs) {
+                fetchedAt = now
+                val fresh = withTimeoutOrNull(minOf(holdFetchTimeoutMs, deadline - now)) {
+                    attempt {
+                        val response = httpClient.get(variantUrl)
+                        if (response.status.value in 400..499) gate.markGone(variantUrl)
+                        if (response.status.isSuccess()) response.bodyAsText() else null
+                    }
+                }
+                if (fresh != null && fresh.trimStart().startsWith("#EXTM3U")) observe(variantUrl, fresh)
+                continue
+            }
+            val untilLook = promotedPollMs - (now - lastLook)
+            withTimeoutOrNull(minOf(deadline - now, untilLook).coerceAtLeast(1)) {
+                gate.changes.first { it != seen }
+            }
+        }
     }
 
     /**
@@ -355,6 +428,7 @@ class MediaPlaylistCleaner(
         // holding and let the player's own error handling take over.
         if (gone) return HoldPoll.Stop
         if (fresh == null) return HoldPoll.Retry
+        observe(variantUrl, fresh)
         return HoldPoll.Cleaned(cleanOnce(fresh, refresh, firstEntry = true))
     }
 
@@ -367,6 +441,21 @@ class MediaPlaylistCleaner(
 
         /** How long one re-fetch of a held variant may take; a playlist normally loads in well under a second. */
         const val DEFAULT_HOLD_FETCH_TIMEOUT_MS = 3_000L
+
+        /**
+         * How long a promoted hint can wait to be listed. Twitch lists a segment
+         * as soon as it is complete, about one segment (2 s) after it is hinted,
+         * or two for the second hint; three segments allows for a slow edge.
+         */
+        const val DEFAULT_PROMOTED_WAIT_MS = 6_000L
+
+        /**
+         * A player on the tightened target duration reloads the variant every
+         * segment, and with its own start-up buffer that answers a hint before
+         * the player needs it. Only when its reload is this late is the variant
+         * fetched for the hint, so normal playback adds no requests to Twitch.
+         */
+        const val DEFAULT_PROMOTED_POLL_MS = 2_500L
 
         /**
          * The longest [clean] keeps one refresh with the default limits: the

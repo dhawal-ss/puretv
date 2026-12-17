@@ -204,6 +204,14 @@ class AdBlockEngine(
         }
     }
 
+    /**
+     * Whether each listed segment of [playlist] is an ad, in order: the same
+     * decision [filterPlaylist] strips by. All false when the window has no ad.
+     */
+    fun adSegmentFlags(playlist: String): List<Boolean> =
+        if (!AdMarkers.containsAds(playlist)) List(MediaPlaylistCleaner.segmentCount(playlist)) { false }
+        else strip(playlist).adSegments
+
     private class Stripped(val filtered: FilteredPlaylist, val adSegments: List<Boolean>)
 
     /**
