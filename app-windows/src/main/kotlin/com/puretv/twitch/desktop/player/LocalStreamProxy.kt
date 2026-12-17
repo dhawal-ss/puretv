@@ -90,25 +90,63 @@ class LocalStreamProxy(
         // length (2 s), and the player has moved past it well before this.
         private const val SEGMENT_TIMEOUT_MS = 10_000L
 
-        // Variants of streams played this run; a few per stream open, so this is generous.
-        private const val MAX_REMEMBERED_VARIANTS = 256
-
         /** The channel a player was given by [streamUrl], or null for any other URL. */
         fun channelOfStreamUrl(url: String?): String? =
             url?.takeIf { it.startsWith("http://$HOST:$PORT/stream?") }
-                ?.substringAfter("channel=", "")?.substringBefore('&')?.takeIf { it.isNotBlank() }
+                ?.let { queryParam(it, "channel") }
+
+        /** The player tag (see [forPlayer]) of a URL this proxy handed out, or null. */
+        fun playerOfUrl(url: String?): String? =
+            url?.takeIf { it.startsWith("http://$HOST:$PORT/") }?.let { validPlayer(queryParam(it, PLAYER_PARAM)) }
+
+        /**
+         * [streamUrl] tagged with [playerId], the player that will play it. The tag rides
+         * along into the variant and prefetch URLs the proxy hands that player, so stopping
+         * it lets go of only its own held segments: two players can share a channel (a
+         * window and a multi-stream tile) and so the same cached variant URLs. Other URLs
+         * are returned as they are.
+         */
+        fun forPlayer(streamUrl: String, playerId: Int): String {
+            if (channelOfStreamUrl(streamUrl) == null) return streamUrl
+            val untagged = streamUrl.replace(Regex("&$PLAYER_PARAM=[^&]*"), "")
+            return "$untagged&$PLAYER_PARAM=$playerId"
+        }
+
+        /** A query parameter of [url], undecoded; null when missing or blank. */
+        private fun queryParam(url: String, name: String): String? =
+            url.substringAfter('?', "").split('&')
+                .firstOrNull { it.startsWith("$name=") }
+                ?.substringAfter('=')?.takeIf { it.isNotBlank() }
+
+        private const val PLAYER_PARAM = "p"
+
+        // Player tags are numbers; anything else in a request is ignored rather than echoed.
+        private fun validPlayer(raw: String?): String? = raw?.takeIf { it.length in 1..9 && it.all { c -> c in '0'..'9' } }
 
         // The running proxy (one per app), for players that do not hold a reference.
         @Volatile private var running: LocalStreamProxy? = null
 
         /**
          * A player is leaving [streamUrl] (stopping, or switching to another stream):
-         * lets go of that channel's held prefetch segments (see [releaseHeldSegments]).
-         * No-op for URLs this proxy did not hand out.
+         * lets go of that player's held prefetch segments (see [releaseHeldSegments]).
+         * No-op for URLs this proxy did not hand out, or that carry no player tag.
          */
         fun playerLeaving(streamUrl: String?) {
-            val channel = channelOfStreamUrl(streamUrl) ?: return
-            running?.releaseHeldSegments(channel)
+            val player = playerOfUrl(streamUrl) ?: return
+            running?.releaseHeldSegments(player)
+        }
+
+        /**
+         * Adds the [player] tag to the prefetch URLs in a media playlist served to that
+         * player: the ad blocker wraps them (PrefetchGate.wrap) without knowing who asked.
+         */
+        internal fun tagPrefetches(playlist: String, player: String?): String {
+            if (player == null) return playlist
+            val prefix = "http://$HOST:$PORT/prefetch?"
+            if (prefix !in playlist) return playlist
+            return playlist.lines().joinToString("\n") { line ->
+                if (line.trim().startsWith(prefix)) "${line.trimEnd()}&$PLAYER_PARAM=$player" else line
+            }
         }
 
         /**
@@ -300,35 +338,24 @@ class LocalStreamProxy(
 
     private class Segment(val bytes: ByteArray, val contentType: ContentType)
 
-    // Which channel each upstream variant playlist belongs to, from the /variant
-    // requests, so a stopping player can let go of only its own held segments.
-    private val variantChannels = ConcurrentHashMap<String, String>()
-
-    // Each /prefetch request waiting on Twitch's listing, by the variant it came from.
+    // Each /prefetch request waiting on Twitch's listing, by the player tag it came with
+    // ("" for none), so a stopping player can let go of only its own held segments.
     private val heldPrefetches = ConcurrentHashMap<CompletableDeferred<Unit>, String>()
 
     init {
         running = this
     }
 
-    private fun rememberVariantChannel(variantUrl: String, channel: String) {
-        if (channel.isBlank()) return
-        // Variant URLs change with every session; forget old ones rather than grow.
-        if (variantChannels.size > MAX_REMEMBERED_VARIANTS) variantChannels.clear()
-        variantChannels[variantUrl] = channel.lowercase()
-    }
-
     /**
-     * Answers every held prefetch segment of [channel] at once (as refused), because
-     * the player playing it is stopping. libVLC waits for its open segment request
-     * when stopped, so without this, switching away from a low-latency stream could
-     * hold up the next one by the length of a hold. Other channels (multi-view
-     * tiles, popped-out windows) keep theirs.
+     * Answers every held prefetch segment of [player] at once (as refused), because
+     * that player is stopping. libVLC waits for its open segment request when
+     * stopped, so without this, switching away from a low-latency stream could hold
+     * up the next one by the length of a hold. Other players keep theirs, even on the
+     * same channel (a multi-view tile or popped-out window shares its variant URLs).
      */
-    fun releaseHeldSegments(channel: String) {
-        val login = channel.lowercase()
-        heldPrefetches.forEach { (release, variant) ->
-            if (variantChannels[variant] == login) release.complete(Unit)
+    fun releaseHeldSegments(player: String) {
+        heldPrefetches.forEach { (release, owner) ->
+            if (owner == player) release.complete(Unit)
         }
     }
 
@@ -425,6 +452,7 @@ class LocalStreamProxy(
                     val quality = runCatching { StreamQuality.valueOf(qualityParam ?: "AUTO") }.getOrDefault(StreamQuality.AUTO)
                     // Multi-stream tiles cap the picture by tile count (see TileQuality).
                     val capHeight = call.request.queryParameters["cap"]?.toIntOrNull()
+                    val player = validPlayer(call.request.queryParameters[PLAYER_PARAM])
 
                     totalRequests.incrementAndGet()
                     streamFailures.remove(channel.lowercase())
@@ -471,7 +499,7 @@ class LocalStreamProxy(
                                 // CRITICAL: rewrite variant URLs so VLC fetches each per-quality
                                 // media playlist through us (ad-block choke point).
                                 val singleRendition = HlsMasterParser.parseVariants(qualityFiltered).size == 1
-                                val rewrittenMaster = rewriteVariantUrls(qualityFiltered, channel, singleRendition)
+                                val rewrittenMaster = rewriteVariantUrls(qualityFiltered, channel, singleRendition, player)
                                 lastSuccess.set(snapshot(channel, result, rewrittenMaster))
                                 call.respondText(
                                     text = rewrittenMaster,
@@ -556,7 +584,7 @@ class LocalStreamProxy(
                     val channel = call.request.queryParameters["channel"].orEmpty()
                     val resolution = call.request.queryParameters["res"].orEmpty()
                     val frameRate = call.request.queryParameters["fps"]?.toDoubleOrNull() ?: 0.0
-                    rememberVariantChannel(originalUrl, channel)
+                    val player = validPlayer(call.request.queryParameters[PLAYER_PARAM])
                     variantFetches.incrementAndGet()
                     val callJob = currentCoroutineContext()[Job]
                     val fetched = fetchVariant(originalUrl)
@@ -586,7 +614,7 @@ class LocalStreamProxy(
                                     ),
                                 )
                                 variantFallback.remember(originalUrl, failover.content)
-                                call.respondText(text = failover.content, contentType = ContentType.parse("application/vnd.apple.mpegurl"))
+                                call.respondText(text = tagPrefetches(failover.content, player), contentType = ContentType.parse("application/vnd.apple.mpegurl"))
                                 return@get
                             }
                         }
@@ -603,7 +631,7 @@ class LocalStreamProxy(
                             ),
                         )
                         if (stale != null) {
-                            call.respondText(text = stale, contentType = ContentType.parse("application/vnd.apple.mpegurl"))
+                            call.respondText(text = tagPrefetches(stale, player), contentType = ContentType.parse("application/vnd.apple.mpegurl"))
                         } else {
                             call.respondText(
                                 text = "# Variant fetch failed: ${fetched.reason}",
@@ -657,7 +685,7 @@ class LocalStreamProxy(
                         )
                         variantFallback.remember(originalUrl, deliveredText)
                         call.respondText(
-                            text = deliveredText,
+                            text = tagPrefetches(deliveredText, player),
                             contentType = ContentType.parse("application/vnd.apple.mpegurl"),
                         )
                     }
@@ -680,7 +708,7 @@ class LocalStreamProxy(
                     // releaseHeldSegments): libVLC's stop waits for this request, so a
                     // hold would otherwise delay the next stream by up to its deadline.
                     val release = CompletableDeferred<Unit>()
-                    heldPrefetches[release] = variant
+                    heldPrefetches[release] = validPlayer(call.request.queryParameters[PLAYER_PARAM]).orEmpty()
                     val (allowed, segment) = try {
                         coroutineScope {
                             val download = async { fetchSegment(url) }
@@ -849,7 +877,8 @@ class LocalStreamProxy(
      * carrying the [channel] plus the variant's RESOLUTION/FRAME-RATE (read
      * from the preceding `#EXT-X-STREAM-INF`) so `/variant` can request the
      * same quality from a backup player type, and whether it is the only
-     * rendition VLC was given ([singleRendition]). Comment/tag lines are preserved
+     * rendition VLC was given ([singleRendition]), and the [player] tag (see [forPlayer]).
+     * Comment/tag lines are preserved
      * verbatim — only URI lines change.
      *
      * Twitch's master playlists use absolute URLs exclusively (verified
@@ -858,7 +887,7 @@ class LocalStreamProxy(
      * that ever changes a stream will fail loudly (VLC can't fetch a
      * relative URL with no base) rather than silently leak ads.
      */
-    private fun rewriteVariantUrls(masterPlaylist: String, channel: String, singleRendition: Boolean): String {
+    private fun rewriteVariantUrls(masterPlaylist: String, channel: String, singleRendition: Boolean, player: String?): String {
         val out = StringBuilder(masterPlaylist.length + 512)
         var pendingResolution = ""
         var pendingFrameRate = ""
@@ -886,6 +915,7 @@ class LocalStreamProxy(
                     // VLC has no other rendition to switch to, so low latency may
                     // promote prefetch hints (see TwitchPrefetch).
                     if (singleRendition) out.append("&single=1")
+                    if (player != null) out.append("&$PLAYER_PARAM=").append(player)
                     out.append('\n')
                     pendingResolution = ""
                     pendingFrameRate = ""

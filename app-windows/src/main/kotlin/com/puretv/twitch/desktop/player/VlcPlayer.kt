@@ -284,6 +284,9 @@ class VlcPlayer(
 
     private var currentUrl: String? = null
 
+    // Tags this player's proxy URLs (see LocalStreamProxy.forPlayer).
+    private val playerId = nextPlayerId.incrementAndGet()
+
     // Per-media options for currentUrl, replayed whenever it is (re)started.
     @Volatile private var currentOptions: Array<String> = emptyArray()
 
@@ -448,8 +451,10 @@ class VlcPlayer(
     private fun optionsToReplay(): Array<String> =
         if (isVod) VodPlayback.startOptions(lastGoodMs) else currentOptions
 
-    private fun start(streamUrl: String, options: Array<String>) {
+    private fun start(requestedUrl: String, options: Array<String>) {
         if (mediaPlayer == null) return
+        // Tagged with this player, so its leaving below releases only its own held segments.
+        val streamUrl = LocalStreamProxy.forPlayer(requestedUrl, playerId)
         // libVLC stops the old media before opening this one and waits on its open
         // segment request, which the proxy may be holding (low latency): let it go.
         LocalStreamProxy.playerLeaving(currentUrl)
@@ -986,6 +991,8 @@ class VlcPlayer(
 
 
     companion object {
+        private val nextPlayerId = java.util.concurrent.atomic.AtomicInteger(0)
+
         /** Agreeing readbacks (about two seconds of time ticks) before the check backs off. */
         private const val AUDIO_SETTLED_TICKS = 8
 
