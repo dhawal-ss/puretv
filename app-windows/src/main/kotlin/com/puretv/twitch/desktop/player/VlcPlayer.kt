@@ -441,6 +441,9 @@ class VlcPlayer(
 
     private fun start(streamUrl: String, options: Array<String>) {
         if (mediaPlayer == null) return
+        // libVLC stops the old media before opening this one and waits on its open
+        // segment request, which the proxy may be holding (low latency): let it go.
+        LocalStreamProxy.playerLeaving(currentUrl)
         currentUrl = streamUrl
         currentOptions = options
         _status.update { it.copy(isBuffering = true, error = null) }
@@ -545,6 +548,9 @@ class VlcPlayer(
 
     override fun stop() {
         val mp = mediaPlayer ?: return
+        // libVLC's stop waits on the open segment request, which the proxy may be
+        // holding for low latency; without this a stream switch could wait seconds.
+        LocalStreamProxy.playerLeaving(currentUrl)
         currentUrl = null
         vlc {
             // Moved to another instance meanwhile: retire() already stopped and freed this one.

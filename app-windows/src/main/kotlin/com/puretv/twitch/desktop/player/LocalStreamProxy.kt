@@ -36,6 +36,8 @@ import kotlinx.coroutines.sync.withLock
 import io.ktor.client.plugins.timeout
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -85,6 +87,27 @@ class LocalStreamProxy(
         // A promoted segment is still being written: it arrives at about its own
         // length (2 s), and the player has moved past it well before this.
         private const val SEGMENT_TIMEOUT_MS = 10_000L
+
+        // Variants of streams played this run; a few per stream open, so this is generous.
+        private const val MAX_REMEMBERED_VARIANTS = 256
+
+        /** The channel a player was given by [streamUrl], or null for any other URL. */
+        fun channelOfStreamUrl(url: String?): String? =
+            url?.takeIf { it.startsWith("http://$HOST:$PORT/stream?") }
+                ?.substringAfter("channel=", "")?.substringBefore('&')?.takeIf { it.isNotBlank() }
+
+        // The running proxy (one per app), for players that do not hold a reference.
+        @Volatile private var running: LocalStreamProxy? = null
+
+        /**
+         * A player is leaving [streamUrl] (stopping, or switching to another stream):
+         * lets go of that channel's held prefetch segments (see [releaseHeldSegments]).
+         * No-op for URLs this proxy did not hand out.
+         */
+        fun playerLeaving(streamUrl: String?) {
+            val channel = channelOfStreamUrl(streamUrl) ?: return
+            running?.releaseHeldSegments(channel)
+        }
 
         /**
          * The longest the first media playlist can take to reach the player: every
@@ -274,6 +297,38 @@ class LocalStreamProxy(
     }
 
     private class Segment(val bytes: ByteArray, val contentType: ContentType)
+
+    // Which channel each upstream variant playlist belongs to, from the /variant
+    // requests, so a stopping player can let go of only its own held segments.
+    private val variantChannels = ConcurrentHashMap<String, String>()
+
+    // Each /prefetch request waiting on Twitch's listing, by the variant it came from.
+    private val heldPrefetches = ConcurrentHashMap<CompletableDeferred<Unit>, String>()
+
+    init {
+        running = this
+    }
+
+    private fun rememberVariantChannel(variantUrl: String, channel: String) {
+        if (channel.isBlank()) return
+        // Variant URLs change with every session; forget old ones rather than grow.
+        if (variantChannels.size > MAX_REMEMBERED_VARIANTS) variantChannels.clear()
+        variantChannels[variantUrl] = channel.lowercase()
+    }
+
+    /**
+     * Answers every held prefetch segment of [channel] at once (as refused), because
+     * the player playing it is stopping. libVLC waits for its open segment request
+     * when stopped, so without this, switching away from a low-latency stream could
+     * hold up the next one by the length of a hold. Other channels (multi-view
+     * tiles, popped-out windows) keep theirs.
+     */
+    fun releaseHeldSegments(channel: String) {
+        val login = channel.lowercase()
+        heldPrefetches.forEach { (release, variant) ->
+            if (variantChannels[variant] == login) release.complete(Unit)
+        }
+    }
 
     /** A segment from Twitch's CDN, or null if it could not be had. */
     private suspend fun fetchSegment(url: String): Segment? = try {
@@ -499,6 +554,7 @@ class LocalStreamProxy(
                     val channel = call.request.queryParameters["channel"].orEmpty()
                     val resolution = call.request.queryParameters["res"].orEmpty()
                     val frameRate = call.request.queryParameters["fps"]?.toDoubleOrNull() ?: 0.0
+                    rememberVariantChannel(originalUrl, channel)
                     variantFetches.incrementAndGet()
                     val callJob = currentCoroutineContext()[Job]
                     val fetched = fetchVariant(originalUrl)
@@ -618,11 +674,29 @@ class LocalStreamProxy(
                         call.respondText("Disallowed upstream host", status = HttpStatusCode.Forbidden)
                         return@get
                     }
-                    val (allowed, segment) = coroutineScope {
-                        val download = async { fetchSegment(url) }
-                        val allowed = cleaner.awaitPromoted(url, variant)
-                        if (!allowed) download.cancel()
-                        allowed to if (allowed) download.await() else null
+                    // Released early when the player that asked stops (see
+                    // releaseHeldSegments): libVLC's stop waits for this request, so a
+                    // hold would otherwise delay the next stream by up to its deadline.
+                    val release = CompletableDeferred<Unit>()
+                    heldPrefetches[release] = variant
+                    val (allowed, segment) = try {
+                        coroutineScope {
+                            val download = async { fetchSegment(url) }
+                            val verdict = async { cleaner.awaitPromoted(url, variant) }
+                            val allowed = select { verdict.onAwait { it }; release.onAwait { false } }
+                            if (!allowed) {
+                                verdict.cancel()
+                                download.cancel()
+                                false to null
+                            } else {
+                                select<Pair<Boolean, Segment?>> {
+                                    download.onAwait { true to it }
+                                    release.onAwait { download.cancel(); false to null }
+                                }
+                            }
+                        }
+                    } finally {
+                        heldPrefetches.remove(release)
                     }
                     when {
                         !allowed -> {
