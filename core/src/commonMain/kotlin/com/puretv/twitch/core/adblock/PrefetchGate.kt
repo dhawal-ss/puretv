@@ -42,6 +42,9 @@ class PrefetchGate(
     // Hint URI -> the variant whose playlist gave it.
     private val hintSources = LinkedHashMap<String, String>()
 
+    // Every hint any observed playlist gave, a backup's included (see [knownHint]).
+    private val hinted = LinkedHashMap<String, Unit>()
+
     // Variant URL -> when a playlist of it was last observed.
     private val observedAt = LinkedHashMap<String, Long>()
 
@@ -74,6 +77,8 @@ class PrefetchGate(
         val hints = TwitchPrefetch.hints(playlist)
         if (lastIsAd) for (hint in hints) record(hint, ad = true)
         trim(listed)
+        for (hint in hints) touch(hinted, hint, Unit)
+        trim(hinted)
         if (variantUrl != null) {
             for (hint in hints) touch(hintSources, hint, variantUrl)
             trim(hintSources)
@@ -118,6 +123,14 @@ class PrefetchGate(
     private fun trim(map: LinkedHashMap<String, *>) {
         while (map.size > maxEntries) map.remove(map.keys.first())
     }
+
+    /**
+     * True when [uri] is a hint or segment some observed playlist named. Only such a URI was
+     * ever wrapped for a player, so the proxy refuses anything else before downloading it:
+     * otherwise any local process could make it fetch arbitrary CDN URLs and hold them.
+     */
+    @Synchronized
+    fun knownHint(uri: String): Boolean = uri in hinted || uri in listed
 
     /** True once [uri] has been listed as content, false once as an ad, null until it is decided. */
     @Synchronized

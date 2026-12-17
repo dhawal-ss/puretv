@@ -33,6 +33,19 @@ class PrefetchGateTest {
     private val route = "http://127.0.0.1:7979/prefetch"
 
     @Test
+    fun onlyHintsAnObservedPlaylistNamedAreKnown() {
+        val gate = PrefetchGate(route)
+        assertFalse(gate.knownHint(AD_0), "nothing observed yet")
+        gate.observe(variantUrl, BEFORE_POD, flags(BEFORE_POD), nowMs = 0)
+        assertTrue(gate.knownHint(AD_0))
+        assertFalse(gate.knownHint("https://video-edge.example.hls.ttvnw.net/v1/segment/somethingelse.ts"))
+        // A backup's hints count too: the player is handed those as well.
+        val backup = PrefetchGate(route)
+        backup.observe(null, BEFORE_POD, flags(BEFORE_POD), nowMs = 0)
+        assertTrue(backup.knownHint(AD_0))
+    }
+
+    @Test
     fun aHintIsDecidedByTheListingThatFollowsIt() {
         val gate = PrefetchGate(route)
         gate.observe(variantUrl, BEFORE_POD, flags(BEFORE_POD), nowMs = 0)

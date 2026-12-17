@@ -17,9 +17,13 @@ import com.puretv.twitch.core.stream.PlayableStreamCache
 import com.puretv.twitch.core.stream.StreamFailures
 import com.puretv.twitch.core.stream.StreamResolver
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.contentLength
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readAvailable
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -89,6 +93,31 @@ class LocalStreamProxy(
         // A promoted segment is still being written: it arrives at about its own
         // length (2 s), and the player has moved past it well before this.
         private const val SEGMENT_TIMEOUT_MS = 10_000L
+
+        // A Twitch segment is 2 s of video, a few MB at the very most: anything larger is
+        // not one, and is refused rather than buffered whole.
+        internal const val MAX_SEGMENT_BYTES = 8 * 1024 * 1024
+
+        // Prefetches held at once. A low-latency player holds one or two; multi-stream a few
+        // more. The cap keeps a flood of local requests from piling up downloads and waits.
+        internal const val MAX_HELD_PREFETCHES = 24
+
+        /**
+         * All of [channel], or null when it carries more than [max] bytes. Read in chunks so
+         * an oversized body is dropped as soon as it passes the cap instead of first being
+         * buffered whole.
+         */
+        internal suspend fun readCapped(channel: ByteReadChannel, max: Int): ByteArray? {
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = channel.readAvailable(buffer, 0, buffer.size)
+                if (read < 0) break
+                if (out.size().toLong() + read > max) return null
+                out.write(buffer, 0, read)
+            }
+            return out.toByteArray()
+        }
 
         /** The channel a player was given by [streamUrl], or null for any other URL. */
         fun channelOfStreamUrl(url: String?): String? =
@@ -338,6 +367,9 @@ class LocalStreamProxy(
 
     private class Segment(val bytes: ByteArray, val contentType: ContentType)
 
+    // How many /prefetch requests are in flight (see MAX_HELD_PREFETCHES).
+    private val prefetchesInFlight = AtomicInteger(0)
+
     // Each /prefetch request waiting on Twitch's listing, by the player tag it came with
     // ("" for none), so a stopping player can let go of only its own held segments.
     private val heldPrefetches = ConcurrentHashMap<CompletableDeferred<Unit>, String>()
@@ -359,11 +391,14 @@ class LocalStreamProxy(
         }
     }
 
-    /** A segment from Twitch's CDN, or null if it could not be had. */
+    /** A segment from Twitch's CDN, or null if it could not be had (or is too big to be one). */
     private suspend fun fetchSegment(url: String): Segment? = try {
-        val response = httpClient.get(url) { timeout { requestTimeoutMillis = SEGMENT_TIMEOUT_MS } }
-        if (!response.status.isSuccess()) null
-        else Segment(response.body<ByteArray>(), response.contentType() ?: ContentType("video", "mp2t"))
+        httpClient.prepareGet(url) { timeout { requestTimeoutMillis = SEGMENT_TIMEOUT_MS } }.execute { response ->
+            val declared = response.contentLength()
+            if (!response.status.isSuccess() || (declared != null && declared > MAX_SEGMENT_BYTES)) return@execute null
+            val bytes = readCapped(response.bodyAsChannel(), MAX_SEGMENT_BYTES) ?: return@execute null
+            Segment(bytes, response.contentType() ?: ContentType("video", "mp2t"))
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -399,6 +434,9 @@ class LocalStreamProxy(
      */
     fun adHoldActivityMs(channelLogin: String): Long? = adHolds.lastActivityMs(channelLogin)
 
+    // Decides promoted prefetch hints; the /prefetch route also asks it which URLs it handed out.
+    private val prefetchGate = PrefetchGate("http://$HOST:$PORT/prefetch")
+
     // The ad-blocking rules shared with the phone and TV apps, including the
     // issue #22 hold: an all-ad window with no clean backup is held (re-fetched
     // until content appears) rather than served. VLC read an empty playlist as a
@@ -414,7 +452,7 @@ class LocalStreamProxy(
         onHold = { channel, holding ->
             if (!channel.isNullOrBlank()) if (holding) adHolds.started(channel) else adHolds.ended(channel)
         },
-        prefetchGate = PrefetchGate("http://$HOST:$PORT/prefetch"),
+        prefetchGate = prefetchGate,
     )
 
     /**
@@ -704,6 +742,19 @@ class LocalStreamProxy(
                         call.respondText("Disallowed upstream host", status = HttpStatusCode.Forbidden)
                         return@get
                     }
+                    // Only a hint some playlist named was ever handed to a player. Anything
+                    // else is a request no player made, and is refused before any download.
+                    if (!prefetchGate.knownHint(url)) {
+                        prefetchRefused.incrementAndGet()
+                        call.respondText("", status = HttpStatusCode.NotFound)
+                        return@get
+                    }
+                    if (prefetchesInFlight.incrementAndGet() > MAX_HELD_PREFETCHES) {
+                        prefetchesInFlight.decrementAndGet()
+                        prefetchRefused.incrementAndGet()
+                        call.respondText("", status = HttpStatusCode.ServiceUnavailable)
+                        return@get
+                    }
                     // Released early when the player that asked stops (see
                     // releaseHeldSegments): libVLC's stop waits for this request, so a
                     // hold would otherwise delay the next stream by up to its deadline.
@@ -727,6 +778,7 @@ class LocalStreamProxy(
                         }
                     } finally {
                         heldPrefetches.remove(release)
+                        prefetchesInFlight.decrementAndGet()
                     }
                     when {
                         !allowed -> {
