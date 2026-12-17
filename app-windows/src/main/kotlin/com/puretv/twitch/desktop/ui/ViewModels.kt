@@ -1127,6 +1127,8 @@ class StreamViewModel(
     fun restartOnNewSurface() {
         val url = _state.value.playableUrl ?: return
         if (!playTicket.isCurrent(ticket)) return
+        // Logged like the other automatic restarts, so an unexpected one can be traced.
+        TimingLog.log("stream.restart", 0, "$channelLogin surface")
         playbackStallWatchdog.reset()
         startPlayback(url)
     }
