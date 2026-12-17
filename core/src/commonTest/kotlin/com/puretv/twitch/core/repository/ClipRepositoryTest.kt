@@ -70,6 +70,29 @@ class ClipRepositoryTest {
         assertEquals("next-page", page.cursor)
     }
 
+    @Test fun laterPagesKeepTheFirstPagesWindow() = runTest {
+        val seen = mutableListOf<HttpRequestData>()
+        var clock = now
+        val engine = MockEngine { request ->
+            seen += request
+            if (request.url.encodedPath.endsWith("/games")) respond("""{"data":[]}""", HttpStatusCode.OK, jsonHeaders)
+            else respond(helixClips, HttpStatusCode.OK, jsonHeaders)
+        }
+        val client = buildKtorClient(engine)
+        val r = ClipRepository(TwitchApiClient(client) { "t" }, TwitchClipClient(client), nowMs = { clock })
+
+        val first = r.clipsFor("7", "forsen", ClipPeriod.LAST_7_DAYS)
+        clock += 10 * 60_000L // the viewer scrolls for ten minutes before the next page
+        r.clipsFor("7", "forsen", ClipPeriod.LAST_7_DAYS, after = first.cursor)
+
+        val pages = seen.filter { it.url.encodedPath.endsWith("/clips") }.map { it.url.parameters }
+        assertEquals(2, pages.size)
+        assertEquals(pages[0]["started_at"], pages[1]["started_at"])
+        assertEquals(pages[0]["ended_at"], pages[1]["ended_at"])
+        // Helix still gets its own cursor back, untouched.
+        assertEquals("next-page", pages[1]["after"])
+    }
+
     @Test fun helixClipsAreFilledInWithLoginAndGameNames() = runTest {
         val seen = mutableListOf<HttpRequestData>()
         val clips = repo("t", seen).clipsFor("7", "Forsen", ClipPeriod.LAST_7_DAYS).clips

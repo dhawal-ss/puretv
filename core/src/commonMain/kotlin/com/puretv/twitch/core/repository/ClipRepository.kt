@@ -40,17 +40,35 @@ class ClipRepository(
             if (after != null) return ClipPage(emptyList(), null)
             return ClipPage(clipClient.clipsForUser(broadcasterId, period, first), null)
         }
-        val now = nowMs()
+        // A Helix cursor belongs to the window it was issued for; re-reading the clock for
+        // each page would slide started_at/ended_at under it and skip or repeat clips. So the
+        // first page fixes the window's end and the cursor we hand out carries it along.
+        val (windowEnd, helixAfter) = splitCursor(after)
+        val now = windowEnd ?: nowMs()
         val start = period.startMs(now)
         val page = apiClient.getClips(
             broadcasterId = broadcasterId,
             startedAt = start?.let(::formatRfc3339Utc),
             endedAt = if (start != null) formatRfc3339Utc(now) else null,
             first = first,
-            after = after,
+            after = helixAfter,
         )
         val games = gameNames(page.clips)
-        return ClipPage(page.clips.map { it.toClipInfo(broadcasterLogin, games) }, page.cursor)
+        val cursor = page.cursor?.let { if (start != null) "$now$WINDOW_SEPARATOR$it" else it }
+        return ClipPage(page.clips.map { it.toClipInfo(broadcasterLogin, games) }, cursor)
+    }
+
+    /** The window end a cursor of ours carries, if any, and the Helix cursor inside it. */
+    private fun splitCursor(after: String?): Pair<Long?, String?> {
+        if (after == null) return null to null
+        val head = after.substringBefore(WINDOW_SEPARATOR, "")
+        val end = head.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }?.toLongOrNull()
+        return if (end != null) end to after.substringAfter(WINDOW_SEPARATOR) else null to after
+    }
+
+    private companion object {
+        // Not in base64 or base64url, so it never collides with a Helix cursor.
+        const val WINDOW_SEPARATOR = '~'
     }
 
     /** The clip with its signed mp4s, or null when Twitch has no such clip. */
