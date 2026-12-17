@@ -74,6 +74,9 @@ import com.puretv.twitch.desktop.data.FollowStore
 import com.puretv.twitch.desktop.data.FollowedChannel
 import com.puretv.twitch.desktop.player.LocalStreamProxy
 import com.puretv.twitch.desktop.player.PlaybackStallWatchdog
+import com.puretv.twitch.desktop.player.NetworkReturnDetector
+import com.puretv.twitch.desktop.player.NETWORK_TROUBLE_GRACE_MS
+import com.puretv.twitch.desktop.player.liveStreamTroubled
 import com.puretv.twitch.desktop.player.ChannelClaims
 import com.puretv.twitch.desktop.player.PlayTicket
 import com.puretv.twitch.desktop.player.ProxyUnavailableException
@@ -682,6 +685,13 @@ class StreamViewModel(
     private val openTiming = StreamOpenTiming(channelLogin)
     // Automatic retries after a player error; reset once the stream plays again.
     @Volatile private var autoRetries = 0
+    // When the stream was last (re)started, so a retry that was waiting out its pause
+    // does not start it a second time after something else already has.
+    @Volatile private var lastStartMs = 0L
+    // The error on screen came from retries running out, so a working network may clear it.
+    private val recoverableFailure = MutableStateFlow(false)
+    // Looks at the network while (and only while) the stream is in trouble.
+    @Volatile private var networkWatch: Job? = null
 
     // Written on the emote-load coroutine, read on the chat-collect + send paths.
     // Safe as a @Volatile reference because the map is immutable after publish:
@@ -883,7 +893,11 @@ class StreamViewModel(
                     failure != null && failure.kind in FINAL_FAILURES ->
                         _state.update { it.copy(fatalError = failure.message()) }
                     autoRetries < AUTO_RETRY_DELAYS_MS.size -> {
+                        val pausedAt = System.currentTimeMillis()
                         delay(AUTO_RETRY_DELAYS_MS[autoRetries])
+                        // Restarted meanwhile (a quality pick, the network coming back): that
+                        // start is the retry, and a second one would only cut it short.
+                        if (lastStartMs >= pausedAt) return@collect
                         autoRetries++
                         // Read again after the pause: a quality picked meanwhile is the
                         // one to retry, and a stream that recovered needs no restart.
@@ -893,10 +907,25 @@ class StreamViewModel(
                         playbackStallWatchdog.reset()
                         startPlayback(latest)
                     }
-                    else -> _state.update {
-                        it.copy(fatalError = (failure ?: Failure(FailureKind.UNKNOWN, error)).message())
+                    else -> {
+                        // Marked first, so the error never reads as a final one in between.
+                        recoverableFailure.value = true
+                        _state.update {
+                            it.copy(fatalError = (failure ?: Failure(FailureKind.UNKNOWN, error)).message())
+                        }
                     }
                 }
+            }
+        }
+        scope.launch {
+            // A stream that failed or stalls because the network dropped comes back as
+            // soon as the network does, instead of ending on an error after its retries
+            // (see NetworkReturnDetector). Nothing is looked at while it plays.
+            val screen = _state.map { (it.playableUrl != null) to (it.fatalError != null) }.distinctUntilChanged()
+            combine(vlcPlayer.status, screen, recoverableFailure) { status, (hasUrl, failureShown), recoverable ->
+                liveStreamTroubled(hasUrl, failureShown, recoverable, status)
+            }.distinctUntilChanged().collect { troubled ->
+                if (troubled && networkWatch?.isActive != true) networkWatch = scope.launch { watchNetworkWhileTroubled() }
             }
         }
         scope.launch {
@@ -984,7 +1013,40 @@ class StreamViewModel(
      * player's default delay.
      */
     private fun startPlayback(url: String) {
+        lastStartMs = System.currentTimeMillis()
         vlcPlayer.play(url, lowLatency = settingsStore.settings.value.lowLatencyMode)
+    }
+
+    private fun troubled(): Boolean =
+        _state.value.let { liveStreamTroubled(it.playableUrl != null, it.fatalError != null, recoverableFailure.value, vlcPlayer.status.value) }
+
+    /**
+     * Waits out an ordinary start or rebuffer, then looks at the network until it is
+     * back or the stream recovers by itself. Once back: chat redials (a connected one
+     * ignores it) and the stream starts again on a fresh session, once per return:
+     * if the network drops again before the picture is back, the next return counts.
+     */
+    private suspend fun watchNetworkWhileTroubled() {
+        delay(NETWORK_TROUBLE_GRACE_MS)
+        while (troubled()) {
+            if (!NetworkReturnDetector.awaitReturn(stillNeeded = ::troubled)) return
+            restartAfterNetworkReturn()
+            // Let the restart get going before looking again.
+            delay(NETWORK_TROUBLE_GRACE_MS)
+        }
+    }
+
+    private fun restartAfterNetworkReturn() {
+        chatClient.redialNow()
+        val url = _state.value.playableUrl ?: return
+        // A stream that cannot play (offline, restricted) keeps its explanation.
+        if (_state.value.fatalError != null && !recoverableFailure.value) return
+        autoRetries = 0
+        _state.update { it.copy(fatalError = null) }
+        recoverableFailure.value = false
+        playableStreamCache.invalidate(channelLogin)
+        playbackStallWatchdog.reset()
+        startPlayback(url)
     }
 
     /** A quality picked in the player: played now and kept for next time (see [StreamQuality.preferenceFor]). */

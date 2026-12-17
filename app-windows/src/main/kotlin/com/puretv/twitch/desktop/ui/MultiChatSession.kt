@@ -150,6 +150,9 @@ class MultiChatSession(
         _state.update { it.copy(userCard = null) }
     }
 
+    /** The network came back: a connection waiting out its backoff dials now (see [TwitchChatClient.redialNow]). */
+    fun redialNow() = chatClient.redialNow()
+
     /** Leaves the room and closes the socket. */
     @Synchronized
     fun close() {

@@ -20,6 +20,9 @@ import com.puretv.twitch.desktop.player.DEFAULT_VOLUME
 import com.puretv.twitch.desktop.player.DesktopPlayerProvider
 import com.puretv.twitch.desktop.player.LocalStreamProxy
 import com.puretv.twitch.desktop.player.PlaybackStallWatchdog
+import com.puretv.twitch.desktop.player.NETWORK_TROUBLE_GRACE_MS
+import com.puretv.twitch.desktop.player.NetworkReturnDetector
+import com.puretv.twitch.desktop.player.liveStreamTroubled
 import com.puretv.twitch.desktop.player.ProxyUnavailableException
 import com.puretv.twitch.desktop.player.TILE_AUDIO_OUTPUT
 import com.puretv.twitch.desktop.player.TileQuality
@@ -170,6 +173,10 @@ class MultiViewViewModel(
         @Volatile var startMs = 0L
         @Volatile var loadJob: Job? = null
         @Volatile var autoRetries = 0
+        // Its retries ran out on an error a working network may clear (see watchNetwork).
+        @Volatile var recoverableFailure = false
+        // When it was last (re)started, so a retry waiting out its pause does not start it twice.
+        @Volatile var lastStartMs = 0L
         // The position last recorded in the watch history (past videos only).
         @Volatile var lastHistoryMs = -1L
         @Volatile var playingHeight = 0
@@ -234,7 +241,42 @@ class MultiViewViewModel(
                         startPlayback(rt)
                     }
                 }
+                // A tile down for want of a network is reloaded as soon as it returns; the
+                // network is only looked at while one is (see NetworkReturnDetector).
+                if (networkWatch?.isActive != true && anyTileTroubled()) networkWatch = scope.launch { watchNetwork() }
             }
+        }
+    }
+
+    // Looks at the network while (and only while) a live tile is in trouble.
+    @Volatile private var networkWatch: Job? = null
+
+    private fun tileTroubled(rt: Runtime): Boolean {
+        if (rt.vod != null || rt.closed) return false
+        val player = rt.player ?: return false
+        val failureShown = _state.value.info[rt.id]?.message != null
+        return liveStreamTroubled(hasUrl = true, failureShown, rt.recoverableFailure, player.status.value)
+    }
+
+    private fun anyTileTroubled(): Boolean = synchronized(lock) { runtimes.values.toList() }.any(::tileTroubled)
+
+    /** As on the single stream screen: each return of the network restarts the troubled tiles once. */
+    private suspend fun watchNetwork() {
+        delay(NETWORK_TROUBLE_GRACE_MS)
+        while (anyTileTroubled()) {
+            if (!NetworkReturnDetector.awaitReturn(stillNeeded = ::anyTileTroubled)) return
+            chat.redialNow()
+            val troubled = synchronized(lock) { runtimes.values.toList() }.filter(::tileTroubled)
+            for (rt in troubled) {
+                rt.autoRetries = 0
+                rt.recoverableFailure = false
+                updateInfo(rt.id) { it.copy(message = null) }
+                playableStreamCache.invalidate(rt.login)
+                rt.watchdog.reset()
+                startPlayback(rt)
+            }
+            // Let the restarts get going before looking again.
+            delay(NETWORK_TROUBLE_GRACE_MS)
         }
     }
 
@@ -483,21 +525,33 @@ class MultiViewViewModel(
                 // happened, explain a stream that cannot play, and retry the others with
                 // a fresh session after a growing pause.
                 player.status.map { it.error to it.isPlaying }.distinctUntilChanged().collect { (error, playing) ->
-                    if (playing) rt.autoRetries = 0
+                    if (playing) {
+                        rt.autoRetries = 0
+                        rt.recoverableFailure = false
+                    }
                     if (error == null || rt.closed) return@collect
                     val failure = localStreamProxy.failureFor(rt.login)
                     when {
-                        failure != null && failure.kind in FINAL_FAILURES ->
+                        failure != null && failure.kind in FINAL_FAILURES -> {
+                            rt.recoverableFailure = false
                             updateInfo(rt.id) { it.copy(message = failure.message()) }
+                        }
                         rt.autoRetries < AUTO_RETRY_DELAYS_MS.size -> {
+                            val pausedAt = System.currentTimeMillis()
                             delay(AUTO_RETRY_DELAYS_MS[rt.autoRetries])
+                            // Restarted meanwhile (the network came back): that start is the retry.
+                            if (rt.lastStartMs >= pausedAt) return@collect
                             rt.autoRetries++
                             playableStreamCache.invalidate(rt.login)
                             rt.watchdog.reset()
                             if (!rt.closed) startPlayback(rt)
                         }
-                        else -> updateInfo(rt.id) {
-                            it.copy(message = (failure ?: Failure(FailureKind.UNKNOWN, error)).message())
+                        else -> {
+                            // Retries ran out: the network coming back may still clear it.
+                            rt.recoverableFailure = true
+                            updateInfo(rt.id) {
+                                it.copy(message = (failure ?: Failure(FailureKind.UNKNOWN, error)).message())
+                            }
                         }
                     }
                 }
@@ -658,6 +712,7 @@ class MultiViewViewModel(
         synchronized(lock) {
             if (rt.closed) return
             rt.playingHeight = height
+            rt.lastStartMs = System.currentTimeMillis()
             player.play(LocalStreamProxy.tileStreamUrl(rt.login, height), lowLatency = lowLatency)
         }
         applyAudio()
