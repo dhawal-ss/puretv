@@ -7,6 +7,33 @@ import kotlin.test.assertTrue
 
 class PlaybackStallWatchdogTest {
     @Test
+    fun aStreamThatPlaysWhileStillReportingBufferingIsNotRestarted() {
+        // Low latency with held prefetch segments keeps libVLC just under its buffer
+        // target, so it can say "buffering" for minutes while its clock runs.
+        val watchdog = PlaybackStallWatchdog()
+        var position = 0L
+        var now = 0L
+        while (now <= 120_000) {
+            val status = PlayerStatus(isPlaying = true, isBuffering = true, positionMs = position)
+            assertFalse(watchdog.sample(status, now), "restarted a playing stream at $now ms")
+            now += 2_000
+            position += 2_000
+        }
+    }
+
+    @Test
+    fun aStreamWhoseClockNeverMovesIsStillRestartedAtStartup() {
+        val watchdog = PlaybackStallWatchdog()
+        val stuck = PlayerStatus(isPlaying = true, isBuffering = true, positionMs = 0)
+        var now = 0L
+        while (now < PlaybackStallWatchdog.DEFAULT_STARTUP_THRESHOLD_MS) {
+            assertFalse(watchdog.sample(stuck, now))
+            now += 2_000
+        }
+        assertTrue(watchdog.sample(stuck, now))
+    }
+
+    @Test
     fun requestsRecoveryAfterPlayingClockStopsForThreshold() {
         val watchdog = PlaybackStallWatchdog(stallThresholdMs = 15_000)
         assertFalse(watchdog.sample(PlayerStatus(isPlaying = true, positionMs = 9_000), nowMs = 0))

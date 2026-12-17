@@ -60,6 +60,7 @@ import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.model.PlaybackBackend
 import com.puretv.twitch.core.model.UpscalingMode
 import com.puretv.twitch.core.perf.StreamOpenTiming
+import com.puretv.twitch.core.perf.TimingLog
 import com.puretv.twitch.core.stream.PlayableStreamCache
 import com.puretv.twitch.core.stream.LiveLatency
 import com.puretv.twitch.desktop.data.HistoryWriter
@@ -899,6 +900,7 @@ class StreamViewModel(
                         // start is the retry, and a second one would only cut it short.
                         if (lastStartMs >= pausedAt) return@collect
                         autoRetries++
+                        TimingLog.log("stream.restart", 0, "$channelLogin retry")
                         // Read again after the pause: a quality picked meanwhile is the
                         // one to retry, and a stream that recovered needs no restart.
                         val latest = _state.value.playableUrl ?: return@collect
@@ -943,6 +945,7 @@ class StreamViewModel(
                 val now = System.currentTimeMillis()
                 if (playbackStallWatchdog.sample(vlcPlayer.status.value, now, localStreamProxy.adHoldActivityMs(channelLogin))) {
                     // A stalled session should not be reused: mint a fresh one.
+                    TimingLog.log("stream.restart", 0, "$channelLogin watchdog")
                     playableStreamCache.invalidate(channelLogin)
                     startPlayback(url)
                 }
@@ -1042,6 +1045,7 @@ class StreamViewModel(
         // A stream that cannot play (offline, restricted) keeps its explanation.
         if (_state.value.fatalError != null && !recoverableFailure.value) return
         autoRetries = 0
+        TimingLog.log("stream.restart", 0, "$channelLogin network")
         _state.update { it.copy(fatalError = null) }
         recoverableFailure.value = false
         playableStreamCache.invalidate(channelLogin)

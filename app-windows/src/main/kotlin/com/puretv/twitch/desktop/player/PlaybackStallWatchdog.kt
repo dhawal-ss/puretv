@@ -82,19 +82,28 @@ internal class PlaybackStallWatchdog(
             reset()
             return false
         }
+        // Any movement of the clock means the stream got going, even while the player
+        // still says it is buffering: a low-latency stream can sit just under its
+        // buffer target for minutes and play fine. The startup check is only for a
+        // stream whose clock never moved.
+        val previousPosition = lastPositionMs
+        val moved = previousPosition != null && status.positionMs != previousPosition
+        if (moved) {
+            hasObservedProgress = true
+            bufferingSinceMs = null
+        }
         if (!hasObservedProgress && startedStalled(status, nowMs, holdActivityMs)) {
             // Give the restarted player a full startup window of its own.
             bufferingSinceMs = nowMs
             return true
         }
-        if (!status.isPlaying) return false
+        if (!status.isPlaying) {
+            lastPositionMs = status.positionMs
+            if (moved) lastProgressAtMs = nowMs
+            return false
+        }
 
-        val previousPosition = lastPositionMs
-        if (previousPosition == null || status.positionMs != previousPosition) {
-            if (previousPosition != null) {
-                hasObservedProgress = true
-                bufferingSinceMs = null
-            }
+        if (previousPosition == null || moved) {
             lastPositionMs = status.positionMs
             lastProgressAtMs = nowMs
             return false
