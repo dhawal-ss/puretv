@@ -7,6 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.puretv.twitch.core.playback.LeftFor
+import com.puretv.twitch.core.playback.LiveDock
+import com.puretv.twitch.core.playback.LiveDockState
+import com.puretv.twitch.core.playback.LiveDockStep
+import com.puretv.twitch.core.playback.SurfaceOwner
 import com.puretv.twitch.desktop.player.MpvPlayer
 import com.puretv.twitch.desktop.player.SharedVideoSurface
 import com.puretv.twitch.desktop.player.WindowPlayback
@@ -125,7 +130,7 @@ internal class LivePlayerHost<S : Any>(
     private fun apply(step: LiveDockStep, publishNow: Boolean = true) {
         val old = session
         // Started before the old one ends, so the old one's stop cannot reach the new stream.
-        if (step.start != null) session = ops.start(step.start)
+        step.start?.let { session = ops.start(it) }
         dock = step.state
         if (step.end != null) {
             if (step.start == null) session = null
