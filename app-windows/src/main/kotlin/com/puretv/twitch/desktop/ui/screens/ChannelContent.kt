@@ -55,6 +55,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.core.model.ChannelInfo
+import com.puretv.twitch.core.model.ClipInfo
+import com.puretv.twitch.core.model.ClipPeriod
+import com.puretv.twitch.core.model.formatClipDuration
+import com.puretv.twitch.core.clips.ClipListState
+import com.puretv.twitch.desktop.ui.ClipListViewModel
+import com.puretv.twitch.desktop.ui.components.SegmentedToggle
+import androidx.compose.foundation.layout.aspectRatio
 import com.puretv.twitch.core.model.VideoInfo
 import com.puretv.twitch.core.model.VideoType
 import com.puretv.twitch.core.vod.VodFormat
@@ -115,6 +122,7 @@ fun ChannelContent(
     channelLogin: String,
     onWatch: () -> Unit,
     onPlayVod: (VodLaunch) -> Unit,
+    onPlayClip: (ClipInfo) -> Unit = {},
     onBack: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
 ) {
@@ -164,72 +172,130 @@ fun ChannelContent(
     val inline = vodState?.videos?.take(INLINE_VODS).orEmpty()
     val lazyVods = vodState?.videos?.drop(INLINE_VODS).orEmpty()
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), state = listState) {
-        // The content pane itself is clipped to PureTvTheme.shapes.paneShape, and
-        // this banner sits flush at its top edge, so the top corners round for
-        // free; the banner's own bottom edge is a plain cut, mid-scroll.
-        item(key = "banner") {
-            Box(modifier = Modifier.fillMaxWidth().height(240.dp)) {
-                CoverImage(imageUrl = bannerUrl, seed = seed, contentDescription = displayName, modifier = Modifier.fillMaxSize())
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(0f to c.surface.copy(alpha = 0f), 0.6f to c.surface.copy(alpha = 0.5f), 1f to c.surface),
-                    ),
-                )
-                ExpressiveIconButton(
-                    icon = ExpressiveIcons.Back,
-                    contentDescription = "Back",
-                    onClick = onBack,
-                    style = ExpressiveButtonStyle.Tonal,
-                    modifier = Modifier.align(Alignment.TopStart).padding(20.dp),
-                )
-            }
+    // Past broadcasts or clips, under one heading. Clips load the first time their tab
+    // is shown, so a page opened only to press Watch asks Twitch for none.
+    var section by remember(channelLogin) { mutableStateOf(ChannelSection.VIDEOS) }
+    val clips = channel?.id?.let { userId -> rememberChannelClips(koin, userId, channelLogin, onPlayClip) }
+    val clipState = clips?.vm?.state?.collectAsState()?.value
+    LaunchedEffect(section, clips) { if (section == ChannelSection.CLIPS) clips?.vm?.start() }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // The clip grid fills the column beside the stats panel; as many cards as fit at
+        // a readable size, never fewer than two.
+        val clipColumns = clipColumnsFor(maxWidth - 64.dp - STATS_PANEL_WIDTH - 16.dp)
+        // Rows of cards, so the grid pages lazily inside the page's one LazyColumn (a lazy
+        // grid can't nest in it). The first rows sit beside the stats panel, like the videos.
+        val clipRows = clipState?.clips?.chunked(clipColumns).orEmpty()
+        val inlineClipRows = clipRows.take(INLINE_CLIP_ROWS)
+        val lazyClipRows = clipRows.drop(INLINE_CLIP_ROWS)
+        val sectionSwitch: @Composable () -> Unit = {
+            SegmentedToggle(
+                options = ChannelSection.entries,
+                selected = section,
+                label = { it.label },
+                onSelect = { section = it },
+                height = 40.dp,
+            )
         }
 
-        item(key = "top") {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp)) {
-                IdentityRow(
-                    displayName = displayName,
-                    channel = channel,
-                    isLive = state.isLive,
-                    follow = follow,
-                    bell = bell,
-                    onWatch = onWatch,
-                    onWatchInNewWindow = { openInNewWindow(WindowDestination.Stream(channelLogin)) },
-                )
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        AboutPanel(channel?.description, loading = channel == null && !gaveUpWaiting)
-                        Spacer(Modifier.height(28.dp))
-                        if (vods != null && vodState != null) PastBroadcastsHead(vods, vodState, inline)
-                    }
-                    ChannelStatsPanel(koin = koin, channelLogin = channelLogin)
-                }
-            }
-        }
-
-        if (vods != null) {
-            items(lazyVods, key = { "vod:${it.id}" }) { v ->
-                // Lined up under the column above: the page gutter plus the stats panel's width and gap.
-                Box(Modifier.padding(start = 32.dp, end = 32.dp + STATS_PANEL_WIDTH + 16.dp, top = 8.dp).fadeInOnEnter()) {
-                    vods.Row(v)
-                }
-            }
-        }
-
-        item(key = "footer") {
-            Column(Modifier.padding(horizontal = 32.dp)) {
-                if (vodState?.cursor != null && vods != null) {
-                    Spacer(Modifier.height(12.dp))
-                    ExpressiveButton(
-                        text = if (vodState.loading) "Loading…" else "Load more",
-                        onClick = vods.vm::loadMore,
-                        style = ExpressiveButtonStyle.Outlined,
-                        enabled = !vodState.loading,
+        LazyColumn(modifier = Modifier.fillMaxSize(), state = listState) {
+            // The content pane itself is clipped to PureTvTheme.shapes.paneShape, and
+            // this banner sits flush at its top edge, so the top corners round for
+            // free; the banner's own bottom edge is a plain cut, mid-scroll.
+            item(key = "banner") {
+                Box(modifier = Modifier.fillMaxWidth().height(240.dp)) {
+                    CoverImage(imageUrl = bannerUrl, seed = seed, contentDescription = displayName, modifier = Modifier.fillMaxSize())
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(0f to c.surface.copy(alpha = 0f), 0.6f to c.surface.copy(alpha = 0.5f), 1f to c.surface),
+                        ),
+                    )
+                    ExpressiveIconButton(
+                        icon = ExpressiveIcons.Back,
+                        contentDescription = "Back",
+                        onClick = onBack,
+                        style = ExpressiveButtonStyle.Tonal,
+                        modifier = Modifier.align(Alignment.TopStart).padding(20.dp),
                     )
                 }
-                Spacer(Modifier.height(40.dp))
+            }
+
+            item(key = "top") {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp)) {
+                    IdentityRow(
+                        displayName = displayName,
+                        channel = channel,
+                        isLive = state.isLive,
+                        follow = follow,
+                        bell = bell,
+                        onWatch = onWatch,
+                        onWatchInNewWindow = { openInNewWindow(WindowDestination.Stream(channelLogin)) },
+                    )
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            AboutPanel(channel?.description, loading = channel == null && !gaveUpWaiting)
+                            Spacer(Modifier.height(28.dp))
+                            when (section) {
+                                ChannelSection.VIDEOS ->
+                                    if (vods != null && vodState != null) PastBroadcastsHead(vods, vodState, inline, sectionSwitch)
+                                ChannelSection.CLIPS ->
+                                    if (clips != null && clipState != null) ClipsHead(clips, clipState, inlineClipRows, clipColumns, sectionSwitch)
+                            }
+                        }
+                        ChannelStatsPanel(koin = koin, channelLogin = channelLogin)
+                    }
+                }
+            }
+
+            if (section == ChannelSection.VIDEOS && vods != null) {
+                items(lazyVods, key = { "vod:${it.id}" }) { v ->
+                    // Lined up under the column above: the page gutter plus the stats panel's width and gap.
+                    Box(Modifier.padding(start = 32.dp, end = 32.dp + STATS_PANEL_WIDTH + 16.dp, top = 8.dp).fadeInOnEnter()) {
+                        vods.Row(v)
+                    }
+                }
+            }
+            if (section == ChannelSection.CLIPS && clips != null) {
+                // Keyed by the row's first clip: the list never repeats a clip, so no two rows share one.
+                items(lazyClipRows, key = { row -> "cliprow:${row.first().slug}" }) { row ->
+                    Box(Modifier.padding(start = 32.dp, end = 32.dp + STATS_PANEL_WIDTH + 16.dp, top = 16.dp).fadeInOnEnter()) {
+                        ClipGridRow(clips, row, clipColumns)
+                    }
+                }
+            }
+
+            item(key = "footer") {
+                Column(Modifier.padding(horizontal = 32.dp)) {
+                    if (section == ChannelSection.VIDEOS && vodState?.cursor != null && vods != null) {
+                        Spacer(Modifier.height(12.dp))
+                        ExpressiveButton(
+                            text = if (vodState.loading) "Loading…" else "Load more",
+                            onClick = vods.vm::loadMore,
+                            style = ExpressiveButtonStyle.Outlined,
+                            enabled = !vodState.loading,
+                        )
+                    }
+                    if (section == ChannelSection.CLIPS && clips != null && clipState != null && clipState.clips.isNotEmpty()) {
+                        when {
+                            // A later page failed: the clips shown stay, with a way to ask again.
+                            clipState.failed -> {
+                                Spacer(Modifier.height(16.dp))
+                                ExpressiveButton(text = "Couldn't load more clips. Try again", onClick = clips.vm.list::retry, style = ExpressiveButtonStyle.Outlined)
+                            }
+                            clipState.cursor != null -> {
+                                Spacer(Modifier.height(16.dp))
+                                ExpressiveButton(
+                                    text = if (clipState.loading) "Loading…" else "Load more",
+                                    onClick = clips.vm.list::loadMore,
+                                    style = ExpressiveButtonStyle.Outlined,
+                                    enabled = !clipState.loading,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(40.dp))
+                }
             }
         }
     }
@@ -480,10 +546,15 @@ private fun rememberPastBroadcasts(koin: Koin, userId: String, channelLogin: Str
 
 /** The heading, filters and state line of the videos, then the first [inline] rows. */
 @Composable
-private fun PastBroadcastsHead(list: PastBroadcasts, state: VodListState, inline: List<VideoInfo>) {
+private fun PastBroadcastsHead(
+    list: PastBroadcasts,
+    state: VodListState,
+    inline: List<VideoInfo>,
+    sectionSwitch: @Composable () -> Unit,
+) {
     val c = PureTvTheme.colors
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text("Past broadcasts", style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
+        SectionHeadingRow("Past broadcasts", sectionSwitch)
         AnimatedReveal(list.note) { Text(it, style = PureTvType.data, color = c.primary) }
         Spacer(Modifier.height(14.dp))
         ExpressiveChipRow(
@@ -628,4 +699,171 @@ private fun vodFilterLabel(type: VideoType?): String = when (type) {
     VideoType.UPLOAD -> "Uploads"
     // VOD_FILTERS never offers this, but the ViewModel's filter type includes it.
     VideoType.UNKNOWN -> "All"
+}
+
+/** The two lists under a channel's About panel. */
+private enum class ChannelSection(val label: String) { VIDEOS("Videos"), CLIPS("Clips") }
+
+/** The section's heading with the Videos / Clips switch at its end. */
+@Composable
+private fun SectionHeadingRow(title: String, sectionSwitch: @Composable () -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.headlineMedium, color = PureTvTheme.colors.onSurface, modifier = Modifier.weight(1f))
+        sectionSwitch()
+    }
+}
+
+/** How many rows of clips sit beside the stats panel before the rest become lazy rows. */
+private const val INLINE_CLIP_ROWS = 2
+
+/** The narrowest a clip card gets before the grid drops a column. */
+private val CLIP_CARD_MIN_WIDTH = 240.dp
+
+/** Columns of clip cards for a column [width] wide: as many as fit at [CLIP_CARD_MIN_WIDTH], from two to five. */
+internal fun clipColumnsFor(width: androidx.compose.ui.unit.Dp): Int =
+    (((width + CLIP_GRID_GAP) / (CLIP_CARD_MIN_WIDTH + CLIP_GRID_GAP)).toInt()).coerceIn(2, 5)
+
+private val CLIP_GRID_GAP = 16.dp
+
+/** A channel's clips: the list's view model and what its cards need. */
+@Stable
+private class ChannelClips(val vm: ClipListViewModel, val onPlayClip: (ClipInfo) -> Unit)
+
+@Composable
+private fun rememberChannelClips(koin: Koin, userId: String, channelLogin: String, onPlayClip: (ClipInfo) -> Unit): ChannelClips {
+    val vm = rememberDesktopViewModel("clips:$userId") { koin.get<ClipListViewModel> { parametersOf(userId, channelLogin) } }
+    val latestPlay by rememberUpdatedState(onPlayClip)
+    return remember(vm) { ChannelClips(vm) { latestPlay(it) } }
+}
+
+/** The clips' heading, period chips and state line, then the first [rows] of the grid. */
+@Composable
+private fun ClipsHead(
+    clips: ChannelClips,
+    state: ClipListState,
+    rows: List<List<ClipInfo>>,
+    columns: Int,
+    sectionSwitch: @Composable () -> Unit,
+) {
+    val c = PureTvTheme.colors
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SectionHeadingRow("Clips", sectionSwitch)
+        Spacer(Modifier.height(14.dp))
+        ExpressiveChipRow(
+            options = ClipPeriod.entries,
+            selected = state.period,
+            label = { it.label },
+            onSelect = clips.vm.list::setPeriod,
+        )
+        Spacer(Modifier.height(16.dp))
+        // Eases to its new height as a period's first page lands, as the videos do.
+        Column(modifier = Modifier.fillMaxWidth().animateContentSize(PureTvMotion.resize())) {
+            when {
+                state.failed && state.clips.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Couldn't load clips.", style = PureTvType.data, color = c.outline, modifier = Modifier.fadeInOnEnter())
+                    ExpressiveButton(text = "Try again", onClick = clips.vm.list::retry, style = ExpressiveButtonStyle.Outlined, size = ExpressiveButtonSize.Small)
+                }
+                state.isEmpty -> Text(
+                    if (state.period == ClipPeriod.ALL_TIME) "No clips yet." else "No clips in the ${state.period.label.lowercase()}.",
+                    style = PureTvType.data,
+                    color = c.outline,
+                    modifier = Modifier.fadeInOnEnter(),
+                )
+                state.clips.isEmpty() -> ClipGridSkeletons(columns)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                rows.forEach { row ->
+                    key(row.first().slug) { ClipGridRow(clips, row, columns, Modifier.fadeInOnEnter()) }
+                }
+            }
+        }
+    }
+}
+
+/** One row of the grid; a short last row keeps the cards their full width. */
+@Composable
+private fun ClipGridRow(clips: ChannelClips, row: List<ClipInfo>, columns: Int, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CLIP_GRID_GAP)) {
+        row.forEach { clip -> ClipCard(clip, onPlay = clips.onPlayClip, modifier = Modifier.weight(1f)) }
+        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+    }
+}
+
+/**
+ * A clip card, built like the stream and video cards: 16:9 art in a tonal card with
+ * the duration chip the video rows use, then the title, views and who clipped it.
+ * Ctrl-click and middle-click open it in a new window, as videos do.
+ */
+@Composable
+private fun ClipCard(clip: ClipInfo, onPlay: (ClipInfo) -> Unit, modifier: Modifier = Modifier) {
+    val c = PureTvTheme.colors
+    val shapes = PureTvTheme.shapes
+    val windowInfo = LocalWindowInfo.current
+    val inNewWindow = WindowDestination.Clip(clip)
+    ExpressiveCard(
+        onClick = {
+            if (ShortcutKey.isHeld(windowInfo.keyboardModifiers)) openInNewWindow(inNewWindow) else onPlay(clip)
+        },
+        modifier = modifier.contextMenu(
+            actions = { listOf(MenuAction("Open in new window") { openInNewWindow(inNewWindow) }) },
+            onMiddleClick = { openInNewWindow(inNewWindow) },
+        ),
+    ) {
+        Column {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shapes.thumbShape)) {
+                CoverImage(imageUrl = clip.thumbnailUrl, seed = clip.slug, contentDescription = clip.title, modifier = Modifier.fillMaxSize())
+                Text(
+                    formatClipDuration(clip.durationSeconds),
+                    style = PureTvType.dataSmall,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .clip(shapes.pillShape)
+                        .background(Color.Black.copy(alpha = 0.6f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+            Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 12.dp, bottom = 6.dp)) {
+                Text(
+                    clip.title.ifBlank { "Untitled clip" },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    listOfNotNull(
+                        "${formatViewerCount(clip.viewCount)} views",
+                        clip.creatorName.takeIf { it.isNotBlank() }?.let { "by $it" },
+                    ).joinToString("  ·  "),
+                    style = PureTvType.data,
+                    color = c.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (clip.gameName.isNotBlank()) {
+                    Text(clip.gameName, style = MaterialTheme.typography.bodyMedium, color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** A row of placeholders the shape of [ClipCard], while a period's first page loads. */
+@Composable
+private fun ClipGridSkeletons(columns: Int) {
+    val shapes = PureTvTheme.shapes
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CLIP_GRID_GAP)) {
+        repeat(columns) {
+            Column(Modifier.weight(1f).clip(shapes.cardShape).background(PureTvTheme.colors.surfaceLow).padding(10.dp)) {
+                Skeleton(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shapes.thumbShape))
+                Spacer(Modifier.height(12.dp))
+                Skeleton(Modifier.fillMaxWidth(0.8f).height(16.dp).clip(shapes.smShape))
+                Spacer(Modifier.height(8.dp))
+                Skeleton(Modifier.fillMaxWidth(0.5f).height(12.dp).clip(shapes.smShape))
+            }
+        }
+    }
 }

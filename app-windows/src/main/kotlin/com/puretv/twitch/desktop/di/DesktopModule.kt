@@ -358,9 +358,10 @@ val desktopModule = module {
     // resolving the broadcaster's own userId/login via GET /users).
     factory { LoginViewModel(get(), get(), get(), get(), get()) }
     factory { (userId: String) -> VodListViewModel(userId, get()) }
+    factory { (userId: String, login: String) -> com.puretv.twitch.desktop.ui.ClipListViewModel(userId, login, get()) }
     factory { params ->
         val playback = params.getOrNull<WindowPlayback>() ?: get<WindowPlayback>()
-        VodPlayerViewModel(params.get<VodLaunch>(), playback.player, get(), get(), get(), playback.playTicket, historyWriter = get())
+        VodPlayerViewModel(params.get<VodLaunch>(), playback.player, get(), get(), get(), playback.playTicket, historyWriter = get(), clips = get())
     }
     factory { params ->
         val playback = params.getOrNull<WindowPlayback>() ?: get<WindowPlayback>()

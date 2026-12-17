@@ -1,5 +1,7 @@
 package com.puretv.twitch.desktop.ui
 
+import com.puretv.twitch.core.model.ClipInfo
+
 /**
  * Where a PureTV window can be told to go: the vocabulary of "open in a new window" and
  * of the go-live toast. Kept apart from the private routes of [App] so other parts of the
@@ -25,6 +27,9 @@ sealed interface WindowDestination {
         val startMs: Long? = null,
     ) : WindowDestination
 
+    /** A clip playing, in the video player's clip mode. */
+    data class Clip(val clip: ClipInfo) : WindowDestination
+
     /** A category's page; [name] is shown as its title while it loads. */
     data class Category(val id: String, val name: String = "") : WindowDestination
 
@@ -41,7 +46,8 @@ internal data class StartScreen(
 )
 
 /** True for the destinations that start a video player, which count toward the player cap. */
-fun WindowDestination.startsPlayer(): Boolean = this is WindowDestination.Stream || this is WindowDestination.Vod
+fun WindowDestination.startsPlayer(): Boolean =
+    this is WindowDestination.Stream || this is WindowDestination.Vod || this is WindowDestination.Clip
 
 /**
  * The tab and screen a window shows for this destination. Anything that names nothing
@@ -57,6 +63,9 @@ internal fun WindowDestination.toStartScreen(): StartScreen = when (this) {
             Destination.HOME,
             Route.Vod(VodLaunch(videoId.trim(), channelLogin.trim().lowercase(), title, thumbnailUrl, startMs?.coerceAtLeast(0))),
         )
+    is WindowDestination.Clip ->
+        if (clip.slug.isBlank()) StartScreen(Destination.HOME, Route.Top)
+        else StartScreen(Destination.HOME, Route.Vod(VodLaunch.forClip(clip)))
     is WindowDestination.Category ->
         if (id.isBlank()) StartScreen(Destination.BROWSE, Route.Top)
         else StartScreen(Destination.BROWSE, Route.Category(id.trim(), name.ifBlank { "Category" }))

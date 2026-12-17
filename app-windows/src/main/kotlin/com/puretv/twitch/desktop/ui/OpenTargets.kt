@@ -18,6 +18,8 @@ internal fun OpenTarget.toRoute(): Route? = when (this) {
             startMs = startSeconds.coerceAtLeast(0) * 1000,
         ),
     )
+    // Clips play in the VOD player, in its clip mode.
+    is OpenTarget.Clip -> Route.Vod(VodLaunch.forClip(clip))
     is OpenTarget.Unavailable -> null
 }
 
@@ -35,5 +37,6 @@ fun OpenTarget.toWindowDestination(): WindowDestination? = when (this) {
         thumbnailUrl = video.thumbnailUrl,
         startMs = startSeconds.coerceAtLeast(0) * 1000,
     )
+    is OpenTarget.Clip -> WindowDestination.Clip(clip)
     is OpenTarget.Unavailable -> null
 }

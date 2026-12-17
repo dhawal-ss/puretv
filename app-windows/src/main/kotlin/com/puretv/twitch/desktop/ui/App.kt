@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -648,18 +649,24 @@ fun App(
                                     sleep = sleep,
                                     onRequestSignIn = { goTab(Destination.ACCOUNT) },
                                 )
-                                is Route.Vod -> VodPlayerContent(
-                                    koin = koin,
-                                    launch = r.launch,
-                                    onBack = { goBack(Route.Channel(r.launch.channelLogin)) },
-                                    onOpenChannel = { openChannelFromPlayer(r.launch.channelLogin) },
-                                )
+                                // Keyed by what plays, so a clip's "Watch full video" (one Vod route to
+                                // another) builds a fresh screen rather than one holding the clip's handlers.
+                                is Route.Vod -> key(r.launch.playerKey) {
+                                    VodPlayerContent(
+                                        koin = koin,
+                                        launch = r.launch,
+                                        onBack = { goBack(Route.Channel(r.launch.channelLogin)) },
+                                        onOpenChannel = { openChannelFromPlayer(r.launch.channelLogin) },
+                                        onWatchVod = { launch -> go(Route.Vod(launch)) },
+                                    )
+                                }
                                 is Route.Channel -> RouteTransition(routeKey, direction) {
                                     ChannelContent(
                                         koin = koin,
                                         channelLogin = r.login,
                                         onWatch = { go(Route.Stream(r.login)) },
                                         onPlayVod = { launch -> go(Route.Vod(launch)) },
+                                        onPlayClip = { clip -> go(Route.Vod(VodLaunch.forClip(clip))) },
                                         onBack = { goBack(Route.Top) },
                                     )
                                 }

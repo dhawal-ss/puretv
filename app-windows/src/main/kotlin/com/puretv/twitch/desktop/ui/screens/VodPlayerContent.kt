@@ -72,6 +72,11 @@ import com.puretv.twitch.desktop.ui.LocalWindowPlayback
 import com.puretv.twitch.desktop.player.WindowPlayback
 import com.puretv.twitch.desktop.ui.VodChatViewModel
 import com.puretv.twitch.desktop.ui.VodLaunch
+import com.puretv.twitch.desktop.ui.clipByline
+import com.puretv.twitch.desktop.ui.fullVideoLaunch
+import com.puretv.twitch.core.model.ClipInfo
+import com.puretv.twitch.desktop.ui.components.CoverImage
+import com.puretv.twitch.desktop.ui.theme.fadeInOnEnter
 import com.puretv.twitch.desktop.ui.VodPlayerViewModel
 import com.puretv.twitch.desktop.ui.components.PlayerGate
 import com.puretv.twitch.desktop.ui.components.PlayerOverlayContent
@@ -126,10 +131,17 @@ private const val SeekStepLargeMs = 30_000L
  *   Esc    exit immersive         Left/Right skip 10s (Shift: 30s)
  */
 @Composable
-fun VodPlayerContent(koin: Koin, launch: VodLaunch, onBack: () -> Unit, onOpenChannel: () -> Unit = {}) {
+fun VodPlayerContent(
+    koin: Koin,
+    launch: VodLaunch,
+    onBack: () -> Unit,
+    onOpenChannel: () -> Unit = {},
+    // A clip's "Watch full video at this moment": its broadcast, from where the clip starts.
+    onWatchVod: (VodLaunch) -> Unit = {},
+) {
     val windowPlayback = LocalWindowPlayback.current ?: remember { koin.get<WindowPlayback>() }
     // Never wait for the player on the UI thread (see PlayerGate).
-    PlayerGate(windowPlayback, onBack) { VodPlayerScreen(koin, launch, windowPlayback, onBack, onOpenChannel) }
+    PlayerGate(windowPlayback, onBack) { VodPlayerScreen(koin, launch, windowPlayback, onBack, onOpenChannel, onWatchVod) }
 }
 
 @Composable
@@ -139,8 +151,12 @@ private fun VodPlayerScreen(
     windowPlayback: WindowPlayback,
     onBack: () -> Unit,
     onOpenChannel: () -> Unit,
+    onWatchVod: (VodLaunch) -> Unit,
 ) {
-    val viewModel = rememberDesktopViewModel(launch.vodId) { koin.get<VodPlayerViewModel> { parametersOf(launch, windowPlayback) } }
+    // A clip plays here in clip mode: no chat replay, multi-stream or pop out (those are
+    // a broadcast's), and an end card in place of the last frame.
+    val clip = launch.clip
+    val viewModel = rememberDesktopViewModel(launch.playerKey) { koin.get<VodPlayerViewModel> { parametersOf(launch, windowPlayback) } }
     val state by viewModel.state.collectAsState()
     // Only the error branch below reads `status` at this level; the position slider
     // lives in VodControls, which collects the full status itself. Project away the
@@ -152,8 +168,12 @@ private fun VodPlayerScreen(
             .map { it.copy(positionMs = 0L, durationMs = 0L) }
             .distinctUntilChanged()
     }.collectAsState(initial = viewModel.status.value.copy(positionMs = 0L, durationMs = 0L))
-    val chatViewModel = rememberDesktopViewModel(launch.vodId) { koin.get<VodChatViewModel> { parametersOf(launch.vodId, launch.channelLogin, windowPlayback) } }
-    val chatMessages by chatViewModel.messages.collectAsState()
+    val chatViewModel = if (clip == null) {
+        rememberDesktopViewModel(launch.vodId) { koin.get<VodChatViewModel> { parametersOf(launch.vodId, launch.channelLogin, windowPlayback) } }
+    } else {
+        null
+    }
+    val chatMessages = chatViewModel?.messages?.collectAsState()?.value.orEmpty()
     val settingsStore = remember { koin.get<DesktopSettingsStore>() }
     val playerProvider = remember { koin.get<DesktopPlayerProvider>() }
     val appSettings by settingsStore.settings.collectAsState()
@@ -238,7 +258,11 @@ private fun VodPlayerScreen(
             when (action) {
                 ShortcutAction.ToggleFullscreen -> shell.toggleFullscreen()
                 ShortcutAction.ToggleTheater -> shell.setPlayerMode(if (m == PlayerMode.THEATER) PlayerMode.DEFAULT else PlayerMode.THEATER)
-                ShortcutAction.ToggleChat -> shell.toggleChat()
+                ShortcutAction.ToggleChat -> {
+                    // A clip has no chat replay to show; the key is left alone.
+                    if (clip != null) return@KeyEventDispatcher false
+                    shell.toggleChat()
+                }
                 ShortcutAction.TogglePlayPause -> viewModel.togglePlayPause()
                 ShortcutAction.ExitImmersive -> shell.exitImmersive()
                 // A: even out loud and quiet audio, as on the live player.
@@ -277,10 +301,14 @@ private fun VodPlayerScreen(
     val topBar: @Composable (Boolean) -> Unit = { floating ->
         VodTopBar(
             mode = mode,
-            title = launch.title.ifBlank { "Past broadcast" },
-            channelLogin = note ?: launch.channelLogin,
+            title = when {
+                clip != null -> clip.title.ifBlank { "Clip" }
+                else -> launch.title.ifBlank { state.videoTitle ?: "Past broadcast" }
+            },
+            channelLogin = note ?: clip?.let(::clipByline) ?: launch.channelLogin,
             // While a note stands in for the channel line it is a message, not a link.
             onOpenChannel = onOpenChannel.takeIf { note == null && launch.channelLogin.isNotBlank() },
+            broadcastActions = clip == null,
             onAddToMulti = {
                 val outcome = multiSession.addVod(launch.toTileSource(viewModel.status.value.positionMs))
                 if (outcome == AddOutcome.Full) note = outcome.note(popped = false)
@@ -429,6 +457,13 @@ private fun VodPlayerScreen(
                         // Self-clears on recovery (file-loaded/playing resets error).
                         status.error != null && !status.isPlaying && !status.isBuffering ->
                             Text(status.error!!, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp))
+                        // The clip ended: the card takes the video's place (nothing Compose draws can sit
+                        // over the native surface), offering it again or the broadcast it came from.
+                        clip != null && state.clipEnded -> ClipEndCard(
+                            clip = clip,
+                            onReplay = { viewModel.replayClip() },
+                            onWatchVod = clip.fullVideoLaunch()?.let { full -> { onWatchVod(full) } },
+                        )
                         state.error != null ->
                             Text(state.error!!, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp))
                         else -> VlcPlayerView(
@@ -457,7 +492,7 @@ private fun VodPlayerScreen(
 
             // The live screen's chat column: its width, handle and motion, and its list
             // (read only: a replay has nothing to click through to).
-            ChatSidePanel(open = isChatOpen, width = chatWidth, gap = 8.dp) { panelModifier ->
+            ChatSidePanel(open = isChatOpen && clip == null, width = chatWidth, gap = 8.dp) { panelModifier ->
                 Box(panelModifier.clip(PlayerCardShape).background(c.surfaceContainer)) {
                     ChatMessageList(messages = chatMessages, actions = null, modifier = Modifier.fillMaxSize())
                 }
@@ -473,6 +508,8 @@ private fun VodTopBar(
     channelLogin: String,
     onOpenChannel: (() -> Unit)?,
     isChatOpen: Boolean,
+    // Multi-stream, pop out and chat belong to a broadcast; a clip shows none of them.
+    broadcastActions: Boolean = true,
     onBack: () -> Unit,
     onAddToMulti: () -> Unit,
     onPopOut: () -> Unit,
@@ -524,25 +561,27 @@ private fun VodTopBar(
                 )
             }
         }
-        ExpressiveIconButton(
-            icon = ExpressiveIcons.Grid,
-            contentDescription = "Add to multi-stream",
-            onClick = onAddToMulti,
-            boxSize = 48.dp,
-        )
-        ExpressiveIconButton(
-            icon = ExpressiveIcons.OpenInNew,
-            contentDescription = "Pop out into its own window",
-            onClick = onPopOut,
-            boxSize = 48.dp,
-        )
-        ExpressiveIconButton(
-            icon = ExpressiveIcons.Chat,
-            contentDescription = "Toggle chat",
-            onClick = onToggleChat,
-            style = if (isChatOpen) ExpressiveButtonStyle.Tonal else ExpressiveButtonStyle.Text,
-            boxSize = 48.dp,
-        )
+        if (broadcastActions) {
+            ExpressiveIconButton(
+                icon = ExpressiveIcons.Grid,
+                contentDescription = "Add to multi-stream",
+                onClick = onAddToMulti,
+                boxSize = 48.dp,
+            )
+            ExpressiveIconButton(
+                icon = ExpressiveIcons.OpenInNew,
+                contentDescription = "Pop out into its own window",
+                onClick = onPopOut,
+                boxSize = 48.dp,
+            )
+            ExpressiveIconButton(
+                icon = ExpressiveIcons.Chat,
+                contentDescription = "Toggle chat",
+                onClick = onToggleChat,
+                style = if (isChatOpen) ExpressiveButtonStyle.Tonal else ExpressiveButtonStyle.Text,
+                boxSize = 48.dp,
+            )
+        }
         ExpressiveIconButton(
             icon = ExpressiveIcons.AspectRatio,
             contentDescription = "Theater mode",
@@ -709,6 +748,52 @@ private fun VodControls(
                         modifier = Modifier.size(24.dp),
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * What a clip shows once it has played through: its thumbnail, dimmed, with Replay and,
+ * when Twitch knows where the clip sits in its broadcast, the way into that broadcast
+ * at that moment. [onWatchVod] is null when there is no such broadcast.
+ */
+@Composable
+private fun ClipEndCard(clip: ClipInfo, onReplay: () -> Unit, onWatchVod: (() -> Unit)?) {
+    val c = PureTvTheme.colors
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CoverImage(imageUrl = clip.thumbnailUrl, seed = clip.slug, contentDescription = null, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)))
+        Column(
+            modifier = Modifier.padding(32.dp).fadeInOnEnter(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                clip.title.ifBlank { "Clip" },
+                style = MaterialTheme.typography.headlineSmall,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ExpressiveButton(
+                    text = "Replay",
+                    onClick = onReplay,
+                    style = ExpressiveButtonStyle.Filled,
+                    icon = ExpressiveIcons.Play,
+                )
+                if (onWatchVod != null) {
+                    ExpressiveButton(
+                        text = "Watch full video at this moment",
+                        onClick = onWatchVod,
+                        style = ExpressiveButtonStyle.Tonal,
+                        icon = ExpressiveIcons.OpenInNew,
+                    )
+                }
+            }
+            if (onWatchVod == null) {
+                Text("The full broadcast isn't available any more.", style = PureTvType.data, color = c.onSurfaceVariant)
             }
         }
     }

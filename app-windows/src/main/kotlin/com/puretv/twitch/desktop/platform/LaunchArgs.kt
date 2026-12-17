@@ -55,8 +55,8 @@ object LaunchArgs {
 
     /**
      * The channel to open: from `--channel` (a login or a link), else from the first bare
-     * argument that is a channel link. A clip link opens its channel, since clips don't
-     * play in PureTV yet.
+     * argument that is a channel link. A clip link gives its channel here, since this
+     * answers "which stream"; [open] plays a bare clip link as the clip itself.
      */
     fun channel(args: Array<String>): String? {
         val i = args.indexOfFirst { it == "--channel" || it.startsWith("--channel=") }
@@ -77,11 +77,11 @@ object LaunchArgs {
 
     private fun hasChannelFlag(args: Array<String>): Boolean = args.any { it == "--channel" || it.startsWith("--channel=") }
 
-    /** [link] as a puretv:// link the running copy parses again; null for a clip that names no channel. */
+    /** [link] as a puretv:// link the running copy parses again. */
     private fun canonical(link: TwitchLink): String? = when (link) {
         is TwitchLink.Channel -> TwitchLinkParser.channelLink(link.login)
         is TwitchLink.Video -> TwitchLinkParser.videoLink(link.id, link.startSeconds)
-        is TwitchLink.Clip -> link.login?.let(TwitchLinkParser::channelLink)
+        is TwitchLink.Clip -> TwitchLinkParser.clipLink(link.slug)
     }
 
     private fun channelOf(link: TwitchLink?): String? = when (link) {

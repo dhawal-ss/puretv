@@ -363,7 +363,7 @@ fun main(args: Array<String>) {
         // opened in the window used last, like a go-live toast. A video opens at the link's
         // time with no resume offer. Nothing is opened for a link that leads nowhere.
         LaunchedEffect(Unit) {
-            val resolver = OpenTargetResolver.from(koinApp.koin.get(), koinApp.koin.get())
+            val resolver = OpenTargetResolver.from(koinApp.koin.get(), koinApp.koin.get(), koinApp.koin.get())
             navRequests.openLink.collect { link ->
                 // The resolver catches its own lookup failures (an offline check that fails opens the channel).
                 val destination = resolver.resolve(link).toWindowDestination() ?: return@collect

@@ -74,9 +74,10 @@ class LaunchArgsTest {
     }
 
     @Test
-    fun `a clip link is handed over as its channel, or not at all`() {
-        assertEquals("link:puretv://channel/forsen", LaunchArgs.request(arrayOf("https://www.twitch.tv/forsen/clip/SomeClip")))
-        // clips.twitch.tv names no channel, and clips do not play yet: just show the window.
-        assertEquals("show", LaunchArgs.request(arrayOf("https://clips.twitch.tv/SomeClip")))
+    fun `a clip link is handed over as a clip, from either host`() {
+        assertEquals("link:puretv://clip/SomeClip", LaunchArgs.request(arrayOf("https://www.twitch.tv/forsen/clip/SomeClip")))
+        assertEquals("link:puretv://clip/SomeClip", LaunchArgs.request(arrayOf("https://clips.twitch.tv/SomeClip")))
+        // The running copy reads it back as the same clip.
+        assertEquals(TwitchLink.Clip("SomeClip", null), LaunchArgs.linkFromRequest("link:puretv://clip/SomeClip"))
     }
 }
