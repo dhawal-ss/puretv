@@ -2,6 +2,8 @@ package com.puretv.twitch.core.stream
 
 import com.puretv.twitch.core.api.HelixApiException
 import com.puretv.twitch.core.api.RateLimitedException
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 
 /**
  * Why something failed, in terms a viewer can act on. Before this, every failure
@@ -9,32 +11,35 @@ import com.puretv.twitch.core.api.RateLimitedException
  * stream looked like a broken app and a Twitch outage sent people restarting
  * their Wi-Fi.
  */
-enum class FailureKind(val title: String, val advice: String) {
-    OFFLINE("This channel is offline", "Check back when they go live."),
-    RESTRICTED(
-        "This stream is restricted",
-        "The channel limits who can watch it, for example to subscribers, and PureTV can't play it.",
-    ),
-    REGION_BLOCKED("Not available where you are", "Twitch blocks this stream in your region."),
-    TWITCH_DOWN("Twitch isn't responding", "Twitch is having trouble right now. Try again in a minute."),
-    RATE_LIMITED("Twitch asked us to slow down", "Wait a minute, then try again."),
-    SESSION_EXPIRED("Your Twitch sign-in expired", "Sign in again to carry on."),
-    NO_INTERNET("Can't reach Twitch", "Check your internet connection, then try again."),
-    UNKNOWN("Something went wrong", "Try again in a moment."),
+enum class FailureKind(private val titleKey: Str, private val adviceKey: Str) {
+    OFFLINE(Str.FailOfflineTitle, Str.FailOfflineAdvice),
+    RESTRICTED(Str.FailRestrictedTitle, Str.FailRestrictedAdvice),
+    REGION_BLOCKED(Str.FailRegionTitle, Str.FailRegionAdvice),
+    TWITCH_DOWN(Str.FailTwitchDownTitle, Str.FailTwitchDownAdvice),
+    RATE_LIMITED(Str.FailRateLimitedTitle, Str.FailRateLimitedAdvice),
+    SESSION_EXPIRED(Str.FailSessionTitle, Str.FailSessionAdvice),
+    NO_INTERNET(Str.FailNoInternetTitle, Str.FailNoInternetAdvice),
+    UNKNOWN(Str.FailUnknownTitle, Str.FailUnknownAdvice),
+    ;
+
+    // Looked up on each read so a message follows the UI language.
+    val title: String get() = tr(titleKey)
+    val advice: String get() = tr(adviceKey)
 }
 
 /** A classified failure plus the raw detail, which stays useful for logs and diagnostics. */
 data class Failure(val kind: FailureKind, val detail: String) {
     /** One line for a list screen: "Couldn't load categories. Twitch isn't responding. Try again in a minute." */
-    fun sentence(context: String): String = "$context. ${reason()}"
+    fun sentence(context: String): String = tr(Str.FailSentence, "context" to context, "reason" to reason())
 
     /** A full message for a player screen: what happened, then what to do. */
-    fun message(): String = "${kind.title}. ${kind.advice}"
+    fun message(): String = tr(Str.FailTitleAdvice, "title" to kind.title, "advice" to kind.advice)
 
     /** The cause and what to do, without a context prefix. */
     fun reason(): String = when (kind) {
         FailureKind.UNKNOWN -> kind.advice
-        else -> "${kind.title}. ${kind.advice}"
+        else -> tr(Str.FailTitleAdvice, "title" to kind.title, "advice" to kind.advice)
+
     }
 }
 

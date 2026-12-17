@@ -1,5 +1,8 @@
 package com.puretv.twitch.core.model
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+
 /**
  * A clip on a channel. Helix and anonymous GQL describe clips slightly
  * differently; both are mapped into this so the screens never care which one
@@ -41,10 +44,13 @@ data class ClipPage(val clips: List<ClipInfo>, val cursor: String?)
  * whichever window is asked for, so "top clips this week" and "top clips ever"
  * are different lists rather than one list filtered.
  */
-enum class ClipPeriod(val label: String, val days: Int?) {
-    LAST_7_DAYS("Last 7 days", 7),
-    LAST_30_DAYS("Last 30 days", 30),
-    ALL_TIME("All time", null);
+enum class ClipPeriod(private val labelKey: Str, val days: Int?) {
+    LAST_7_DAYS(Str.ClipPeriod7Days, 7),
+    LAST_30_DAYS(Str.ClipPeriod30Days, 30),
+    ALL_TIME(Str.ClipPeriodAllTime, null);
+
+    val label: String get() = tr(labelKey)
+
 
     /** When the window opens, as epoch milliseconds, or null for all time. */
     fun startMs(nowMs: Long): Long? = days?.let { nowMs - it * DAY_MS }

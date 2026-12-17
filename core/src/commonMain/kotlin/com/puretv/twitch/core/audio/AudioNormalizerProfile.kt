@@ -1,5 +1,7 @@
 package com.puretv.twitch.core.audio
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
@@ -34,37 +36,41 @@ data class AudioCurve(
 enum class AudioLevelling(
     /** Stored in settings files; never rename. */
     val key: String,
-    val label: String,
-    val description: String,
+    private val labelKey: Str,
+    private val descriptionKey: Str,
     val curve: AudioCurve,
 ) {
     /** The 1.13 curve: takes the edge off sudden loud moments, leaves the rest alone. About 20 dB apart. */
     LIGHT(
         key = "light",
-        label = "Light",
-        description = "Takes the edge off sudden loud moments.",
+        labelKey = Str.AudioLight,
+        descriptionKey = Str.AudioLightHint,
         curve = AudioCurve(thresholdDb = -20.0, ratio = 3.0, attackMs = 5.0, releaseMs = 250.0, kneeDb = 6.0, makeupDb = 4.0),
     ),
 
     /** Brings quiet voices and music much closer to loud ones; a voice stays about as loud. About 14 dB apart. */
     BALANCED(
         key = "balanced",
-        label = "Balanced",
-        description = "Brings quiet voices and music closer to loud ones.",
+        labelKey = Str.AudioBalanced,
+        descriptionKey = Str.AudioBalancedHint,
         curve = AudioCurve(thresholdDb = -30.0, ratio = 4.0, attackMs = 3.0, releaseMs = 300.0, kneeDb = 8.0, makeupDb = 11.0),
     ),
 
     /** Close to one level throughout, for quiet listening. Lifts background noise too. About 10 dB apart. */
     STRONG(
         key = "strong",
-        label = "Strong",
-        description = "Keeps everything at about one level, good for quiet listening.",
+        labelKey = Str.AudioStrong,
+        descriptionKey = Str.AudioStrongHint,
         curve = AudioCurve(thresholdDb = -30.0, ratio = 8.0, attackMs = 3.0, releaseMs = 400.0, kneeDb = 10.0, makeupDb = 16.0),
     ),
     ;
 
+    val label: String get() = tr(labelKey)
+    val description: String get() = tr(descriptionKey)
+
     companion object {
         val DEFAULT = BALANCED
+
 
         /** The level stored as [key]; anything unknown (or an older file without one) is [DEFAULT]. */
         fun parse(key: String?): AudioLevelling = entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: DEFAULT

@@ -1,13 +1,15 @@
 package com.puretv.twitch.core.follows
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlin.coroutines.cancellation.CancellationException
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
 /**
  * What PureTV knows about whether the signed-in viewer follows each channel on screen.
@@ -204,11 +206,12 @@ class FollowStatus(
         val RECHECK_DELAY: Duration = 3.seconds
 
         /** Confirms a PureTV follow. */
-        const val FOLLOWED_IN_PURETV = "Following in PureTV"
+        val FOLLOWED_IN_PURETV: String get() = tr(Str.FollowedInPureTv)
 
         /** Why a Twitch follow can't be undone here, for the Twitch-follow menu. */
         fun twitchExplanation(displayName: String): String =
-            "You follow $displayName on Twitch. Only Twitch's own apps can unfollow, so that happens on twitch.tv."
+            tr(Str.FollowTwitchExplanation, "name" to displayName)
+
 
         /** Where a channel's follow button sends the viewer. Logins are [a-z0-9_]; anything else is dropped. */
         fun channelUrl(login: String): String =

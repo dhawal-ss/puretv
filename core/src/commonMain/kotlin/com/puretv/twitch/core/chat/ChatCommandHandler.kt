@@ -4,6 +4,9 @@ import com.puretv.twitch.core.api.ChatSettingsUpdate
 import com.puretv.twitch.core.api.HelixApiException
 import com.puretv.twitch.core.api.RateLimitedException
 import com.puretv.twitch.core.api.TwitchApiClient
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.MessagePart
 import kotlinx.coroutines.CancellationException
@@ -50,12 +53,12 @@ class ChatCommandHandler(private val api: TwitchApiClient) {
     private suspend fun run(command: ChatCommand, room: ChatCommandRoom): ChatSendOutcome {
         when (command) {
             is ChatCommand.Me -> return ChatSendOutcome.SendMessage(actionChatBody(command.text), command.text)
-            is ChatCommand.Help -> return ChatSendOutcome.Notice(CHAT_COMMANDS_HELP)
+            is ChatCommand.Help -> return ChatSendOutcome.Notice(chatCommandsHelp())
             is ChatCommand.UserCard -> return ChatSendOutcome.ShowUser(command.login)
             else -> {}
         }
-        if (!api.hasUserToken()) return ChatSendOutcome.Notice("Sign in to use chat commands.")
-        val need = requirementFor(command) ?: return ChatSendOutcome.Notice(CHAT_COMMANDS_HELP)
+        if (!api.hasUserToken()) return ChatSendOutcome.Notice(tr(Str.ChatCmdSignIn))
+        val need = requirementFor(command) ?: return ChatSendOutcome.Notice(chatCommandsHelp())
         val token = api.tokenInfo()
         if (token != null && !token.has(need.scope)) return ChatSendOutcome.Notice(missingScopeText(need))
         return try {
@@ -67,9 +70,9 @@ class ChatCommandHandler(private val api: TwitchApiClient) {
         } catch (e: HelixApiException) {
             ChatSendOutcome.Notice(failureText(e, need))
         } catch (e: RateLimitedException) {
-            ChatSendOutcome.Notice("Twitch says that's too many requests. Wait a moment and try again.")
+            ChatSendOutcome.Notice(tr(Str.ChatCmdRateLimited))
         } catch (e: Exception) {
-            ChatSendOutcome.Notice("Couldn't reach Twitch. Check your connection and try again.")
+            ChatSendOutcome.Notice(tr(Str.ChatCmdUnreachable))
         }
     }
 
@@ -78,31 +81,31 @@ class ChatCommandHandler(private val api: TwitchApiClient) {
         return when (command) {
             is ChatCommand.Whisper -> {
                 api.sendWhisper(lookups.me(), lookups.idOf(command.login), command.message)
-                ChatSendOutcome.Notice("Whisper sent to ${command.login}.")
+                ChatSendOutcome.Notice(tr(Str.ChatCmdWhisperSent, "user" to command.login))
             }
             is ChatCommand.Block -> {
                 api.blockUser(lookups.idOf(command.login))
-                ChatSendOutcome.Notice("Blocked ${command.login}.")
+                ChatSendOutcome.Notice(tr(Str.ChatCmdBlocked, "user" to command.login))
             }
             is ChatCommand.Unblock -> {
                 api.unblockUser(lookups.idOf(command.login))
-                ChatSendOutcome.Notice("Unblocked ${command.login}.")
+                ChatSendOutcome.Notice(tr(Str.ChatCmdUnblocked, "user" to command.login))
             }
             is ChatCommand.Ban -> {
                 api.banUser(lookups.channel(), lookups.me(), lookups.idOf(command.login), null, command.reason)
-                ChatSendOutcome.Notice("Banned ${command.login}.")
+                ChatSendOutcome.Notice(tr(Str.ChatCmdBanned, "user" to command.login))
             }
             is ChatCommand.Timeout -> {
                 api.banUser(lookups.channel(), lookups.me(), lookups.idOf(command.login), command.seconds, command.reason)
-                ChatSendOutcome.Notice("Timed out ${command.login} for ${describeSeconds(command.seconds.toLong())}.")
+                ChatSendOutcome.Notice(tr(Str.ChatCmdTimedOut, "user" to command.login, "duration" to describeSeconds(command.seconds.toLong())))
             }
             is ChatCommand.Unban -> {
                 api.unbanUser(lookups.channel(), lookups.me(), lookups.idOf(command.login))
-                ChatSendOutcome.Notice("Unbanned ${command.login}.")
+                ChatSendOutcome.Notice(tr(Str.ChatCmdUnbanned, "user" to command.login))
             }
             is ChatCommand.Untimeout -> {
                 api.unbanUser(lookups.channel(), lookups.me(), lookups.idOf(command.login))
-                ChatSendOutcome.Notice("Lifted ${command.login}'s timeout.")
+                ChatSendOutcome.Notice(tr(Str.ChatCmdUntimedOut, "user" to command.login))
             }
             // Twitch's CLEARCHAT already adds "Chat cleared by a moderator".
             is ChatCommand.Clear -> {
@@ -111,39 +114,39 @@ class ChatCommandHandler(private val api: TwitchApiClient) {
             }
             is ChatCommand.Delete -> {
                 api.deleteChatMessages(lookups.channel(), lookups.me(), command.messageId)
-                ChatSendOutcome.Notice("Message deleted.")
+                ChatSendOutcome.Notice(tr(Str.ChatCmdMessageDeleted))
             }
             is ChatCommand.Slow -> {
                 val s = command.seconds
                 settings(lookups, ChatSettingsUpdate(slowMode = s != null, slowModeWaitTime = s))
-                ChatSendOutcome.Notice(if (s == null) "Slow mode is off." else "Slow mode is on (${describeSeconds(s.toLong())}).")
+                ChatSendOutcome.Notice(if (s == null) tr(Str.ChatCmdSlowOff) else tr(Str.ChatCmdSlowOn, "duration" to describeSeconds(s.toLong())))
             }
             is ChatCommand.FollowersOnly -> {
                 val m = command.minutes
                 settings(lookups, ChatSettingsUpdate(followerMode = m != null, followerModeDuration = m))
                 ChatSendOutcome.Notice(
                     when {
-                        m == null -> "Followers-only chat is off."
-                        m == 0 -> "Followers-only chat is on."
-                        else -> "Followers-only chat is on (${describeSeconds(m * 60L)} of following)."
+                        m == null -> tr(Str.ChatCmdFollowersOff)
+                        m == 0 -> tr(Str.ChatCmdFollowersOn)
+                        else -> tr(Str.ChatCmdFollowersOnFor, "duration" to describeSeconds(m * 60L))
                     },
                 )
             }
             is ChatCommand.SubscribersOnly -> {
                 settings(lookups, ChatSettingsUpdate(subscriberMode = command.on))
-                ChatSendOutcome.Notice(if (command.on) "Subscriber-only chat is on." else "Subscriber-only chat is off.")
+                ChatSendOutcome.Notice(tr(if (command.on) Str.ChatCmdSubsOn else Str.ChatCmdSubsOff))
             }
             is ChatCommand.EmoteOnly -> {
                 settings(lookups, ChatSettingsUpdate(emoteMode = command.on))
-                ChatSendOutcome.Notice(if (command.on) "Emote-only chat is on." else "Emote-only chat is off.")
+                ChatSendOutcome.Notice(tr(if (command.on) Str.ChatCmdEmoteOnlyOn else Str.ChatCmdEmoteOnlyOff))
             }
             is ChatCommand.UniqueChat -> {
                 settings(lookups, ChatSettingsUpdate(uniqueChatMode = command.on))
-                ChatSendOutcome.Notice(if (command.on) "Unique-chat mode is on." else "Unique-chat mode is off.")
+                ChatSendOutcome.Notice(tr(if (command.on) Str.ChatCmdUniqueOn else Str.ChatCmdUniqueOff))
             }
             is ChatCommand.Color -> {
                 api.updateChatColor(lookups.me(), command.color)
-                ChatSendOutcome.Notice("Your name colour is now ${command.color.replace('_', ' ')}.")
+                ChatSendOutcome.Notice(tr(Str.ChatCmdColorSet, "color" to command.color.replace('_', ' ')))
             }
             // Twitch's USERNOTICE brings the announcement into chat like anyone else's.
             is ChatCommand.Announce -> {
@@ -162,14 +165,14 @@ class ChatCommandHandler(private val api: TwitchApiClient) {
         suspend fun me(): String =
             room.selfUserId?.ifBlank { null } ?: tokenUserId?.ifBlank { null }
                 ?: api.getUsers().firstOrNull()?.id
-                ?: throw LookupFailed("Couldn't tell which Twitch account you're signed in as. Try again in a moment.")
+                ?: throw LookupFailed(tr(Str.ChatCmdWhoAmIFailed))
 
         suspend fun channel(): String =
             room.broadcasterId?.ifBlank { null } ?: idOf(room.channelLogin)
 
         suspend fun idOf(login: String): String =
             api.getUsers(logins = listOf(login)).firstOrNull()?.id
-                ?: throw LookupFailed("There's no Twitch user named $login.")
+                ?: throw LookupFailed(tr(Str.ChatCmdNoSuchUser, "user" to login))
     }
 
     private class LookupFailed(val text: String) : Exception(text)
@@ -197,25 +200,28 @@ fun localNoticeRow(id: String, channel: String, text: String, timestamp: Long): 
     isSystem = true,
 )
 
-/** Which scope a command needs, and how to say what it lets PureTV do. */
-internal data class CommandRequirement(val scope: String, val lets: String)
+/**
+ * Which scope a command needs, and how to say what it lets PureTV do. [lets] is a
+ * key rather than text so the notice is worded in the language shown when it fires.
+ */
+internal data class CommandRequirement(val scope: String, val lets: Str)
 
 internal fun requirementFor(command: ChatCommand): CommandRequirement? = when (command) {
-    is ChatCommand.Whisper -> CommandRequirement("user:manage:whispers", "send whispers")
-    is ChatCommand.Block, is ChatCommand.Unblock -> CommandRequirement("user:manage:blocked_users", "block and unblock people")
+    is ChatCommand.Whisper -> CommandRequirement("user:manage:whispers", Str.ChatScopeWhispers)
+    is ChatCommand.Block, is ChatCommand.Unblock -> CommandRequirement("user:manage:blocked_users", Str.ChatScopeBlock)
     is ChatCommand.Ban, is ChatCommand.Unban, is ChatCommand.Timeout, is ChatCommand.Untimeout ->
-        CommandRequirement("moderator:manage:banned_users", "ban and time out people")
-    is ChatCommand.Clear, is ChatCommand.Delete -> CommandRequirement("moderator:manage:chat_messages", "delete chat messages")
+        CommandRequirement("moderator:manage:banned_users", Str.ChatScopeBan)
+    is ChatCommand.Clear, is ChatCommand.Delete -> CommandRequirement("moderator:manage:chat_messages", Str.ChatScopeDelete)
     is ChatCommand.Slow, is ChatCommand.FollowersOnly, is ChatCommand.SubscribersOnly,
     is ChatCommand.EmoteOnly, is ChatCommand.UniqueChat ->
-        CommandRequirement("moderator:manage:chat_settings", "change chat modes")
-    is ChatCommand.Color -> CommandRequirement("user:manage:chat_color", "change your name colour")
-    is ChatCommand.Announce -> CommandRequirement("moderator:manage:announcements", "post announcements")
+        CommandRequirement("moderator:manage:chat_settings", Str.ChatScopeModes)
+    is ChatCommand.Color -> CommandRequirement("user:manage:chat_color", Str.ChatScopeColor)
+    is ChatCommand.Announce -> CommandRequirement("moderator:manage:announcements", Str.ChatScopeAnnounce)
     is ChatCommand.Me, ChatCommand.Help, is ChatCommand.UserCard -> null
 }
 
 internal fun missingScopeText(need: CommandRequirement): String =
-    "Sign out and back in to let PureTV ${need.lets}."
+    tr(Str.ChatCmdMissingScope, "action" to tr(need.lets))
 
 /**
  * Twitch's refusal, worded for the viewer. A missing scope asks for a fresh
@@ -227,12 +233,13 @@ internal fun failureText(e: HelixApiException, need: CommandRequirement): String
     if (e.isMissingScope) return missingScopeText(need)
     val twitch = e.twitchMessage?.let { sentence(it) }
     return when {
-        twitch != null -> "Twitch said: $twitch"
-        e.statusCode == 401 -> "Twitch didn't accept your sign-in for that. Sign out and back in, then try again."
-        e.statusCode == 403 -> "Twitch didn't allow that. Moderator commands only work in channels you moderate."
-        e.statusCode == 404 -> "Twitch couldn't find that."
-        e.statusCode >= 500 -> "Twitch is having trouble right now. Try again in a moment."
-        else -> "Twitch couldn't do that (error ${e.statusCode})."
+        // Twitch's own message stays as Twitch wrote it (English); only the frame is ours.
+        twitch != null -> tr(Str.ChatCmdTwitchSaid, "message" to twitch)
+        e.statusCode == 401 -> tr(Str.ChatCmdError401)
+        e.statusCode == 403 -> tr(Str.ChatCmdError403)
+        e.statusCode == 404 -> tr(Str.ChatCmdError404)
+        e.statusCode >= 500 -> tr(Str.ChatCmdError5xx)
+        else -> tr(Str.ChatCmdErrorOther, "code" to e.statusCode.toString())
     }
 }
 
@@ -243,13 +250,11 @@ private fun sentence(text: String): String {
 }
 
 /** 600 -> "10 minutes", 90 -> "90 seconds", 86400 -> "1 day". */
-internal fun describeSeconds(seconds: Long): String {
-    fun plural(n: Long, unit: String) = if (n == 1L) "1 $unit" else "$n ${unit}s"
-    return when {
-        seconds >= 604_800 && seconds % 604_800 == 0L -> plural(seconds / 604_800, "week")
-        seconds >= 86_400 && seconds % 86_400 == 0L -> plural(seconds / 86_400, "day")
-        seconds >= 3_600 && seconds % 3_600 == 0L -> plural(seconds / 3_600, "hour")
-        seconds >= 60 && seconds % 60 == 0L -> plural(seconds / 60, "minute")
-        else -> plural(seconds, "second")
-    }
+internal fun describeSeconds(seconds: Long): String = when {
+    seconds >= 604_800 && seconds % 604_800 == 0L -> trn(Str.DurationWeeks, seconds / 604_800)
+    seconds >= 86_400 && seconds % 86_400 == 0L -> trn(Str.DurationDays, seconds / 86_400)
+    seconds >= 3_600 && seconds % 3_600 == 0L -> trn(Str.DurationHours, seconds / 3_600)
+    seconds >= 60 && seconds % 60 == 0L -> trn(Str.DurationMinutes, seconds / 60)
+    else -> trn(Str.DurationSeconds, seconds)
 }
+

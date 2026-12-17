@@ -1,5 +1,7 @@
 package com.puretv.twitch.core.model
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.notify.GoLiveDetector
 
 /**
@@ -25,7 +27,12 @@ object StreamUptime {
         if (elapsedMs < -CLOCK_SKEW_MS) return null
         val minutes = elapsedMs.coerceAtLeast(0L) / 60_000
         val hours = minutes / 60
-        return if (hours > 0) "${hours}h ${minutes % 60}m" else "${minutes}m"
+        return if (hours > 0) {
+            tr(Str.UptimeHoursMinutes, "h" to hours.toString(), "m" to (minutes % 60).toString())
+        } else {
+            tr(Str.UptimeMinutes, "m" to minutes.toString())
+        }
+
     }
 
     private const val CLOCK_SKEW_MS = 5 * 60_000L

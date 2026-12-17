@@ -1,5 +1,8 @@
 package com.puretv.twitch.core.chat
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.ChatEvent
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.MessagePart
@@ -34,21 +37,26 @@ data class ChatRoomModes(
  */
 fun ChatRoomModes.labels(): List<String> = buildList {
     if (slowSeconds > 0) {
-        add("Slow mode: " + if (slowSeconds >= 60 && slowSeconds % 60 == 0) "${slowSeconds / 60} min" else "${slowSeconds}s")
+        val wait = if (slowSeconds >= 60 && slowSeconds % 60 == 0) {
+            tr(Str.UnitMinutesShort, "n" to slowSeconds / 60)
+        } else {
+            tr(Str.UnitSecondsShort, "n" to slowSeconds)
+        }
+        add(tr(Str.ChatModeSlow, "wait" to wait))
     }
-    if (emoteOnly) add("Emote-only chat")
+    if (emoteOnly) add(tr(Str.ChatModeEmoteOnly))
     when {
-        followersOnlyMinutes == 0 -> add("Followers-only chat")
-        followersOnlyMinutes > 0 -> add("Followers-only chat (${followDuration(followersOnlyMinutes)})")
+        followersOnlyMinutes == 0 -> add(tr(Str.ChatModeFollowers))
+        followersOnlyMinutes > 0 -> add(tr(Str.ChatModeFollowersFor, "duration" to followDuration(followersOnlyMinutes)))
     }
-    if (subsOnly) add("Subscriber-only chat")
+    if (subsOnly) add(tr(Str.ChatModeSubs))
 }
 
 /** 10 -> "10 min", 60 -> "1 hour", 10080 -> "7 days"; anything uneven stays in minutes. */
 private fun followDuration(minutes: Int): String = when {
-    minutes % 1_440 == 0 -> (minutes / 1_440).let { if (it == 1) "1 day" else "$it days" }
-    minutes % 60 == 0 -> (minutes / 60).let { if (it == 1) "1 hour" else "$it hours" }
-    else -> "$minutes min"
+    minutes % 1_440 == 0 -> trn(Str.DurationDays, minutes / 1_440)
+    minutes % 60 == 0 -> trn(Str.DurationHours, minutes / 60)
+    else -> tr(Str.UnitMinutesShort, "n" to minutes)
 }
 
 /** What a chat panel shows: the rows, the rows that ping the viewer, and the room's modes. */
@@ -125,7 +133,8 @@ class ChatTimeline(
                 // existing rows stay as they are.
                 is ChatEvent.ClearChat -> out += event.targetUser
                     ?.let { ChatChange.DeleteUser(it) }
-                    ?: ChatChange.Add(systemRow("Chat cleared by a moderator"))
+                    ?: ChatChange.Add(systemRow(tr(Str.ChatClearedByMod)))
+
                 is ChatEvent.ClearMessage -> out += ChatChange.DeleteMessage(event.targetMessageId)
                 // Subs, resubs, raids, gifts: Twitch writes the line for us. Announcements
                 // and resubs also carry the viewer's own words in `raw`; show those under

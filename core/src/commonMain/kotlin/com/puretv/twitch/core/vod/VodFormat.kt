@@ -1,5 +1,9 @@
 package com.puretv.twitch.core.vod
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
+
 /**
  * Small display helpers the phone and TV VOD screens share, kept here so both
  * read the same and stay testable (app-tv has no test setup).
@@ -27,13 +31,13 @@ object VodFormat {
     fun age(createdAtMs: Long, nowMs: Long): String {
         val days = ((nowMs - createdAtMs).coerceAtLeast(0) / DAY_MS).toInt()
         return when {
-            days < 1 -> "Today"
-            days < 2 -> "Yesterday"
-            days < 14 -> "$days days ago"
-            days < 60 -> "${days / 7} weeks ago"
-            days < 365 -> "${days / 30} months ago"
-            days < 730 -> "1 year ago"
-            else -> "${days / 365} years ago"
+            days < 1 -> tr(Str.AgeToday)
+            days < 2 -> tr(Str.AgeYesterday)
+            days < 14 -> trn(Str.AgeDaysAgo, days)
+            days < 60 -> trn(Str.AgeWeeksAgo, days / 7)
+            days < 365 -> trn(Str.AgeMonthsAgo, days / 30)
+            else -> trn(Str.AgeYearsAgo, days / 365)
+
         }
     }
 

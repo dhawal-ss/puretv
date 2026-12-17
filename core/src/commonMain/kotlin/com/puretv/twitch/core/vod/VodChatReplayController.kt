@@ -1,6 +1,8 @@
 package com.puretv.twitch.core.vod
 
 import com.puretv.twitch.core.emotes.ResolvedEmote
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.stream.CommentBatch
 import com.puretv.twitch.core.stream.ReplayWindow
@@ -168,7 +170,8 @@ class VodChatReplayController(
     }
 
     companion object {
-        const val ERROR_TEXT = "Couldn't load chat replay. It may catch up shortly."
+        val ERROR_TEXT: String get() = tr(Str.VodChatReplayError)
+
         private const val NO_POSITION = -1L
         private const val BACKWARD_SEEK_SECONDS = 3
         private const val PREFETCH_LEAD_SECONDS = 20

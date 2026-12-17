@@ -1,5 +1,9 @@
 package com.puretv.twitch.core.playback
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
+
 /** Where the sleep timer stands right now. */
 sealed interface SleepStatus {
     /** No timer is running. */
@@ -80,22 +84,22 @@ class SleepTimer(private val clock: () -> Long) {
 object SleepTimerText {
     /** "Off", "30 min", "1 hour", "1 h 30 min" or "2 hours". */
     fun preset(minutes: Int): String = when {
-        minutes <= 0 -> "Off"
-        minutes < 60 -> "$minutes min"
-        minutes % 60 == 0 -> if (minutes == 60) "1 hour" else "${minutes / 60} hours"
-        else -> "${minutes / 60} h ${minutes % 60} min"
+        minutes <= 0 -> tr(Str.Off)
+        minutes < 60 -> tr(Str.UnitMinutesShort, "n" to minutes)
+        minutes % 60 == 0 -> trn(Str.DurationHours, minutes / 60)
+        else -> tr(Str.UnitHoursMinutesShort, "h" to minutes / 60, "m" to minutes % 60)
     }
 
     /** The warning banner. Seconds round up so it never says 0 while still playing; [input] is "button" or "key". */
     fun warning(remainingMs: Long, input: String): String {
         val seconds = ((remainingMs + 999) / 1000).coerceIn(1, 60)
-        val unit = if (seconds == 1L) "second" else "seconds"
-        return "Stopping in $seconds $unit. Press any $input to keep watching"
+        return trn(if (input == "key") Str.SleepWarningKey else Str.SleepWarningButton, seconds)
     }
 
     /** What the sleep control says while running, for example "Sleep: 24 min left". */
     fun remaining(remainingMs: Long): String {
         val minutes = ((remainingMs + 59_999) / 60_000).coerceAtLeast(1)
-        return "Sleep: $minutes min left"
+        return tr(Str.SleepRemaining, "n" to minutes)
+
     }
 }

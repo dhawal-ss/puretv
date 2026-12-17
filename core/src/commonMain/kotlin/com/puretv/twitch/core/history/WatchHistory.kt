@@ -1,11 +1,13 @@
 package com.puretv.twitch.core.history
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.StreamInfo
 import com.puretv.twitch.core.model.StreamUptime
 import com.puretv.twitch.core.model.VideoInfo
 import com.puretv.twitch.core.storage.TextStore
-import com.puretv.twitch.core.vod.WatchProgress
 import com.puretv.twitch.core.vod.VodFormat
+import com.puretv.twitch.core.vod.WatchProgress
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -183,11 +185,19 @@ class WatchHistory(
     }
 }
 
-/** The History screen's sections. */
-enum class HistoryGroup(val label: String) { TODAY("Today"), THIS_WEEK("This week"), EARLIER("Earlier") }
+/** The History screen's sections. The label is read when drawn, so it follows the UI language. */
+enum class HistoryGroup(private val key: Str) {
+    TODAY(Str.HistoryToday), THIS_WEEK(Str.HistoryThisWeek), EARLIER(Str.HistoryEarlier);
+
+    val label: String get() = tr(key)
+}
 
 /** The History screen's filter chips. */
-enum class HistoryFilter(val label: String) { ALL("All"), LIVE("Live"), VIDEOS("Videos") }
+enum class HistoryFilter(private val key: Str) {
+    ALL(Str.FilterAll), LIVE(Str.FilterLive), VIDEOS(Str.FilterVideos);
+
+    val label: String get() = tr(key)
+}
 
 object WatchHistoryView {
     private const val DAY_MS = 24 * 60 * 60 * 1000L
@@ -233,18 +243,27 @@ object WatchHistoryText {
     /** "Live, 1:02:03 in" or "Video, 1:02:03 of 3:00:00". */
     fun progress(entry: WatchHistoryEntry): String = when (entry.kind) {
         WatchKind.LIVE ->
-            if (entry.offsetSeconds > 0) "Live, ${VodFormat.timecode(entry.offsetSeconds * 1000)} in" else "Live"
+            if (entry.offsetSeconds > 0) {
+                tr(Str.HistoryLiveAt, "time" to VodFormat.timecode(entry.offsetSeconds * 1000))
+            } else {
+                tr(Str.HistoryLive)
+            }
         WatchKind.VIDEO -> {
             val v = entry.video
             when {
-                v == null -> "Video"
-                v.durationMs > 0 -> "Video, ${VodFormat.timecode(v.positionMs)} of ${VodFormat.timecode(v.durationMs)}"
-                else -> "Video, ${VodFormat.timecode(v.positionMs)}"
+                v == null -> tr(Str.HistoryVideo)
+                v.durationMs > 0 -> tr(
+                    Str.HistoryVideoOf,
+                    "time" to VodFormat.timecode(v.positionMs),
+                    "total" to VodFormat.timecode(v.durationMs),
+                )
+                else -> tr(Str.HistoryVideoAt, "time" to VodFormat.timecode(v.positionMs))
             }
         }
     }
 
     /** The title, or a stand-in when Twitch gave none. */
     fun title(entry: WatchHistoryEntry): String =
-        entry.title.ifBlank { if (entry.kind == WatchKind.LIVE) "Live broadcast" else "Past broadcast" }
+        entry.title.ifBlank { tr(if (entry.kind == WatchKind.LIVE) Str.HistoryUntitledLive else Str.HistoryUntitledVideo) }
+
 }

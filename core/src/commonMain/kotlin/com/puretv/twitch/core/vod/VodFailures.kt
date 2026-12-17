@@ -1,5 +1,7 @@
 package com.puretv.twitch.core.vod
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.stream.FailureKind
 import com.puretv.twitch.core.stream.GqlPlaybackTokenException
 import com.puretv.twitch.core.stream.GqlVideoMissingException
@@ -12,9 +14,12 @@ import com.puretv.twitch.core.stream.StreamFailures
  * subscriber-only one, which the anonymous playback token can never open.
  */
 object VodFailures {
-    const val GONE = "This video is no longer available."
-    const val COULD_NOT_LOAD = "Couldn't load this video. Try again."
-    const val SUBSCRIBERS_ONLY = "This video is for subscribers only."
+    // Read in the current UI language each time; the comparisons below compare two
+    // reads made moments apart, so they stay in the same language.
+    val GONE: String get() = tr(Str.VodGone)
+    val COULD_NOT_LOAD: String get() = tr(Str.VodCouldNotLoad)
+    val SUBSCRIBERS_ONLY: String get() = tr(Str.VodSubscribersOnly)
+
 
     fun message(error: Throwable?): String {
         val failure = StreamFailures.classify(error)

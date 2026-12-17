@@ -1,5 +1,8 @@
 package com.puretv.twitch.core.vod
 
+import com.puretv.twitch.core.i18n.LocaleFormat
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -19,13 +22,15 @@ object VodSpeed {
     /** "Normal", "0.5x", "1.25x". */
     fun label(speed: Float): String {
         val s = coerce(speed)
-        if (s == NORMAL) return "Normal"
+        if (s == NORMAL) return tr(Str.SpeedNormal)
         val hundredths = (s * 100).roundToInt()
+        // The decimal mark follows the language ("1,25x" in most of Europe).
         val text = when {
             hundredths % 100 == 0 -> "${hundredths / 100}"
-            hundredths % 10 == 0 -> "${hundredths / 100}.${(hundredths % 100) / 10}"
-            else -> "${hundredths / 100}.${(hundredths % 100).toString().padStart(2, '0')}"
+            hundredths % 10 == 0 -> LocaleFormat.decimal(hundredths / 100.0, 1)
+            else -> LocaleFormat.decimal(hundredths / 100.0, 2)
         }
         return "${text}x"
+
     }
 }

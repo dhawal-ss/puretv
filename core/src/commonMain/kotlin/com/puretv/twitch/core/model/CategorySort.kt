@@ -1,5 +1,10 @@
 package com.puretv.twitch.core.model
 
+import com.puretv.twitch.core.i18n.LocaleFormat
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
+
 /**
  * How Browse orders the categories. Twitch itself only sorts them by viewers
  * (GQL's GameSort has VIEWER_COUNT and RELEVANCE, which is the same order; Helix
@@ -9,12 +14,14 @@ package com.puretv.twitch.core.model
 enum class CategorySort(
     /** Stored in settings files; never rename. */
     val key: String,
-    val label: String,
+    private val labelKey: Str,
 ) {
-    VIEWERS("viewers", "Most viewers"),
-    FEWEST("fewest", "Fewest viewers"),
-    NAME("name", "A to Z"),
+    VIEWERS("viewers", Str.SortMostViewers),
+    FEWEST("fewest", Str.SortFewestViewers),
+    NAME("name", Str.SortAToZ),
     ;
+
+    val label: String get() = tr(labelKey)
 
     /**
      * True when the order needs the whole list, not just the pages loaded so far:
@@ -49,18 +56,6 @@ fun sortedCategories(games: List<GameInfo>, sort: CategorySort): List<GameInfo> 
 }
 
 /** "12.3K viewers", "1.2M viewers", "1 viewer": the count under a category tile. */
-fun formatCategoryViewers(viewers: Long): String {
-    val count = when {
-        viewers >= 1_000_000 -> compact(viewers / 1_000_000.0) + "M"
-        viewers >= 1_000 -> compact(viewers / 1_000.0) + "K"
-        else -> viewers.toString()
-    }
-    return if (viewers == 1L) "1 viewer" else "$count viewers"
-}
+fun formatCategoryViewers(viewers: Long): String =
+    trn(Str.ViewerCount, viewers, "count" to LocaleFormat.compact(viewers, truncate = true))
 
-// One decimal below 100 ("12.3"), none above ("123"), and no ".0".
-private fun compact(value: Double): String {
-    if (value >= 100) return value.toLong().toString()
-    val tenths = (value * 10).toLong()
-    return if (tenths % 10 == 0L) (tenths / 10).toString() else "${tenths / 10}.${tenths % 10}"
-}

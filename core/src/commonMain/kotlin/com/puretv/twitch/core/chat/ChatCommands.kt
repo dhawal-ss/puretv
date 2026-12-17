@@ -1,5 +1,8 @@
 package com.puretv.twitch.core.chat
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+
 /*
  * Slash commands typed into the chat composer.
  *
@@ -58,26 +61,32 @@ fun parseChatInput(input: String): ParsedChatInput {
     val rest = text.drop(1).substringAfter(' ', "").trim()
     val args = rest.split(WHITESPACE).filter { it.isNotEmpty() }
 
-    fun usage(form: String) = ParsedChatInput.Invalid("Usage: $form")
+    fun usage(form: String) = ParsedChatInput.Invalid(tr(Str.ChatUsage, "form" to form))
     fun cmd(c: ChatCommand) = ParsedChatInput.Command(c)
+    // The argument names in a usage line are words the viewer reads, so they follow
+    // the UI language; the command names themselves are Twitch's and stay as typed.
+    val user = "<" + tr(Str.ChatArgUsername) + ">"
+    val message = "<" + tr(Str.ChatArgMessage) + ">"
+    val reason = "[" + tr(Str.ChatArgReason) + "]"
+    val duration = "[" + tr(Str.ChatArgDuration) + "]"
 
     /** The first argument as a login, then the text after it. */
     fun withLogin(form: String, build: (login: String, tail: String) -> ParsedChatInput): ParsedChatInput {
         val raw = args.firstOrNull() ?: return usage(form)
-        val login = normalizeLogin(raw) ?: return ParsedChatInput.Invalid("\"$raw\" isn't a Twitch username.")
+        val login = normalizeLogin(raw) ?: return ParsedChatInput.Invalid(tr(Str.ChatNotAUsername, "text" to raw))
         return build(login, rest.substringAfter(raw, "").trim())
     }
 
     return when (name) {
-        "me" -> if (rest.isEmpty()) usage("/me <message>") else cmd(ChatCommand.Me(rest))
-        "w", "whisper" -> withLogin("/$name <username> <message>") { login, tail ->
-            if (tail.isEmpty()) usage("/$name <username> <message>") else cmd(ChatCommand.Whisper(login, tail))
+        "me" -> if (rest.isEmpty()) usage("/me $message") else cmd(ChatCommand.Me(rest))
+        "w", "whisper" -> withLogin("/$name $user $message") { login, tail ->
+            if (tail.isEmpty()) usage("/$name $user $message") else cmd(ChatCommand.Whisper(login, tail))
         }
-        "block" -> withLogin("/block <username>") { login, _ -> cmd(ChatCommand.Block(login)) }
-        "unblock" -> withLogin("/unblock <username>") { login, _ -> cmd(ChatCommand.Unblock(login)) }
-        "ban" -> withLogin("/ban <username> [reason]") { login, tail -> cmd(ChatCommand.Ban(login, tail.ifEmpty { null })) }
-        "unban" -> withLogin("/unban <username>") { login, _ -> cmd(ChatCommand.Unban(login)) }
-        "timeout" -> withLogin("/timeout <username> [duration] [reason]") { login, tail ->
+        "block" -> withLogin("/block $user") { login, _ -> cmd(ChatCommand.Block(login)) }
+        "unblock" -> withLogin("/unblock $user") { login, _ -> cmd(ChatCommand.Unblock(login)) }
+        "ban" -> withLogin("/ban $user $reason") { login, tail -> cmd(ChatCommand.Ban(login, tail.ifEmpty { null })) }
+        "unban" -> withLogin("/unban $user") { login, _ -> cmd(ChatCommand.Unban(login)) }
+        "timeout" -> withLogin("/timeout $user $duration $reason") { login, tail ->
             // "/timeout bob spam" is a 10 minute timeout for "spam": a reason may
             // follow the name directly, as on twitch.tv.
             val first = tail.substringBefore(' ')
@@ -85,19 +94,19 @@ fun parseChatInput(input: String): ParsedChatInput {
             val reason = (if (seconds != null) tail.substringAfter(' ', "") else tail).trim().ifEmpty { null }
             val duration = seconds ?: DEFAULT_TIMEOUT_SECONDS
             if (duration !in 1..MAX_TIMEOUT_SECONDS) {
-                ParsedChatInput.Invalid("A timeout can last from 1 second to 2 weeks.")
+                ParsedChatInput.Invalid(tr(Str.ChatTimeoutRange))
             } else {
                 cmd(ChatCommand.Timeout(login, duration.toInt(), reason))
             }
         }
-        "untimeout" -> withLogin("/untimeout <username>") { login, _ -> cmd(ChatCommand.Untimeout(login)) }
+        "untimeout" -> withLogin("/untimeout $user") { login, _ -> cmd(ChatCommand.Untimeout(login)) }
         "clear" -> cmd(ChatCommand.Clear)
-        "delete" -> args.firstOrNull()?.let { cmd(ChatCommand.Delete(it)) } ?: usage("/delete <message id>")
+        "delete" -> args.firstOrNull()?.let { cmd(ChatCommand.Delete(it)) } ?: usage("/delete <" + tr(Str.ChatArgMessageId) + ">")
         "slow" -> {
             val seconds = if (args.isEmpty()) DEFAULT_SLOW_SECONDS else parseDurationSeconds(args[0], bareUnitSeconds = 1)
             when {
-                seconds == null -> usage("/slow [seconds]")
-                seconds !in MIN_SLOW_SECONDS..MAX_SLOW_SECONDS -> ParsedChatInput.Invalid("Slow mode can be 3 to 120 seconds.")
+                seconds == null -> usage("/slow [" + tr(Str.ChatArgSeconds) + "]")
+                seconds !in MIN_SLOW_SECONDS..MAX_SLOW_SECONDS -> ParsedChatInput.Invalid(tr(Str.ChatSlowRange))
                 else -> cmd(ChatCommand.Slow(seconds.toInt()))
             }
         }
@@ -105,8 +114,8 @@ fun parseChatInput(input: String): ParsedChatInput {
         "followers" -> {
             val seconds = if (args.isEmpty()) 0L else parseDurationSeconds(args[0], bareUnitSeconds = 60)
             when {
-                seconds == null -> usage("/followers [duration, e.g. 10m, 1h, 1d]")
-                seconds / 60 > MAX_FOLLOWERS_MINUTES -> ParsedChatInput.Invalid("Followers-only chat can ask for up to 3 months of following.")
+                seconds == null -> usage("/followers [" + tr(Str.ChatArgFollowersDuration) + "]")
+                seconds / 60 > MAX_FOLLOWERS_MINUTES -> ParsedChatInput.Invalid(tr(Str.ChatFollowersRange))
                 else -> cmd(ChatCommand.FollowersOnly((seconds / 60).toInt()))
             }
         }
@@ -120,32 +129,27 @@ fun parseChatInput(input: String): ParsedChatInput {
         "color" -> {
             val raw = rest
             if (raw.isEmpty()) {
-                usage("/color <colour>, e.g. blue, coral, hot_pink (or #9146FF with Turbo or Prime)")
+                usage(tr(Str.ChatColorUsage))
             } else {
                 normalizeChatColor(raw)?.let { cmd(ChatCommand.Color(it)) }
                     ?: ParsedChatInput.Invalid(
-                        "\"$raw\" isn't a colour Twitch knows. Try one of: " +
-                            NAMED_CHAT_COLORS.joinToString(", ") + ", or #RRGGBB with Turbo or Prime.",
+                        tr(Str.ChatUnknownColor, "text" to raw, "colors" to NAMED_CHAT_COLORS.joinToString(", ")),
                     )
             }
         }
         "announce", "announceblue", "announcegreen", "announceorange", "announcepurple" -> {
             val color = name.removePrefix("announce").ifEmpty { null }
-            if (rest.isEmpty()) usage("/$name <message>") else cmd(ChatCommand.Announce(rest, color))
+            if (rest.isEmpty()) usage("/$name $message") else cmd(ChatCommand.Announce(rest, color))
         }
-        "user", "usercard" -> withLogin("/$name <username>") { login, _ -> cmd(ChatCommand.UserCard(login)) }
+        "user", "usercard" -> withLogin("/$name $user") { login, _ -> cmd(ChatCommand.UserCard(login)) }
         "help", "commands" -> cmd(ChatCommand.Help)
-        else -> ParsedChatInput.Invalid("Unknown command /$name. Type /help to see the commands PureTV supports.")
+        else -> ParsedChatInput.Invalid(tr(Str.ChatUnknownCommand, "command" to "/$name"))
     }
 }
 
-/** The local line `/help` shows. */
-const val CHAT_COMMANDS_HELP: String =
-    "Commands: /me <text>, /w <user> <message>, /block <user>, /unblock <user>, /user <user>, " +
-        "/color <colour>. Moderators: /ban <user> [reason], /unban <user>, " +
-        "/timeout <user> [duration] [reason], /untimeout <user>, /delete <message id>, /clear, " +
-        "/slow [seconds], /slowoff, /followers [duration], /followersoff, /subscribers, /subscribersoff, " +
-        "/emoteonly, /emoteonlyoff, /uniquechat, /uniquechatoff, /announce <message>."
+/** The local line `/help` shows, in the current UI language. */
+fun chatCommandsHelp(): String = tr(Str.ChatCommandsHelp)
+
 
 /** "@Bob" -> "bob"; null when it cannot be a Twitch login (letters, digits and _, up to 25). */
 internal fun normalizeLogin(raw: String): String? {

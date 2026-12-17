@@ -1,12 +1,14 @@
 package com.puretv.twitch.core.link
 
-import com.puretv.twitch.core.model.ClipInfo
-import com.puretv.twitch.core.model.StreamInfo
-import com.puretv.twitch.core.model.VideoInfo
-import com.puretv.twitch.core.model.VideoType
 import com.puretv.twitch.core.history.WatchHistoryEntry
 import com.puretv.twitch.core.history.WatchKind
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.model.ClipInfo
+import com.puretv.twitch.core.model.StreamInfo
 import com.puretv.twitch.core.model.StreamUptime
+import com.puretv.twitch.core.model.VideoInfo
+import com.puretv.twitch.core.model.VideoType
 import com.puretv.twitch.core.repository.ClipRepository
 import com.puretv.twitch.core.repository.StreamRepository
 import com.puretv.twitch.core.repository.VodRepository
@@ -140,11 +142,13 @@ class OpenTargetResolver(
     companion object {
         private const val ARCHIVE_LOOKUP = 20
 
-        const val CLIPS_UNSUPPORTED = "PureTV can't play clips here, and this link doesn't say whose clip it is."
-        const val CLIP_GONE = "This clip can't be found. It may have been deleted."
-        const val CLIP_LOOKUP_FAILED = "Couldn't look up this clip. Check your connection and try again."
-        const val VIDEO_GONE = "This video can't be found. It may have been deleted."
-        const val VIDEO_LOOKUP_FAILED = "Couldn't look up this video. Check your connection and try again."
+        // Getters, not constants: each read words the message in the current UI language.
+        val CLIPS_UNSUPPORTED: String get() = tr(Str.LinkClipsUnsupported)
+        val CLIP_GONE: String get() = tr(Str.LinkClipGone)
+        val CLIP_LOOKUP_FAILED: String get() = tr(Str.LinkClipLookupFailed)
+        val VIDEO_GONE: String get() = tr(Str.LinkVideoGone)
+        val VIDEO_LOOKUP_FAILED: String get() = tr(Str.LinkVideoLookupFailed)
+
 
         private fun clipLookup(repo: ClipRepository): suspend (String) -> ClipInfo? = { slug -> repo.playableClip(slug)?.info }
 
