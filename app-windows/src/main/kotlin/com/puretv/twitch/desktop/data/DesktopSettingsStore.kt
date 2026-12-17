@@ -227,6 +227,8 @@ class DesktopSettingsStore(
         val playerMuted: Boolean = false,
         // How fast past broadcasts play. Missing from older files, which then load at normal speed.
         val vodPlaybackSpeed: Float = 1f,
+        // The in-app mini player. Missing from older files, which then load with it on.
+        val miniPlayerOnLeave: Boolean = true,
     )
 
     private fun SettingsDto.toAppSettings() = AppSettings(
@@ -271,6 +273,7 @@ class DesktopSettingsStore(
         playerVolume = playerVolume.coerceIn(0, 100),
         playerMuted = playerMuted,
         vodPlaybackSpeed = VodSpeed.coerce(vodPlaybackSpeed),
+        miniPlayerOnLeave = miniPlayerOnLeave,
         // `accessToken`/`username`/`userId` live in the encrypted token store
         // on desktop, not in plaintext settings — left at AppSettings defaults.
     )
@@ -317,6 +320,7 @@ class DesktopSettingsStore(
         playerVolume = playerVolume,
         playerMuted = playerMuted,
         vodPlaybackSpeed = VodSpeed.coerce(vodPlaybackSpeed),
+        miniPlayerOnLeave = miniPlayerOnLeave,
     )
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) = synchronized(lock) {

@@ -281,6 +281,10 @@ data class AppSettings(
     // During background play with nothing on screen, fetch only the audio-only
     // rendition instead of video nobody sees. Android phone only.
     val audioOnlyInBackground: Boolean = true,
+    // Leaving a live stream for another screen of the app keeps it playing in a small
+    // player docked in the corner (Windows, macOS, Linux and the phone). Off ends the
+    // stream on leaving, as before. TV does not have one.
+    val miniPlayerOnLeave: Boolean = true,
 
     // Go-live alerts, per channel. Windows shows a tray notification, the phone a
     // system notification, TV an in-app banner. liveNotifications is the global

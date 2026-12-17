@@ -82,6 +82,7 @@ import com.puretv.twitch.desktop.player.ChannelClaims
 import com.puretv.twitch.desktop.player.PlayTicket
 import com.puretv.twitch.desktop.player.ProxyUnavailableException
 import com.puretv.twitch.desktop.player.DesktopPlayer
+import com.puretv.twitch.desktop.player.PlayerStatus
 import com.puretv.twitch.desktop.player.audioLevellingInUse
 import com.puretv.twitch.core.audio.AudioLevelling
 import io.ktor.client.HttpClient
@@ -657,6 +658,12 @@ class StreamViewModel(
 ) : DesktopViewModel() {
     private val _state = MutableStateFlow(StreamUiState())
     val state: StateFlow<StreamUiState> = _state.asStateFlow()
+
+    /** The channel this session plays. */
+    val login: String get() = channelLogin
+
+    /** The player this session plays on, for the mini player's play and pause button. */
+    val playerStatus: StateFlow<PlayerStatus> get() = vlcPlayer.status
     private val _chat = MutableStateFlow(StreamChatState())
     val chat: StateFlow<StreamChatState> = _chat.asStateFlow()
 
@@ -1105,6 +1112,25 @@ class StreamViewModel(
 
     fun togglePlayPause() = vlcPlayer.togglePlayPause()
 
+    /**
+     * True while there is a stream worth keeping in the mini player: it has been asked to
+     * play and has not failed for good. An offline or failed one ends instead of docking.
+     */
+    val isPlayable: Boolean
+        get() = _state.value.let { it.playableUrl != null && it.fatalError == null }
+
+    /**
+     * The video surface had to be made again (its native window went away under it, see
+     * SharedVideoSurface): start the stream again so the player binds the new one. Only
+     * while this screen's stream is the one on the player.
+     */
+    fun restartOnNewSurface() {
+        val url = _state.value.playableUrl ?: return
+        if (!playTicket.isCurrent(ticket)) return
+        playbackStallWatchdog.reset()
+        startPlayback(url)
+    }
+
     fun setVolume(volume: Int) = vlcPlayer.setVolume(volume)
 
     fun toggleMute() = vlcPlayer.toggleMute()
@@ -1369,6 +1395,9 @@ class SettingsViewModel(
 
     fun setLowLatency(enabled: Boolean) =
         settingsStore.updateSettings { it.copy(lowLatencyMode = enabled) }
+
+    fun setMiniPlayerOnLeave(enabled: Boolean) =
+        settingsStore.updateSettings { it.copy(miniPlayerOnLeave = enabled) }
 
     fun setAudioNormalizer(enabled: Boolean) {
         settingsStore.updateSettings { it.copy(audioNormalizer = enabled) }

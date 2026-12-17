@@ -142,6 +142,8 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
             onChatHistoryChange = viewModel::setChatHistory,
             lowLatency = state.settings.lowLatencyMode,
             onLowLatencyChange = viewModel::setLowLatency,
+            miniPlayer = state.settings.miniPlayerOnLeave,
+            onMiniPlayerChange = viewModel::setMiniPlayerOnLeave,
             audioNormalizer = state.settings.audioNormalizer,
             onAudioNormalizerChange = viewModel::setAudioNormalizer,
             audioLevelling = state.settings.audioLevelling,
@@ -381,6 +383,8 @@ private fun PlaybackPanel(
     onChatHistoryChange: (Boolean) -> Unit,
     lowLatency: Boolean,
     onLowLatencyChange: (Boolean) -> Unit,
+    miniPlayer: Boolean,
+    onMiniPlayerChange: (Boolean) -> Unit,
     audioNormalizer: Boolean,
     onAudioNormalizerChange: (Boolean) -> Unit,
     audioLevelling: AudioLevelling,
@@ -409,6 +413,14 @@ private fun PlaybackPanel(
                     "pause to buffer on a weak connection, turn this off. Applies to the next stream you open.",
             ) {
                 ExpressiveSwitch(checked = lowLatency, onCheckedChange = onLowLatencyChange)
+            }
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+            SettingsRow(
+                label = "Keep playing in a mini player when you leave a stream",
+                description = "Going back or to another page keeps the stream playing in a small player in the " +
+                    "corner. Click it to return to the stream, or close it to stop. Off stops the stream when you leave it.",
+            ) {
+                ExpressiveSwitch(checked = miniPlayer, onCheckedChange = onMiniPlayerChange)
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(

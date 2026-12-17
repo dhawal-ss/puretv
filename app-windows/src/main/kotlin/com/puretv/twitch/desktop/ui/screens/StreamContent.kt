@@ -148,6 +148,8 @@ import com.puretv.twitch.core.stream.PlayableStreamCache
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.player.DesktopPlayer
 import com.puretv.twitch.desktop.player.VlcPlayerView
+import com.puretv.twitch.desktop.player.SharedVideoView
+import com.puretv.twitch.desktop.ui.LivePlayerHost
 import com.puretv.twitch.desktop.ui.DoubleClickDetector
 import com.puretv.twitch.desktop.ui.LocalAppShell
 import com.puretv.twitch.desktop.ui.MiniControlStrip
@@ -255,7 +257,7 @@ private val CHAT_PANEL_RADIUS = 24.dp
  * surface) stays in place.
  */
 @Composable
-fun StreamContent(
+internal fun StreamContent(
     koin: Koin,
     channelLogin: String,
     onBack: () -> Unit,
@@ -266,13 +268,18 @@ fun StreamContent(
     sleep: SleepSession = remember { SleepSession() },
     // The channel name in the top bar opens this channel's page.
     onOpenChannel: () -> Unit = {},
+    // The window's live stream, which can outlive this screen in the mini player. Null keeps
+    // the stream to this screen alone, ending with it.
+    live: LivePlayerHost<StreamViewModel>? = null,
+    // Leaves the stream and stops it (the sleep timer, the mini window's close): never docks.
+    onStop: () -> Unit = onBack,
 ) {
     val windowPlayback = LocalWindowPlayback.current ?: remember { koin.get<WindowPlayback>() }
     val prewarm = LocalStreamPrewarm.current
     // Never wait for the player on the UI thread (see PlayerGate). While it starts, the
     // stream itself is resolved (token and playlist), so the two do not run one after the other.
     PlayerGate(windowPlayback, onBack, whileStarting = { prewarm?.invoke(channelLogin) }) {
-        StreamScreen(koin, channelLogin, windowPlayback, onBack, onRequestSignIn, onFlip, onOpenMultiView, sleep, onOpenChannel)
+        StreamScreen(koin, channelLogin, windowPlayback, onBack, onRequestSignIn, onFlip, onOpenMultiView, sleep, onOpenChannel, live, onStop)
     }
 }
 
@@ -287,9 +294,24 @@ private fun StreamScreen(
     onOpenMultiView: () -> Unit,
     sleep: SleepSession,
     onOpenChannel: () -> Unit,
+    live: LivePlayerHost<StreamViewModel>?,
+    onStop: () -> Unit,
 ) {
-    val viewModel = rememberDesktopViewModel(channelLogin) {
-        koin.get<StreamViewModel> { parametersOf(channelLogin, windowPlayback) }
+    val viewModel = if (live != null) {
+        // The window owns the session (see LivePlayerHost): coming back from the mini player
+        // takes the stream that is already playing, and a flip replaces it.
+        val session = remember(channelLogin) { live.acquire(channelLogin) }
+        // Before the video below in composition, so it is let go after the video has parked
+        // its surface: the host then knows whether to keep it for the mini player.
+        DisposableEffect(session) {
+            live.shown(session)
+            onDispose { live.screenLeft(session) }
+        }
+        session
+    } else {
+        rememberDesktopViewModel(channelLogin) {
+            koin.get<StreamViewModel> { parametersOf(channelLogin, windowPlayback) }
+        }
     }
     val state by viewModel.state.collectAsState()
     val vlcPlayer = remember(windowPlayback) { windowPlayback.player }
@@ -377,7 +399,7 @@ private fun StreamScreen(
 
     // Sleep timer (Z, or the Playback menu). Mouse moves and key presses are the "still
     // here" signal: in the last minute they add 15 minutes. At the end the stream is left.
-    val latestOnBack by rememberUpdatedState(onBack)
+    val latestOnStop by rememberUpdatedState(onStop)
 
     // The pointer resting on the floating bars, or a menu open over the video, keeps them
     // up. Kept apart: when one was written over the other, closing the menu with the pointer
@@ -408,7 +430,8 @@ private fun StreamScreen(
             val next = sleep.tick()
             if (next.expired) {
                 shell.exitImmersive()
-                latestOnBack()
+                // The timer ran out: the stream stops rather than carrying on in the mini player.
+                latestOnStop()
             }
         }
     }
@@ -905,14 +928,23 @@ private fun StreamScreen(
                             )
                             // keepSurface: a flip builds the next channel's state with no URL for a
                             // moment, and the surface must not be torn down and rebuilt for it.
-                            state.playableUrl != null || keepSurface -> VlcPlayerView(
-                                vlcPlayer = vlcPlayer,
-                                modifier = Modifier.fillMaxSize(),
+                            state.playableUrl != null || keepSurface -> {
                                 // Mini player: a double click on the video goes back to the full window.
-                                onClick = if (mini) {
+                                val onVideoClick: (() -> Unit)? = if (mini) {
                                     { if (miniDoubleClick.click(System.currentTimeMillis())) shell.setPlayerMode(PlayerMode.DEFAULT) }
-                                } else null,
-                            )
+                                } else null
+                                // The window's shared surface, which the in-app mini player takes over
+                                // as it is when the viewer leaves (see SharedVideoSurface).
+                                if (live != null) {
+                                    SharedVideoView(
+                                        surface = remember(live) { live.surface() },
+                                        modifier = Modifier.fillMaxSize(),
+                                        onClick = onVideoClick,
+                                    )
+                                } else {
+                                    VlcPlayerView(vlcPlayer = vlcPlayer, modifier = Modifier.fillMaxSize(), onClick = onVideoClick)
+                                }
+                            }
                             else -> Text(
                                 if (state.isLoading) "Loading stream…" else "This channel is offline.",
                                 color = c.onSurfaceVariant,
@@ -938,7 +970,8 @@ private fun StreamScreen(
                         onToggleMute = viewModel::toggleMute,
                         onVolumeChange = viewModel::setVolume,
                         onExpand = { shell.setPlayerMode(PlayerMode.DEFAULT) },
-                        onClose = { shell.exitMini(); latestOnBack() },
+                        // Close means stop, not "carry on in the corner of the window".
+                        onClose = { shell.exitMini(); latestOnStop() },
                     )
                 }
             }

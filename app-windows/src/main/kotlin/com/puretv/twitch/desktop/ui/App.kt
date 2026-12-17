@@ -138,6 +138,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
+import org.koin.core.parameter.parametersOf
 
 /**
  * The navigation destinations, in rail order. Each carries a filled and an
@@ -289,6 +290,29 @@ fun App(
     fun historyBack(): Boolean = history.back().also { if (it) claimLandedMulti() }
     fun historyForward(): Boolean = history.forward().also { if (it) claimLandedMulti() }
     fun goBack(fallback: Route) { if (!historyBack()) swap(fallback) }
+    // The window's live stream, owned here rather than by the stream screen so it can keep
+    // playing in the mini player while the viewer looks around (see LivePlayerHost).
+    val windowPlayback = remember(playback) { playback ?: koin.get<WindowPlayback>() }
+    val liveHost = rememberLivePlayerHost(
+        playback = windowPlayback,
+        newSession = { login -> koin.get<StreamViewModel> { parametersOf(login, windowPlayback) } },
+        // Read when the stream screen closes, by which time the window shows where it went.
+        leftFor = {
+            when (history.current.route) {
+                // Still on the stream: the screen closed because the window did.
+                is Route.Stream -> LeftFor.STOP
+                is Route.Multi, is Route.Vod -> LeftFor.ANOTHER_PLAYER
+                else -> LeftFor.BROWSING
+            }
+        },
+        enabled = { settingsStore.settings.value.miniPlayerOnLeave },
+    )
+    val dockedSession = liveHost.docked
+    // Leaves the stream screen and stops the stream: never docks.
+    fun stopStream(fallback: Route) {
+        liveHost.stopOnLeave()
+        goBack(fallback)
+    }
     // Text for the search box when a window opens on a search (see WindowDestination.Search).
     var searchSeed by remember { mutableStateOf(startScreen.searchQuery) }
     // Bumped by Ctrl+K / Ctrl+F to put the cursor in the search box.
@@ -322,7 +346,8 @@ fun App(
             LocalAmbientClock provides ambientClock,
             LocalStreamPrewarm provides streamPrewarm,
             // Decoration that loops (the LIVE pulse) stops while a video is playing.
-            LocalQuietMotion provides (route is Route.Stream || route is Route.Multi || route is Route.Vod),
+            // The mini player counts: it is a video playing.
+            LocalQuietMotion provides (route is Route.Stream || route is Route.Multi || route is Route.Vod || dockedSession != null),
         ) {
             var railExpanded by remember { mutableStateOf(true) }
             val c = PureTvTheme.colors
@@ -448,9 +473,16 @@ fun App(
             DisposableEffect(shell) { onDispose { if (!isPrimary) shell.exitImmersive() } }
             // Go-live toasts skip the channel that is open on screen. Multi-stream tells the
             // notifier about its own tiles (and clears them when it closes).
-            LaunchedEffect(route, windowVisible) {
+            LaunchedEffect(route, windowVisible, dockedSession) {
                 val r = route
-                onWatching(if (windowVisible && r is Route.Stream) r.login else null)
+                onWatching(
+                    when {
+                        !windowVisible -> null
+                        r is Route.Stream -> r.login
+                        // The mini player's channel is on screen too.
+                        else -> dockedSession?.login
+                    },
+                )
             }
             // One sleep timer for watching: it carries from a stream into multi-stream and back,
             // and is off again once PureTV is on any other screen.
@@ -459,11 +491,14 @@ fun App(
             val multiRunning by multiSession.current.collectAsState()
             // Streams in their own windows are being watched too, wherever the main window is, and so
             // is a stream in any other PureTV window: the timer stays while any of them watches.
-            LaunchedEffect(route) {
+            // The mini player is still watching: it keeps the window's player in use and the
+            // sleep timer running.
+            val miniUp = dockedSession != null
+            LaunchedEffect(route, miniUp) {
                 registry.setActivity(
                     windowId,
-                    playing = route is Route.Stream || route is Route.Vod,
-                    watching = route is Route.Stream || route is Route.Multi,
+                    playing = route is Route.Stream || route is Route.Vod || miniUp,
+                    watching = route is Route.Stream || route is Route.Multi || miniUp,
                 )
             }
             val allWindows by registry.windows.collectAsState()
@@ -477,9 +512,14 @@ fun App(
                 if (!expiryGate.take(expiries)) return@LaunchedEffect
                 shell.exitImmersive() // fullscreen, theater and the mini player
                 multiSession.end()
+                // A stream in the corner stops with the rest.
+                liveHost.close()
                 // In place: the player gives way to its channel, and Back still leads where it did.
                 when (val r = history.current.route) {
-                    is Route.Stream -> swap(Route.Channel(r.login))
+                    is Route.Stream -> {
+                        liveHost.stopOnLeave()
+                        swap(Route.Channel(r.login))
+                    }
                     is Route.Vod -> swap(Route.Channel(r.launch.channelLogin))
                     is Route.Multi -> swap(if (r.login.isBlank()) Route.Top else Route.Channel(r.login))
                     else -> Unit
@@ -511,14 +551,30 @@ fun App(
                 }
                 // Streams in their own windows stop too: the session ends and its windows close.
                 if (isPrimary) multiSession.end()
+                // So does a stream in the mini player. The page under it is where the viewer
+                // was, so the window comes back there, without the stream.
+                liveHost.close()
                 val playing = history.current.route
                 if (playing is Route.Stream || playing is Route.Multi || playing is Route.Vod) {
                     shell.exitImmersive()
                     // Multi-stream ended with its session, so the window comes back on the stream it started from.
                     resumeRoute = if (playing is Route.Multi) Route.Stream(playing.login) else playing
+                    // Stopped, not docked: nothing plays in the tray.
+                    if (playing is Route.Stream) liveHost.stopOnLeave()
                     swap(Route.Top)
                 }
             }
+            // Turning the setting off closes a mini player that is up.
+            LaunchedEffect(settings.miniPlayerOnLeave) { liveHost.settingChanged(settings.miniPlayerOnLeave) }
+            // Another player opened while the mini player was up (a past broadcast, a clip,
+            // multi-stream): the live stream gives way. After the new screen has taken the
+            // player, as a stream replaced by a flip does, so the stop cannot reach it.
+            val anotherPlayer = route is Route.Multi || route is Route.Vod
+            SideEffect { if (anotherPlayer) liveHost.anotherPlayerOpened() }
+            // The mini player only shows in the normal window. A way out of a stream that left
+            // theater or fullscreen on would hide it and leave only its sound: put the window back.
+            val miniHidden = dockedSession != null && !isPlayerRoute(route) && shell.isImmersive
+            LaunchedEffect(miniHidden) { if (miniHidden) shell.exitImmersive() }
 
             // The window ground is the DEEPEST surface in the ladder, so the rail and
             // the content pane read as two cards floating on it. That separation is
@@ -581,7 +637,8 @@ fun App(
                                 expanded = railExpanded,
                                 // Beside a playing video the width change is one step, not a sweep
                                 // that resizes the native surface on every frame.
-                                animateWidth = route !is Route.Stream && route !is Route.Multi && route !is Route.Vod,
+                                // The mini player too: a sweep would slide its video along every frame.
+                                animateWidth = route !is Route.Stream && route !is Route.Multi && route !is Route.Vod && dockedSession == null,
                                 onToggleExpanded = { railExpanded = !railExpanded },
                                 selected = destination,
                                 onSelect = { goTab(it) },
@@ -624,7 +681,12 @@ fun App(
                                     koin = koin,
                                     channelLogin = r.login,
                                     // Back to wherever the stream was opened from; a window opened on it goes to its channel.
-                                    onBack = { goBack(Route.Channel(r.login)) },
+                                    // Leaving takes theater and fullscreen with it, as Alt+Left does, so
+                                    // the page behind (and the mini player over it) is the normal window.
+                                    onBack = {
+                                        shell.exitImmersive()
+                                        goBack(Route.Channel(r.login))
+                                    },
                                     onRequestSignIn = { goTab(Destination.ACCOUNT) },
                                     // Channel flipping swaps the stream in place.
                                     onFlip = { login -> swap(Route.Stream(login)) },
@@ -640,6 +702,8 @@ fun App(
                                     },
                                     sleep = sleep,
                                     onOpenChannel = { openChannelFromPlayer(r.login) },
+                                    live = liveHost,
+                                    onStop = { stopStream(Route.Channel(r.login)) },
                                 )
                                 is Route.Multi -> MultiViewContent(
                                     koin = koin,
@@ -734,6 +798,25 @@ fun App(
                                     Destination.SETTINGS -> SettingsContent(koin = koin, onExit = onQuit)
                                     Destination.ACCOUNT -> LoginContent(koin = koin)
                                 } }
+                            }
+
+                            // The stream the viewer left, still playing, over the page in the
+                            // bottom-right corner (see LiveMiniPlayer). Only in the normal window:
+                            // fullscreen, theater and the shrunken window are a stream screen's.
+                            val mini = dockedSession
+                            if (mini != null && !isPlayerRoute(route) && !shell.isImmersive) {
+                                LiveMiniPlayer(
+                                    host = liveHost,
+                                    session = mini,
+                                    onExpand = {
+                                        liveHost.expandTarget()?.let { login ->
+                                            flipOrigin.record(emptyList()) // not opened from a row
+                                            go(Route.Stream(login))
+                                        }
+                                    },
+                                    onClose = { liveHost.close() },
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                                )
                             }
                         }
                     }
