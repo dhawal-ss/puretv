@@ -239,6 +239,7 @@ class MultiViewViewModel(
                     val player = rt.player ?: continue
                     if (rt.watchdog.sample(player.status.value, now, localStreamProxy.adHoldActivityMs(rt.login))) {
                         // A stalled session should not be reused: mint a fresh one.
+                        localStreamProxy.noteWatchdogRestart(rt.login, "no playback progress")
                         playableStreamCache.invalidate(rt.login)
                         startPlayback(rt)
                     }

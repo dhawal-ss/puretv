@@ -963,6 +963,7 @@ class StreamViewModel(
                 if (playbackStallWatchdog.sample(vlcPlayer.status.value, now, localStreamProxy.adHoldActivityMs(channelLogin))) {
                     // A stalled session should not be reused: mint a fresh one.
                     TimingLog.log("stream.restart", 0, "$channelLogin watchdog")
+                    localStreamProxy.noteWatchdogRestart(channelLogin, "no playback progress")
                     playableStreamCache.invalidate(channelLogin)
                     startPlayback(url)
                 }

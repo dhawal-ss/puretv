@@ -1,6 +1,9 @@
 package com.puretv.twitch.desktop.player
 
 import com.puretv.twitch.core.adblock.AdBlockEngine
+import com.puretv.twitch.core.adblock.AdBreakCapture
+import com.puretv.twitch.desktop.platform.AppDirs
+import java.io.File
 import com.puretv.twitch.core.adblock.AdMarkers
 import com.puretv.twitch.core.adblock.BackupStreamResolver
 import com.puretv.twitch.core.adblock.MediaPlaylistCleaner
@@ -442,7 +445,41 @@ class LocalStreamProxy(
     // until content appears) rather than served. VLC read an empty playlist as a
     // stream with nothing left in it, and for a 30 s pre-roll that was 15 empty
     // refreshes in a row, ending in an offline error or a frozen picture.
+    // Opt-in record of recent ad breaks (Settings > Ad blocking). Off until the viewer
+    // turns it on; saved to a file when a hold runs long or the player is restarted.
+    val adBreakCapture = AdBreakCapture(System::currentTimeMillis)
+    private val captureSaver by lazy { AdBreakCaptureSaver(File(AppDirs.data, "ad-break-captures")) }
+
+    init {
+        adBreakCapture.onTrigger = { reason -> captureSaver.save(captureText(), reason) }
+    }
+
+    /** Settings turns the capture on or off; off also forgets what was recorded. */
+    fun setAdBreakCapture(on: Boolean) {
+        adBreakCapture.enabled = on
+        if (!on) adBreakCapture.clear()
+    }
+
+    /** The capture as text, redacted, with [header] lines (app version and so on) first. */
+    fun captureText(header: List<String> = emptyList()): String =
+        adBreakCapture.render(
+            header + "OS: ${System.getProperty("os.name")} ${System.getProperty("os.version")}",
+        )
+
+    /** Saves the capture now, whatever happened recently. Null when the file could not be written. */
+    fun saveCapture(header: List<String> = emptyList()): File? =
+        captureSaver.save(captureText(header), "saved by viewer", force = true)
+
+    /** The folder the capture files go to. */
+    val captureFolder: File get() = captureSaver.folder
+
+    /** The player was restarted by the stall watchdog: the moment worth keeping. */
+    fun noteWatchdogRestart(channelLogin: String?, detail: String) {
+        adBreakCapture.trigger(channelLogin, "watchdog-restart", detail)
+    }
+
     private val cleaner = MediaPlaylistCleaner(
+        capture = adBreakCapture,
         adBlockEngine = adBlockEngine,
         backupStreamResolver = backupStreamResolver,
         httpClient = httpClient,
@@ -864,6 +901,15 @@ class LocalStreamProxy(
             "variant fetches ${variantFetches.get()}, backup swaps ${variantBackupSwaps.get()}, " +
                 "ad segments stripped ${variantAdSegmentsStripped.get()}, variant failures ${variantFailures.get()}, " +
                 "prefetch served ${prefetchServed.get()}, refused ${prefetchRefused.get()}",
+        )
+        appendLine(
+            if (adBreakCapture.enabled) {
+                val (refreshes, events) = adBreakCapture.snapshot()
+                "ad-break capture on: ${refreshes.size} refreshes, ${events.size} events buffered" +
+                    (captureSaver.lastSaved?.let { ", last saved ${it.name}" } ?: "")
+            } else {
+                "ad-break capture off"
+            },
         )
         lastFailure.get()?.let { appendLine("last failure: ${it.channel} ${it.strategy} ${it.errorMessage.orEmpty()}") }
         lastVariant.get()?.let { appendLine("last variant: ${it.channel} ${it.strategy}, ad marker ${it.containsStitchedAdMarker}") }

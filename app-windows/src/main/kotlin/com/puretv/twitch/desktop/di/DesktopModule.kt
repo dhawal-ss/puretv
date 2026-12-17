@@ -266,6 +266,7 @@ val desktopModule = module {
     single {
         val settingsStore = get<DesktopSettingsStore>()
         LocalStreamProxy(get(), get(), get(), get(), lowLatency = { settingsStore.settings.value.lowLatencyMode })
+            .also { it.setAdBreakCapture(settingsStore.settings.value.adBreakCapture) }
     }
 
     // --- Auth ------------------------------------------------------------------

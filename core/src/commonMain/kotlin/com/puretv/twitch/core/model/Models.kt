@@ -389,6 +389,10 @@ data class AppSettings(
     val rtxSuperResolution: Boolean = true,
     val rtxHdr: Boolean = false,
 
+    // Desktop only. Keeps a local, redacted record of recent ad breaks (see AdBreakCapture),
+    // saved to a file on a long hold or a player restart. Off unless the viewer turns it on.
+    val adBreakCapture: Boolean = false,
+
     // Remote control (Wave 4), TV only. With the player controls hidden, Up and Down
     // change channel; off, they show the controls instead (the Channel Up/Down keys
     // always change channel).

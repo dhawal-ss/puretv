@@ -222,6 +222,17 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
         AdBlockPanel()
         Spacer(Modifier.height(16.dp))
 
+        AdBreakCapturePanel(
+            enabled = state.settings.adBreakCapture,
+            onToggle = { on ->
+                settingsStore.updateSettings { it.copy(adBreakCapture = on) }
+                runCatching { koin.get<LocalStreamProxy>().setAdBreakCapture(on) }
+            },
+            proxy = { koin.get<LocalStreamProxy>() },
+            header = listOf("PureTV ${updateManager.currentVersion}, player ${state.settings.playbackBackend}"),
+        )
+        Spacer(Modifier.height(16.dp))
+
         FollowsBackupPanel(koin)
         Spacer(Modifier.height(16.dp))
 
@@ -829,6 +840,75 @@ private fun AdBlockPanel() {
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onTertiaryContainer,
                 )
+            }
+        }
+    }
+}
+
+// ── Ad-break capture ─────────────────────────────────────────────────────────────
+
+/**
+ * Opt-in local record of recent ad breaks, for a "black screen during an ad" report.
+ * While on, the proxy keeps the last few minutes of playlists (links cut down, see
+ * AdBreakCapture) and saves them to a file on a long hold or a player restart. The
+ * buttons save or copy what is there now. Nothing leaves the PC unless the viewer
+ * pastes it somewhere.
+ */
+@Composable
+private fun AdBreakCapturePanel(
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    proxy: () -> LocalStreamProxy,
+    header: List<String>,
+) {
+    val c = PureTvTheme.colors
+    val clipboard = LocalClipboardManager.current
+    var note by remember { mutableStateOf<String?>(null) }
+    ExpressivePanel {
+        Column(Modifier.animateContentSize(PureTvMotion.resize())) {
+            SettingsRow(label = tr(Str.SetAdBreakCapture), description = tr(Str.SetAdBreakCaptureHint)) {
+                ExpressiveSwitch(
+                    checked = enabled,
+                    onCheckedChange = {
+                        note = null
+                        onToggle(it)
+                    },
+                )
+            }
+            if (enabled) {
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ExpressiveButton(
+                        text = tr(Str.SetSaveCapture),
+                        onClick = {
+                            val p = proxy()
+                            note = if (p.adBreakCapture.snapshot().let { (r, e) -> r.isEmpty() && e.isEmpty() }) {
+                                tr(Str.SetCaptureEmpty)
+                            } else {
+                                p.saveCapture(header)?.let { tr(Str.SetCaptureSaved, "path" to it.absolutePath) }
+                                    ?: tr(Str.SetCaptureFailed)
+                            }
+                        },
+                        style = ExpressiveButtonStyle.Outlined,
+                    )
+                    ExpressiveButton(
+                        text = tr(Str.SetCopyCapture),
+                        onClick = {
+                            val p = proxy()
+                            note = if (p.adBreakCapture.snapshot().let { (r, e) -> r.isEmpty() && e.isEmpty() }) {
+                                tr(Str.SetCaptureEmpty)
+                            } else {
+                                clipboard.setText(AnnotatedString(p.captureText(header)))
+                                tr(Str.SetCaptureCopied)
+                            }
+                        },
+                        style = ExpressiveButtonStyle.Outlined,
+                    )
+                }
+                note?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                }
             }
         }
     }

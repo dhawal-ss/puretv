@@ -213,6 +213,8 @@ class DesktopSettingsStore(
         // Resolution on and HDR off (see AppSettings).
         val rtxSuperResolution: Boolean = true,
         val rtxHdr: Boolean = false,
+        // Local ad-break capture. Missing from older files, which then load with it off.
+        val adBreakCapture: Boolean = false,
         // Per-channel go-live alerts. Missing from older files, which then load with none.
         val notifyChannels: List<String> = emptyList(),
         val perChannelNoteDismissed: Boolean = false,
@@ -266,6 +268,7 @@ class DesktopSettingsStore(
         browseSort = CategorySort.parse(browseSort),
         rtxSuperResolution = rtxSuperResolution,
         rtxHdr = rtxHdr,
+        adBreakCapture = adBreakCapture,
         notifyChannels = notifyChannels.mapTo(LinkedHashSet()) { it.lowercase() },
         perChannelNoteDismissed = perChannelNoteDismissed,
         desktopChatWidthDp = ChatLayout.sanitize(desktopChatWidthDp),
@@ -314,6 +317,7 @@ class DesktopSettingsStore(
         browseSort = browseSort.key,
         rtxSuperResolution = rtxSuperResolution,
         rtxHdr = rtxHdr,
+        adBreakCapture = adBreakCapture,
         notifyChannels = notifyChannels.sorted(),
         perChannelNoteDismissed = perChannelNoteDismissed,
         desktopChatWidthDp = desktopChatWidthDp,
