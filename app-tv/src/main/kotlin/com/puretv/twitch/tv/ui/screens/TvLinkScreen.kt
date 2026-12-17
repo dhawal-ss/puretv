@@ -24,6 +24,7 @@ import com.puretv.twitch.core.link.OpenTargetResolver
 import com.puretv.twitch.core.link.TwitchLinkParser
 import com.puretv.twitch.core.repository.StreamRepository
 import com.puretv.twitch.core.repository.VodRepository
+import com.puretv.twitch.core.repository.ClipRepository
 import com.puretv.twitch.tv.ui.components.TvButtonStyle
 import com.puretv.twitch.tv.ui.components.TvExpressiveButton
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
@@ -40,6 +41,7 @@ fun TvLinkScreen(url: String, onOpen: (OpenTarget) -> Unit, onBack: () -> Unit) 
     val c = PureTvTvTheme.colors
     val streams = koinInject<StreamRepository>()
     val vods = koinInject<VodRepository>()
+    val clips = koinInject<ClipRepository>()
     var problem by remember { mutableStateOf<String?>(null) }
     val backFocus = remember { FocusRequester() }
 
@@ -48,7 +50,7 @@ fun TvLinkScreen(url: String, onOpen: (OpenTarget) -> Unit, onBack: () -> Unit) 
         val target = if (link == null) {
             OpenTarget.Unavailable("PureTV can't open this link.")
         } else {
-            OpenTargetResolver.from(streams, vods).resolve(link)
+            OpenTargetResolver.from(streams, vods, clips).resolve(link)
         }
         if (target is OpenTarget.Unavailable) problem = target.message else onOpen(target)
     }

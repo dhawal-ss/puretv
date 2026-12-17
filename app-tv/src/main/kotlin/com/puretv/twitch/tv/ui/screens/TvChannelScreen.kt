@@ -10,6 +10,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import com.puretv.twitch.core.model.VideoInfo
+import com.puretv.twitch.core.model.ClipInfo
+import com.puretv.twitch.core.model.ClipPeriod
+import com.puretv.twitch.core.model.formatClipDuration
+import com.puretv.twitch.core.clips.ClipListController
+import com.puretv.twitch.core.clips.ClipListState
+import com.puretv.twitch.tv.ui.TvClipListViewModel
+import com.puretv.twitch.tv.ui.components.TvFilterChip
+import androidx.compose.foundation.lazy.items
 import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.tv.ui.VodLaunch
 import com.puretv.twitch.tv.ui.components.tvFocusClickable
@@ -85,6 +93,7 @@ fun TvChannelScreen(
     channelLogin: String,
     onWatch: () -> Unit,
     onOpenVod: (VodLaunch) -> Unit,
+    onOpenClip: (ClipInfo) -> Unit = {},
     onBack: () -> Unit,
     viewModel: ChannelViewModel = koinViewModel(parameters = { parametersOf(channelLogin) }),
 ) {
@@ -178,6 +187,14 @@ fun TvChannelScreen(
                     onOpen = onOpenVod,
                     onMore = viewModel::loadMoreVideos,
                 )
+            }
+
+            // The channel's most viewed clips, once its id is known.
+            val channelId = channel?.id?.takeIf { it.isNotBlank() }
+            if (channelId != null) {
+                val clips: TvClipListViewModel = koinViewModel(key = "clips:$channelId", parameters = { parametersOf(channelId, channelLogin) })
+                val clipState by clips.state.collectAsState()
+                ClipsRow(state = clipState, list = clips.list, onOpen = onOpenClip)
             }
 
             if (!channel?.description.isNullOrBlank()) {
@@ -332,6 +349,108 @@ private fun TvVideoCard(modifier: Modifier, video: VideoInfo, now: Long, onClick
             style = PureTvTvType.data,
             color = c.onSurfaceVariant,
             maxLines = 1,
+        )
+    }
+}
+
+/**
+ * The channel's clips: a heading with the three periods as chips (Left/Right moves
+ * between them, OK picks), then a row of focusable clip cards ending in a "More"
+ * card while Twitch has another page. Down from the chips lands on the cards.
+ */
+@Composable
+private fun ClipsRow(state: ClipListState, list: ClipListController, onOpen: (ClipInfo) -> Unit) {
+    val c = PureTvTvTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(text = "Clips", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            ClipPeriod.entries.forEach { period ->
+                TvFilterChip(label = period.label, selected = state.period == period, onClick = { list.setPeriod(period) })
+            }
+        }
+        when {
+            state.failed && state.clips.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(text = "Couldn't load clips.", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                TvExpressiveButton(text = "Try again", onClick = list::retry, style = TvButtonStyle.Tonal)
+            }
+            state.isEmpty -> Text(
+                text = if (state.period == ClipPeriod.ALL_TIME) "No clips yet." else "No clips in the ${state.period.label.lowercase()}.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = c.outline,
+            )
+            state.clips.isEmpty() -> Text(text = "Loading clips", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+            else -> TvShelfScroll {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(state.clips, key = { it.slug }) { clip ->
+                        TvClipCard(clip = clip, onClick = { onOpen(clip) })
+                    }
+                    if (state.cursor != null || state.loading) {
+                        item(key = "more") {
+                            TvMoreCard(loading = state.loading, onClick = if (state.failed) list::retry else list::loadMore)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A clip, built like [TvVideoCard]: thumbnail with its length, then the title, views and clipper. */
+@Composable
+private fun TvClipCard(clip: ClipInfo, onClick: () -> Unit) {
+    val c = PureTvTvTheme.colors
+    val shapes = PureTvTvTheme.shapes
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = Modifier
+            .padding(6.dp)
+            .width(260.dp)
+            .tvFocusClickable(
+                interaction = interaction,
+                onClick = onClick,
+                restRadius = shapes.card,
+                focusRadius = shapes.cardFocus,
+                color = c.surfaceContainer,
+                focusColor = c.surfaceHigh,
+            )
+            .padding(12.dp),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shapes.thumbShape).background(c.surfaceHigh)) {
+            AsyncImage(
+                model = clip.thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Text(
+                text = formatClipDuration(clip.durationSeconds),
+                style = PureTvTvType.dataSmall,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+        Text(
+            text = clip.title.ifBlank { "Untitled clip" },
+            style = MaterialTheme.typography.titleMedium,
+            color = c.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        Text(
+            text = listOfNotNull(
+                "${formatTvViewerCount(clip.viewCount.toLong())} views",
+                clip.creatorName.takeIf { it.isNotBlank() }?.let { "by $it" },
+            ).joinToString("  ·  "),
+            style = PureTvTvType.data,
+            color = c.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

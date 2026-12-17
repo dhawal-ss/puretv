@@ -78,6 +78,7 @@ import com.puretv.twitch.core.model.MutedSegment
 import com.puretv.twitch.tv.player.TvPlayer
 import com.puretv.twitch.tv.ui.TvVodViewModel
 import com.puretv.twitch.tv.ui.VodLaunch
+import com.puretv.twitch.tv.ui.fullVideoLaunch
 import com.puretv.twitch.tv.ui.components.ExpressiveIcons
 import com.puretv.twitch.tv.ui.components.StoryboardPreview
 import com.puretv.twitch.tv.ui.components.TvChatOverlay
@@ -112,6 +113,8 @@ import org.koin.core.parameter.parametersOf
 fun TvVodScreen(
     launch: VodLaunch,
     onBack: () -> Unit,
+    // A clip's "Watch full video at this moment": its broadcast, from where the clip starts.
+    onOpenVod: (VodLaunch) -> Unit = {},
     viewModel: TvVodViewModel = koinViewModel(parameters = { parametersOf(launch) }),
 ) {
     val state by viewModel.state.collectAsState()
@@ -125,6 +128,10 @@ fun TvVodScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var lastInputAt by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(player.isPlaying) }
+    // Media3 says when a file has played through; for a clip that brings up its end card.
+    var ended by remember { mutableStateOf(false) }
+    val clipEnded = launch.isClip && ended && state.error == null
+    val replayFocusRequester = remember { FocusRequester() }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     // Where Left/Right/FF/RW have moved to; the seek fires after the keys settle.
@@ -226,6 +233,7 @@ fun TvVodScreen(
                     )
                 ) {
                     isPlaying = tvPlayer.showsPause(player)
+                    ended = player.playbackState == Player.STATE_ENDED
                 }
             }
 
@@ -289,18 +297,21 @@ fun TvVodScreen(
 
                 // While the offer is up, the two buttons use the D-pad and OK themselves.
                 if (offer != null) return@onKeyEvent false
+                // The end card's buttons take the D-pad and OK the same way.
+                if (clipEnded) return@onKeyEvent false
                 // The open speed row moves focus and picks with the D-pad and OK itself.
                 if (speedOpen) return@onKeyEvent false
 
                 when (event.key) {
                     Key.DirectionRight -> { scrub(VodScrub.stepFor(event.nativeKeyEvent.repeatCount)); true }
                     Key.DirectionLeft -> { scrub(-VodScrub.stepFor(event.nativeKeyEvent.repeatCount)); true }
-                    Key.DirectionUp -> { if (!chatVisible) { chatVisible = true; true } else false }
+                    // A clip has no chat replay to show.
+                    Key.DirectionUp -> { if (!launch.isClip && !chatVisible) { chatVisible = true; true } else false }
                     Key.DirectionDown -> {
                         if (chatVisible) chatVisible = false else speedOpen = true
                         true
                     }
-                    Key.Menu -> { chatVisible = !chatVisible; true }
+                    Key.Menu -> { if (launch.isClip) false else { chatVisible = !chatVisible; true } }
                     Key.MediaFastForward -> { scrub(VodScrub.JUMP_MS); true }
                     Key.MediaRewind -> { scrub(-VodScrub.JUMP_MS); true }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause -> {
@@ -395,6 +406,54 @@ fun TvVodScreen(
             }
         }
 
+        // A clip that played through: Replay, focused so OK plays it again, and the way
+        // into its broadcast at that moment when Twitch still has it.
+        AnimatedVisibility(
+            visible = clipEnded,
+            enter = PureTvTvMotion.BannerEnter,
+            exit = PureTvTvMotion.BannerExit,
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            val full = state.clip?.fullVideoLaunch()
+            Column(
+                modifier = Modifier
+                    .clip(PureTvTvTheme.shapes.cardShape)
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    TvExpressiveButton(
+                        text = "Replay",
+                        onClick = { if (clipEnded) viewModel.replayClip() },
+                        style = TvButtonStyle.Filled,
+                        icon = ExpressiveIcons.Play,
+                        modifier = Modifier.focusRequester(replayFocusRequester),
+                    )
+                    if (full != null) {
+                        TvExpressiveButton(
+                            text = "Watch full video at this moment",
+                            onClick = { if (clipEnded) onOpenVod(full) },
+                            style = TvButtonStyle.Tonal,
+                        )
+                    }
+                }
+                if (full == null) {
+                    Text(
+                        text = "The full broadcast isn't available any more.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PureTvTvTheme.colors.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        // The card takes focus while it shows and hands the remote back to the root after.
+        LaunchedEffect(clipEnded) {
+            withFrameNanos { }
+            runCatching { if (clipEnded) replayFocusRequester.requestFocus() else rootFocusRequester.requestFocus() }
+        }
+
         AnimatedVisibility(
             visible = error == null && (controlsVisible || pendingMs != null || speedOpen),
             enter = PureTvTvMotion.ControlsEnter,
@@ -402,8 +461,17 @@ fun TvVodScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             VodBar(
-                title = launch.title.ifBlank { "Past broadcast" },
-                channel = launch.channelLogin,
+                title = when {
+                    launch.isClip -> (state.clip?.title ?: launch.title).ifBlank { "Clip" }
+                    else -> launch.title.ifBlank { state.videoTitle ?: "Past broadcast" }
+                },
+                // A clip names its channel and who clipped it.
+                channel = state.clip?.let { clip ->
+                    listOfNotNull(
+                        clip.broadcasterName.ifBlank { clip.broadcasterLogin }.takeIf { it.isNotBlank() },
+                        clip.creatorName.takeIf { it.isNotBlank() }?.let { "clipped by $it" },
+                    ).joinToString("  ·  ")
+                } ?: launch.channelLogin,
                 isPlaying = isPlaying,
                 positionMs = positionMs,
                 durationMs = durationMs,

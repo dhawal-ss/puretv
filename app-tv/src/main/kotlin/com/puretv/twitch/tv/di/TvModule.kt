@@ -203,7 +203,8 @@ val tvModule = module {
     // this view model, and what is watched lands in the watch history.
     viewModel { (channelLogin: String) -> StreamViewModel(channelLogin, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { (channelLogin: String) -> ChannelViewModel(channelLogin, get(), get(), get(), get()) }
-    viewModel { (launch: VodLaunch) -> TvVodViewModel(launch, get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { (launch: VodLaunch) -> TvVodViewModel(launch, get(), get(), get(), get(), get(), get(), get(), clips = get()) }
+    viewModel { (userId: String, login: String) -> com.puretv.twitch.tv.ui.TvClipListViewModel(userId, login, get()) }
     viewModel { SettingsViewModel(get()) }
     // Device Code Grant flow: (httpClient, settingsStore, userRepository).
     viewModel { LoginViewModel(get(), get(), get()) }

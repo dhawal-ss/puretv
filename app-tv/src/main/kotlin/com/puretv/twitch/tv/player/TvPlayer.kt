@@ -17,6 +17,7 @@ import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.adblock.AdMarkers
 import com.puretv.twitch.core.audio.AudioLevelling
@@ -90,6 +91,8 @@ class TvPlayer(
      */
     private val plainHttpClient = okHttpClient.newBuilder().apply { interceptors().clear() }.build()
     private val vodSourceFactory by lazy { HlsMediaSource.Factory(OkHttpDataSource.Factory(plainHttpClient)) }
+    // Clips are single mp4 files, not HLS: the same plain client, read progressively.
+    private val clipSourceFactory by lazy { ProgressiveMediaSource.Factory(OkHttpDataSource.Factory(plainHttpClient)) }
 
     /**
      * True while a VOD is loaded. A VOD has a fixed timeline, so the live-only
@@ -335,7 +338,13 @@ class TvPlayer(
      * (see [plainHttpClient]), no live configuration, no latency sampling.
      * Seeking and resuming go through the player's own seekTo, never a reload.
      */
-    fun playVod(url: String, startPositionMs: Long = 0L, speed: Float = VodSpeed.NORMAL) {
+    fun playVod(
+        url: String,
+        startPositionMs: Long = 0L,
+        speed: Float = VodSpeed.NORMAL,
+        // A clip's mp4 rather than a VOD's HLS; seeking, speed and teardown are the same.
+        progressive: Boolean = false,
+    ) {
         errorRetries = 0
         mainHandler.removeCallbacks(retryRunnable)
         mainHandler.removeCallbacks(latencySample)
@@ -345,7 +354,7 @@ class TvPlayer(
         with(exoPlayer) {
             // Media3 keeps the pitch at any speed (its audio processor stretches time).
             setPlaybackSpeed(VodSpeed.coerce(speed))
-            setMediaSource(vodSourceFactory.createMediaSource(item), startPositionMs.coerceAtLeast(0L))
+            setMediaSource((if (progressive) clipSourceFactory else vodSourceFactory).createMediaSource(item), startPositionMs.coerceAtLeast(0L))
             prepare()
             play()
         }
