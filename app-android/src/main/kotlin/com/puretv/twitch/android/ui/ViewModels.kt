@@ -583,6 +583,8 @@ data class StreamUiState(
     /** Everything the picker and autocomplete offer, first-party Twitch included,
      *  in [buildPickableEmotes] order (channel sets before globals). */
     val pickableEmotes: List<PickableEmote> = emptyList(),
+    /** Emote providers (7TV, BTTV, FFZ) that failed their last load, so the picker can say so. */
+    val emoteProvidersDown: Set<com.puretv.twitch.core.model.EmoteProvider> = emptySet(),
     /** Chat badge art (global and channel); the rows draw text chips until it loads. */
     val badges: BadgeIndex = BadgeIndex.EMPTY,
     /** Settings > Chat > badges. */
@@ -765,6 +767,11 @@ class StreamViewModel(
 
             // Third-party emotes: the copy cached from the last visit first, so the
             // first chat lines already render, then the fresh set.
+            launch {
+                emoteRepository.degradedProviders.collect { down ->
+                    _state.update { it.copy(emoteProvidersDown = down) }
+                }
+            }
             emoteRepository.thirdPartyEmotes(channel?.id, channel?.login).collect { emotes ->
                 tpChannelEmotes = replaySevenTvDeltas(emotes.channel, liveEmoteDeltas)
                 tpGlobalEmotes = emotes.global
@@ -1052,6 +1059,18 @@ class StreamViewModel(
      * prioritizeThirdParty still applies the 7TV > BTTV > FFZ collision order the
      * desktop uses, and the row map follows the same order (channel before global).
      */
+    /** The picker's refresh button: asks every emote provider again, right now. */
+    fun refreshEmotes() {
+        viewModelScope.launch {
+            val channel = _state.value.channel
+            tpGlobalEmotes = emoteRepository.loadGlobalEmotes()
+            if (channel != null) {
+                tpChannelEmotes = replaySevenTvDeltas(emoteRepository.refreshChannelEmotes(channel.id, channel.login), liveEmoteDeltas)
+            }
+            rebuildEmotes()
+        }
+    }
+
     private suspend fun rebuildEmotes() {
         // A big channel's sets run to thousands of emotes, and a live 7TV change
         // rebuilds all of it, so the work runs on Default. The inputs are read here

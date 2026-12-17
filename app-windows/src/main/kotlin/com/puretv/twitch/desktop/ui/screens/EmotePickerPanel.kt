@@ -70,6 +70,10 @@ fun EmotePickerPanel(
     onDismiss: () -> Unit,
     // True while the search field has focus, so the player hotkeys stand down while typing.
     onSearchFocusChanged: (Boolean) -> Unit = {},
+    /** Says which providers are not loading ([com.puretv.twitch.core.emotes.emoteHealthNotice]), or null. */
+    notice: String? = null,
+    /** Fetches every provider's emotes again; no button when null. */
+    onRefresh: (() -> Unit)? = null,
 ) {
     val c = PureTvTheme.colors
     val shapes = PureTvTheme.shapes
@@ -128,6 +132,16 @@ fun EmotePickerPanel(
                         .onFocusChanged { onSearchFocusChanged(it.isFocused) },
                 )
             }
+            if (onRefresh != null) {
+                ExpressiveIconButton(
+                    icon = ExpressiveIcons.Refresh,
+                    contentDescription = tr(Str.RefreshEmotes),
+                    onClick = onRefresh,
+                    style = ExpressiveButtonStyle.Text,
+                    boxSize = 32.dp,
+                    iconSize = 16.dp,
+                )
+            }
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Close,
                 contentDescription = tr(Str.CloseEmotePicker),
@@ -135,6 +149,15 @@ fun EmotePickerPanel(
                 style = ExpressiveButtonStyle.Text,
                 boxSize = 32.dp,
                 iconSize = 16.dp,
+            )
+        }
+        // A provider that is down is said so, instead of leaving its section missing.
+        if (notice != null) {
+            Text(
+                notice,
+                color = c.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 8.dp),
             )
         }
         ExpressiveDivider()

@@ -126,6 +126,8 @@ import com.puretv.twitch.core.chat.suggestionsUseChatters
 import com.puretv.twitch.core.chat.wordAtCursor
 import com.puretv.twitch.core.emotes.EmoteSource
 import com.puretv.twitch.core.emotes.PickableEmote
+import com.puretv.twitch.core.emotes.emoteHealthNotice
+import com.puretv.twitch.core.model.EmoteProvider
 import com.puretv.twitch.core.i18n.L10n
 import com.puretv.twitch.core.i18n.Str
 import com.puretv.twitch.core.i18n.tr
@@ -161,6 +163,10 @@ fun ChatPanel(
     onSend: (String) -> Unit,
     emotes: Map<String, String> = emptyMap(),
     pickableEmotes: List<PickableEmote> = emptyList(),
+    /** Emote providers that are not loading, named in the picker. */
+    emoteProvidersDown: Set<EmoteProvider> = emptySet(),
+    /** The picker's refresh button; none when null. */
+    onRefreshEmotes: (() -> Unit)? = null,
     selfLogin: String? = null,
     canSend: Boolean = true,
     /** Settings > Chat > Text size. Scales the whole message list, emotes included. */
@@ -464,6 +470,8 @@ fun ChatPanel(
                 if (pickerOpen) {
                     EmotePicker(
                         emotes = pickableEmotes,
+                        notice = remember(emoteProvidersDown, L10n.language) { emoteHealthNotice(emoteProvidersDown) },
+                        onRefresh = onRefreshEmotes,
                         onPick = { code ->
                             val (text, cursor) = insertAtCursor(draft.text, draft.selection.start, code)
                             draft = TextFieldValue(text, TextRange(cursor))
@@ -909,7 +917,13 @@ private fun EmoteSource.pickerLabel(): String = when (this) {
  * tile hands the emote's code to [onPick], which inserts it at the draft's cursor.
  */
 @Composable
-private fun EmotePicker(emotes: List<PickableEmote>, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun EmotePicker(
+    emotes: List<PickableEmote>,
+    onPick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    notice: String? = null,
+    onRefresh: (() -> Unit)? = null,
+) {
     val c = PureTvTheme.colors
     val keyboard = LocalSoftwareKeyboardController.current
     var query by remember { mutableStateOf("") }
@@ -925,27 +939,46 @@ private fun EmotePicker(emotes: List<PickableEmote>, onPick: (String) -> Unit, m
             .background(c.surfaceContainer)
             .padding(8.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(40.dp)
-                .clip(PureTvTheme.shapes.pillShape)
-                .background(c.surfaceHigh)
-                .padding(horizontal = 14.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (query.isEmpty()) {
-                Text(tr(Str.SearchEmotes), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(PureTvTheme.shapes.pillShape)
+                    .background(c.surfaceHigh)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (query.isEmpty()) {
+                    Text(tr(Str.SearchEmotes), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = c.onSurface, fontSize = MaterialTheme.typography.bodyMedium.fontSize),
+                    cursorBrush = SolidColor(c.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-            BasicTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                textStyle = TextStyle(color = c.onSurface, fontSize = MaterialTheme.typography.bodyMedium.fontSize),
-                cursorBrush = SolidColor(c.primary),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                modifier = Modifier.fillMaxWidth(),
+            if (onRefresh != null) {
+                ExpressiveIconButton(
+                    icon = ExpressiveIcons.Refresh,
+                    contentDescription = tr(Str.RefreshEmotes),
+                    onClick = onRefresh,
+                    boxSize = 40.dp,
+                    iconSize = 20.dp,
+                )
+            }
+        }
+        if (notice != null) {
+            Text(
+                notice,
+                color = c.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(start = 6.dp, top = 6.dp),
             )
         }
         Spacer(Modifier.height(6.dp))

@@ -310,6 +310,8 @@ private fun StreamChatPanel(viewModel: StreamViewModel, state: StreamUiState, mo
         onSend = viewModel::sendChatMessage,
         emotes = state.emotes,
         pickableEmotes = state.pickableEmotes,
+        emoteProvidersDown = state.emoteProvidersDown,
+        onRefreshEmotes = viewModel::refreshEmotes,
         selfLogin = state.selfLogin,
         canSend = state.isLoggedIn,
         textScale = state.chatTextScale,

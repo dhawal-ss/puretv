@@ -111,6 +111,8 @@ import com.puretv.twitch.core.chat.suggestionsUseChatters
 import com.puretv.twitch.core.chat.tabComplete
 import com.puretv.twitch.core.chat.wordAtCursor
 import com.puretv.twitch.core.emotes.PickableEmote
+import com.puretv.twitch.core.emotes.emoteHealthNotice
+import com.puretv.twitch.core.model.EmoteProvider
 import com.puretv.twitch.core.emotes.SevenTvPaint
 import com.puretv.twitch.core.i18n.L10n
 import com.puretv.twitch.core.i18n.Str
@@ -1254,6 +1256,8 @@ private fun StreamChatPanel(
             requests = composer,
             containerColor = card,
             onBlur = onComposerBlur,
+            providersDown = chat.emoteProvidersDown,
+            onRefreshEmotes = { viewModel.refreshEmotes() },
         )
     }
 }
@@ -1960,6 +1964,10 @@ internal fun ChatInputBar(
     containerColor: Color = PureTvTheme.colors.surfaceContainer,
     /** Esc took the focus out of the box. */
     onBlur: () -> Unit = {},
+    /** Emote providers that are not loading, named in the picker. */
+    providersDown: Set<EmoteProvider> = emptySet(),
+    /** The picker's refresh button; none when null. */
+    onRefreshEmotes: (() -> Unit)? = null,
 ) {
     val c = PureTvTheme.colors
 
@@ -2111,6 +2119,8 @@ internal fun ChatInputBar(
                     value = TextFieldValue(t, TextRange(cur))
                 },
                 onDismiss = { pickerOpen = false },
+                notice = remember(providersDown, L10n.language) { emoteHealthNotice(providersDown) },
+                onRefresh = onRefreshEmotes,
                 onSearchFocusChanged = {
                     searchFocused = it
                     onFocusChanged(fieldFocused || it)

@@ -39,6 +39,7 @@ import com.puretv.twitch.core.emotes.SevenTvEventClient
 import com.puretv.twitch.core.emotes.SevenTvPaint
 import com.puretv.twitch.core.emotes.SevenTvPaintStore
 import com.puretv.twitch.core.emotes.UserEmoteRepository
+import com.puretv.twitch.core.emotes.visibleDownProviders
 import com.puretv.twitch.core.emotes.applySevenTvDelta
 import com.puretv.twitch.core.emotes.applyThirdPartyEmotes
 import com.puretv.twitch.core.emotes.buildEmoteIndex
@@ -598,6 +599,8 @@ data class StreamChatState(
     /** Slow, emote-only, followers-only and sub-only, shown above the composer. */
     val roomModes: ChatRoomModes = ChatRoomModes(),
     val emotes: List<PickableEmote> = emptyList(),
+    /** Emote providers (7TV, BTTV, FFZ) that failed their last load, so the picker can say so. */
+    val emoteProvidersDown: Set<EmoteProvider> = emptySet(),
     /** Resolved chat badge art (global ∪ channel) for rendering real badge icons. */
     val badges: BadgeIndex = BadgeIndex.EMPTY,
     /** True only when we hold both a token and the token-owner's login (can speak). */
@@ -797,6 +800,11 @@ class StreamViewModel(
             // pass rebuilds the indices and picker (honoring the provider toggles and
             // priority) and re-maps messages that arrived before emotes loaded.
             twitchGlobalEmotes = twitchGlobalLookup.await()
+            scope.launch {
+                emoteRepository.degradedProviders.collect { down ->
+                    _chat.update { it.copy(emoteProvidersDown = visibleDownProviders(down, enabledThirdPartyProviders())) }
+                }
+            }
             emoteRepository.thirdPartyEmotes(channel?.id, channel?.login).collect { emotes ->
                 tpGlobalEmotes = emotes.global
                 tpChannelEmotes = emotes.channel
@@ -1156,6 +1164,14 @@ class StreamViewModel(
      * calls since Twitch retired IRC commands; core runs them and the result shows as
      * a line only the viewer sees. Anything else is chat, sent and echoed below.
      */
+    /** The picker's refresh button: asks every emote provider again, right now. */
+    fun refreshEmotes() = scope.launch {
+        val channel = _state.value.channel
+        tpGlobalEmotes = emoteRepository.loadGlobalEmotes()
+        if (channel != null) tpChannelEmotes = emoteRepository.refreshChannelEmotes(channel.id, channel.login)
+        rebuildEmoteIndicesAndPublish()
+    }
+
     fun sendChatMessage(text: String) = scope.launch {
         val room = ChatCommandRoom(
             channelLogin = channelLogin,

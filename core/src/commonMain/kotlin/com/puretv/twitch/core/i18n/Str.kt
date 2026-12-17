@@ -446,6 +446,8 @@ enum class Str(val en: String, val plural: Boolean = false) {
     UnfollowOnTwitch("Unfollow on Twitch"),
     AdSkipping("SKIPPING AD"),
     AdBreakHeld("AD BREAK, WAITING"),
+    EmotesProviderDown("{provider} emotes are not loading right now"),
+    RefreshEmotes("Refresh emotes"),
     AdBlockOff("AD BLOCK OFF"),
     AdDisabled("DISABLED"),
     AdChecking("CHECKING"),
