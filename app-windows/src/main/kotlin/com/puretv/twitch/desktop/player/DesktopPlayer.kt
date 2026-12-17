@@ -36,6 +36,15 @@ interface DesktopPlayer {
      * asks the backend to start closer to the live edge; VODs leave it off.
      */
     fun play(streamUrl: String, lowLatency: Boolean = false)
+
+    /**
+     * Plays [streamUrl] (a file, not a live stream) from [startMs] in. The backends open the
+     * media at that place rather than seeking once it is up: a seek issued right after a new
+     * [play] can land on the previous media, which may still report seekable, and the new one
+     * then starts at 0. The default, for players that cannot, starts at the beginning.
+     */
+    fun playAt(streamUrl: String, startMs: Long) = play(streamUrl)
+
     fun pause()
     fun resume()
     fun togglePlayPause()

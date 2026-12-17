@@ -93,6 +93,8 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
 
     @Volatile private var initialized = false
     @Volatile private var pendingUrl: String? = null
+    // Where [pendingUrl] starts (see playAt); 0 for the beginning.
+    @Volatile private var pendingStartMs = 0L
     @Volatile private var preMuteVolume = DEFAULT_VOLUME
 
     // Serializes ALL native access (attach / detach / transport / property reads)
@@ -292,7 +294,7 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
                 val handle = EventLoopHandle()
                 loopHandle = handle
                 startEventLoop(l, c, handle)
-                pendingUrl?.let { doPlay(l, c, it) }
+                pendingUrl?.let { doPlay(l, c, it, pendingStartMs) }
             }
         }
     }
@@ -460,8 +462,12 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
         }
     }
 
-    private fun doPlay(l: MpvLibrary, c: Pointer, url: String) {
+    private fun doPlay(l: MpvLibrary, c: Pointer, url: String, startMs: Long = 0) {
         _status.update { it.copy(isBuffering = true, error = null) }
+        // The start option outlives a file too, so every load sets it (none for the beginning).
+        // An option rather than loadfile's per-file options, whose argument position moved
+        // between mpv versions.
+        runCatching { l.mpv_set_property_string(c, "start", VodPlayback.mpvStart(startMs)) }
         // mpv's speed outlives a file, so set it with every load (1x for a new play).
         applySpeed(l, c)
         runCatching { l.mpv_command(c, arrayOf("loadfile", url, null)) }
@@ -490,8 +496,16 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
     // has turned Twitch's prefetch hints into segments, so that end is nearer live.
     override fun play(streamUrl: String, lowLatency: Boolean) {
         pendingUrl = streamUrl
+        pendingStartMs = 0
         speed = VodSpeed.NORMAL
         withCtx { l, c -> doPlay(l, c, streamUrl) } // else attachToPanel drains pendingUrl
+    }
+
+    override fun playAt(streamUrl: String, startMs: Long) {
+        pendingUrl = streamUrl
+        pendingStartMs = startMs.coerceAtLeast(0)
+        speed = VodSpeed.NORMAL
+        withCtx { l, c -> doPlay(l, c, streamUrl, pendingStartMs) }
     }
 
     override fun pause() = withCtx { l, c -> runCatching { l.mpv_set_property_string(c, "pause", "yes") }; Unit }

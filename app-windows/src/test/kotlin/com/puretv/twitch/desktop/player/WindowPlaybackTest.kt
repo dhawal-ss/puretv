@@ -40,6 +40,7 @@ class ReleasablePlayerTest {
         override val status: StateFlow<PlayerStatus> = MutableStateFlow(PlayerStatus())
         override val isAvailable = true
         override fun play(streamUrl: String, lowLatency: Boolean) { calls += "play" }
+        override fun playAt(streamUrl: String, startMs: Long) { calls += "playAt $startMs" }
         override fun pause() { calls += "pause" }
         override fun resume() { calls += "resume" }
         override fun togglePlayPause() { calls += "toggle" }
@@ -58,6 +59,13 @@ class ReleasablePlayerTest {
         val inner = FakePlayer()
         ReleasablePlayer(inner).setSpeed(1.5f)
         assertEquals(listOf("speed 1.5"), inner.calls)
+    }
+
+    @Test fun aStartPlaceReachesTheWrappedPlayer() {
+        // Falling back to the interface default here would start a replayed clip at 0 again.
+        val inner = FakePlayer()
+        ReleasablePlayer(inner).playAt("u", 12_050)
+        assertEquals(listOf("playAt 12050"), inner.calls)
     }
 
     @Test fun releaseStopsThenFreesExactlyOnce() {

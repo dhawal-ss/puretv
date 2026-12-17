@@ -245,6 +245,8 @@ class VodTileLogicTest {
         assertContentEquals(emptyArray<String>(), VodPlayback.startOptions(0))
         assertContentEquals(arrayOf(":start-time=300.000"), VodPlayback.startOptions(300_000))
         assertContentEquals(arrayOf(":start-time=12.050"), VodPlayback.startOptions(12_050))
+        assertEquals("none", VodPlayback.mpvStart(0))
+        assertEquals("12.050", VodPlayback.mpvStart(12_050))
         // Played again after it ended: from the start. Otherwise from where it was.
         assertEquals(0, VodPlayback.replayStartMs(599_000, 600_000))
         assertEquals(120_000, VodPlayback.replayStartMs(120_000, 600_000))

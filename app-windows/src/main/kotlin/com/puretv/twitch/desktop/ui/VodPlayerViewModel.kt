@@ -218,20 +218,16 @@ class VodPlayerViewModel(
     /**
      * Clip mode: plays the clip again from [fromMs]. Starting the mp4 over, rather than
      * seeking, because an ended file is no longer seekable on libVLC, and mpv holds
-     * its last frame paused, which a seek alone would leave paused.
+     * its last frame paused, which a seek alone would leave paused. The new media opens at
+     * [fromMs]: waiting for "seekable" and seeking afterwards saw the ended media's status
+     * (still seekable), sought that, and the new one then started at 0.
      */
     fun replayClip(fromMs: Long = 0) {
         val url = clipUrl ?: return
         _state.value = _state.value.copy(clipEnded = false)
         clipStartedAt = System.currentTimeMillis()
-        player.play(url)
+        player.playAt(url, fromMs.coerceAtLeast(0))
         player.setSpeed(_state.value.speed)
-        if (fromMs > 0) {
-            scope.launch {
-                player.status.first { it.isSeekable }
-                player.seekTo(fromMs)
-            }
-        }
     }
 
     private fun persistProgress() {

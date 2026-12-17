@@ -397,6 +397,13 @@ class VlcPlayer(
         start(streamUrl, options)
     }
 
+    // Opened at the place with :start-time, so nothing has to wait for the media to be seekable.
+    override fun playAt(streamUrl: String, startMs: Long) {
+        isVod = false
+        speed = VodSpeed.NORMAL
+        start(streamUrl, VodPlayback.startOptions(startMs))
+    }
+
     // The speed the viewer picked for this video; every new play goes back to 1x.
     @Volatile private var speed = VodSpeed.NORMAL
 

@@ -11,6 +11,12 @@ object VodPlayback {
         return arrayOf(":start-time=${startMs / 1000}.${(startMs % 1000).toString().padStart(3, '0')}")
     }
 
+    /** mpv's `start` option for a file opened at [startMs]: "none" for the beginning. */
+    fun mpvStart(startMs: Long): String {
+        if (startMs <= 0) return "none"
+        return "${startMs / 1000}.${(startMs % 1000).toString().padStart(3, '0')}"
+    }
+
     /**
      * The last place the video is known to have been at. Only a real reading while playing
      * moves it: the 0 that libVLC reports while it opens new media must never reset it.

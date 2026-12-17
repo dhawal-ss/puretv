@@ -97,6 +97,7 @@ class ReleasablePlayer(private val inner: DesktopPlayer) : DesktopPlayer {
     override val supportsUpscaling: Boolean get() = inner.supportsUpscaling
 
     override fun play(streamUrl: String, lowLatency: Boolean) { if (!gone.get()) inner.play(streamUrl, lowLatency) }
+    override fun playAt(streamUrl: String, startMs: Long) { if (!gone.get()) inner.playAt(streamUrl, startMs) }
     override fun pause() { if (!gone.get()) inner.pause() }
     override fun resume() { if (!gone.get()) inner.resume() }
     override fun togglePlayPause() { if (!gone.get()) inner.togglePlayPause() }
