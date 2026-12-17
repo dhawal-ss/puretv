@@ -157,6 +157,7 @@ import com.puretv.twitch.desktop.ui.chat.ChatScale
 import com.puretv.twitch.desktop.ui.chat.ComposerKeyAction
 import com.puretv.twitch.desktop.ui.chat.LocalChatAppearance
 import com.puretv.twitch.desktop.ui.chat.composerKeyAction
+import com.puretv.twitch.desktop.ui.chat.onShiftBackspace
 import com.puretv.twitch.desktop.ui.chat.nextFollowing
 import com.puretv.twitch.desktop.ui.chat.scrollAnchor
 import com.puretv.twitch.desktop.ui.components.AdBlockPill
@@ -2222,6 +2223,8 @@ internal fun ChatInputBar(
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.Emote,
                     contentDescription = tr(Str.Emotes),
+                                // Shift+Backspace (capitals) is not a delete to Compose Desktop.
+                                if (onShiftBackspace(ev, value) { next -> tab = null; value = next }) return@onPreviewKeyEvent true
                     onClick = { pickerOpen = !pickerOpen },
                     boxSize = 44.dp,
                     iconSize = 22.dp,
