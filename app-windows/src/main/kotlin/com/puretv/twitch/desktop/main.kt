@@ -125,7 +125,7 @@ fun main(args: Array<String>) {
     val registry = koinApp.koin.get<WindowRegistry>()
     // A second launch's request, parsed again here: only a valid login or a parsed Twitch
     // link is acted on, anything else just brings the window forward.
-    guard.listenForActivation { request ->
+    fun onActivation(request: String) {
         val channel = LaunchArgs.channelFromRequest(request)
         val link = if (channel == null) LaunchArgs.linkFromRequest(request) else null
         when {
@@ -134,6 +134,10 @@ fun main(args: Array<String>) {
             else -> navRequests.requestShow()
         }
     }
+    guard.listenForActivation(::onActivation)
+    // macOS hands a clicked puretv:// link over as an event rather than an argument; it
+    // takes the same way as a second launch's link.
+    MacAppEvents.installLinkHandler { uri -> onActivation(LaunchArgs.request(arrayOf(uri))) }
     // `--channel <login>`: start on that stream (a launcher shortcut, a script, a smoke test).
     // A bare twitch.tv or puretv:// link: open what it points at once it is looked up.
     when (val open = LaunchArgs.open(args)) {

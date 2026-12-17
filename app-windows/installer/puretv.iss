@@ -59,6 +59,14 @@ Type: files; Name: "{app}\app\resources\vlc\plugins\plugins.dat"
 ; the installer never creates it, only removes it on uninstall so nothing is left
 ; trying to start a PureTV that is gone.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "PureTV"; ValueType: none; Flags: uninsdeletevalue
+; puretv:// links (the app's own scheme) open in PureTV: Windows starts the app with the
+; link as its argument, and a copy that is already running gets it from that second
+; launch. Only this scheme is claimed, never twitch.tv web links. Per user, like the
+; install, and the whole key goes on uninstall.
+Root: HKCU; Subkey: "Software\Classes\puretv"; ValueType: string; ValueName: ""; ValueData: "URL:PureTV link"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\puretv"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\puretv\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExe}"",0"
+Root: HKCU; Subkey: "Software\Classes\puretv\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExe}"" ""%1"""
 
 [Run]
 ; postinstall  -> offered as a (checked) final-page action after a normal install

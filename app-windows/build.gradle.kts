@@ -289,6 +289,23 @@ compose.desktop {
                 dockName = "PureTV"
                 appCategory = "public.app-category.entertainment"
                 minimumSystemVersion = "12.0"
+                // puretv:// links open in PureTV (see MacAppEvents, which takes them from
+                // macOS). Only the app's own scheme: twitch.tv web links stay the browser's.
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>CFBundleURLTypes</key>
+                        <array>
+                            <dict>
+                                <key>CFBundleURLName</key>
+                                <string>com.puretv.twitch.link</string>
+                                <key>CFBundleURLSchemes</key>
+                                <array>
+                                    <string>puretv</string>
+                                </array>
+                            </dict>
+                        </array>
+                    """.trimIndent()
+                }
             }
             linux {
                 iconFile.set(project.file("packaging/icon.png"))

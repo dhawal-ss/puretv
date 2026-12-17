@@ -29,4 +29,22 @@ object MacAppEvents {
             }
         }
     }
+
+    /**
+     * puretv:// links. macOS does not pass a clicked link as an argument: it starts PureTV
+     * if needed and sends the link as an event instead. [onLink] gets the link as text,
+     * for the same handling as a second launch's (parsed again, nothing else acted on).
+     * Installed early in main: macOS holds a link that arrives before there is a handler,
+     * so one that started the app is not lost. No-op elsewhere, where links arrive as
+     * launch arguments (see LaunchArgs).
+     */
+    fun installLinkHandler(onLink: (String) -> Unit) {
+        if (HostOs.current != HostOs.MACOS || !Desktop.isDesktopSupported()) return
+        runCatching {
+            val desktop = Desktop.getDesktop()
+            if (desktop.isSupported(Desktop.Action.APP_OPEN_URI)) {
+                desktop.setOpenURIHandler { event -> onLink(event.uri.toString()) }
+            }
+        }
+    }
 }

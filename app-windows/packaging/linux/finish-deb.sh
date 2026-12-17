@@ -11,6 +11,8 @@
 #    run xdg-desktop-menu, which exits with an error where no system menu folder exists
 #    (minimal installs, WSL, containers) and leaves the package half-installed. The entry
 #    also names the window class, so docks group PureTV's windows under its icon.
+#  - registers PureTV as the handler of its own puretv:// links (never twitch.tv ones),
+#    and refreshes the desktop database on removal too so the handler does not outlive it.
 # Usage: finish-deb.sh <jpackage.deb> <output.deb>
 set -euo pipefail
 in="$1"
@@ -47,14 +49,28 @@ entry="$(ls "$work"/pkg/opt/*/lib/*.desktop | head -n1)"
 icon="$(sed -n 's/^Icon=//p' "$entry")"
 mkdir -p "$work/pkg/usr/share/applications"
 {
-  grep -vE '^(MimeType=|Icon=)$' "$entry" | grep -v '^Icon='
+  # puretv:// links open in PureTV: the browser hands the link over as %u. Only
+  # PureTV's own scheme is claimed, never twitch.tv web links.
+  grep -vE '^(MimeType=|Icon=)' "$entry" | sed -E '/^Exec=/{/%[uUfF]/!s/$/ %u/}'
   echo "Icon=$icon"
+  echo "MimeType=x-scheme-handler/puretv;"
   echo "StartupWMClass=com-puretv-twitch-desktop-MainKt"
   echo "Keywords=twitch;stream;live;chat;"
 } > "$work/pkg/usr/share/applications/puretv-for-twitch.desktop"
 chmod 644 "$work/pkg/usr/share/applications/puretv-for-twitch.desktop"
 sed -i 's|^xdg-desktop-menu install .*|command -v update-desktop-database >/dev/null 2>\&1 \&\& update-desktop-database -q /usr/share/applications \|\| true|' "$work/pkg/DEBIAN/postinst"
 sed -i 's|^xdg-desktop-menu uninstall .*|:|' "$work/pkg/DEBIAN/prerm"
+# Once the entry is gone, rebuild the desktop database so puretv:// links stop pointing
+# at a removed app. After the files are removed, so in postrm, before any final exit.
+refresh='command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true'
+postrm="$work/pkg/DEBIAN/postrm"
+if [ ! -f "$postrm" ]; then
+  printf '#!/bin/sh\nset -e\n' > "$postrm"
+  chmod 755 "$postrm"
+fi
+awk -v line="$refresh" '!done && /^exit 0/ { print line; done = 1 } { print } END { if (!done) print line }' \
+  "$postrm" > "$work/postrm.new"
+cat "$work/postrm.new" > "$postrm" # in place, so its permissions stay
 
 dpkg-deb --root-owner-group -Zxz -b "$work/pkg" "$out" >/dev/null
 echo "Finished $out"
