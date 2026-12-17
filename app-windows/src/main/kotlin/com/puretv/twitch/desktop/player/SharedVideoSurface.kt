@@ -9,11 +9,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.layout.onGloballyPositioned
 import java.awt.Color
 import java.awt.Component
 import java.awt.Window
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
+import java.awt.event.HierarchyBoundsAdapter
 import java.awt.event.HierarchyEvent
 import java.awt.event.HierarchyListener
 import java.awt.event.MouseAdapter
@@ -103,11 +105,47 @@ class SharedVideoSurface(private val player: DesktopPlayer) {
             // Same native window: moved without losing it (see the class comment).
             else -> slot.setComponentZOrder(c, 0)
         }
-        c.setBounds(0, 0, slot.width, slot.height)
+        // The empty parking panel shrinks to nothing, so it never covers anything.
+        parking?.takeIf { it.componentCount == 0 }?.setBounds(-1, -1, 0, 0)
+        placedAt = null
+        relocate(slot)
         updateClicks()
         // A past broadcast may have had the player meanwhile; for the same Canvas this is a no-op.
         if (c.isDisplayable) player.attachToPanel(c)
         slot.repaint()
+        // The place may still be settling (Compose positions it after the frame): look again then.
+        SwingUtilities.invokeLater { relocate(slot) }
+    }
+
+    // Where the Canvas's native window was last put, relative to the native window it lives in.
+    private var placedAt: java.awt.Point? = null
+
+    /**
+     * Puts the Canvas's native window exactly over [slot], wherever the slot is now.
+     *
+     * AWT places a native child inside lightweight panels by adding up the panels' offsets,
+     * but only when the child itself is moved or resized: when a panel above it moves, the
+     * native window stays where it was. The mini player's card does move under it (it grew
+     * upwards as its bar eased in, and moves with the window's corner), which left the video
+     * a bar's height low, over the bar. So the slot reports every move of itself and its
+     * ancestors here, and the Canvas follows.
+     */
+    internal fun relocate(slot: SurfaceSlot) {
+        if (owner !== slot) return
+        val c = canvas ?: return
+        if (c.parent !== slot || !c.isDisplayable || !slot.isDisplayable) return
+        val origin = SurfacePlacement.nativeOrigin(slot) { it.isLightweight }
+        when (SurfacePlacement.step(placedAt, origin, c.bounds, slot.width, slot.height)) {
+            SurfacePlacement.Step.NONE -> return
+            SurfacePlacement.Step.RESHAPE -> c.setBounds(0, 0, slot.width, slot.height)
+            SurfacePlacement.Step.NUDGE -> {
+                // Same bounds inside the slot: AWT would skip the native call, so step aside
+                // one pixel and back. Both land before anything is painted.
+                c.setLocation(0, 1)
+                c.setBounds(0, 0, slot.width, slot.height)
+            }
+        }
+        placedAt = origin
     }
 
     /** [slot] no longer shows the surface (it is leaving the screen). */
@@ -115,6 +153,7 @@ class SharedVideoSurface(private val player: DesktopPlayer) {
         if (waiting === slot) waiting = null
         if (owner !== slot) return
         owner = null
+        placedAt = null
         updateClicks()
         val c = canvas ?: return
         if (!keepWhenFree()) {
@@ -235,19 +274,39 @@ internal class SurfaceSlot(private val surface: SharedVideoSurface) : JPanel(nul
     var onClick: (() -> Unit)? = null
 
     // As in VlcPlayerView: SwingPanel wraps this in a panel of its own that sizes this one a
-    // frame late, showing Swing's light grey in between. Follow it in the same pass.
+    // frame late, showing Swing's light grey in between. Follow it in the same pass. A move
+    // of that panel moves the video too (see [SharedVideoSurface.relocate]).
     private val followParent = object : ComponentAdapter() {
         override fun componentResized(e: ComponentEvent) {
             val p = e.component
             if (width != p.width || height != p.height) setBounds(0, 0, p.width, p.height)
+            follow()
         }
+
+        override fun componentMoved(e: ComponentEvent) = follow()
+    }
+
+    // This panel moving, and any panel above it moving (Compose places its interop panels
+    // after layout, and the mini player's card moves with the window's corner).
+    private val followSelf = object : ComponentAdapter() {
+        override fun componentMoved(e: ComponentEvent) = follow()
+        override fun componentResized(e: ComponentEvent) = follow()
+    }
+    private val followAncestors = object : HierarchyBoundsAdapter() {
+        override fun ancestorMoved(e: HierarchyEvent) = follow()
+        override fun ancestorResized(e: HierarchyEvent) = follow()
     }
 
     init {
         background = Color.BLACK
         // Neither this panel nor the Canvas may take the keyboard (see VlcPlayerView).
         isFocusable = false
+        addComponentListener(followSelf)
+        addHierarchyBoundsListener(followAncestors)
     }
+
+    /** Puts the video back over this panel wherever it is now. */
+    fun follow() = surface.relocate(this)
 
     override fun addNotify() {
         super.addNotify()
@@ -273,12 +332,10 @@ internal class SurfaceSlot(private val surface: SharedVideoSurface) : JPanel(nul
     override fun reshape(x: Int, y: Int, w: Int, h: Int) {
         @Suppress("DEPRECATION")
         super.reshape(x, y, w, h)
-        for (child in components) child.setBounds(0, 0, w, h)
+        follow()
     }
 
-    override fun doLayout() {
-        for (child in components) child.setBounds(0, 0, width, height)
-    }
+    override fun doLayout() = follow()
 }
 
 /**
@@ -305,7 +362,10 @@ fun SharedVideoView(
     SwingPanel(
         // Black, never SwingPanel's default white (see VlcPlayerView).
         background = ComposeColor.Black,
-        modifier = modifier.focusProperties { canFocus = false },
+        modifier = modifier
+            .focusProperties { canFocus = false }
+            // Compose moves the panel after the frame: put the video over it once it has.
+            .onGloballyPositioned { SwingUtilities.invokeLater(slot::follow) },
         factory = { slot },
     )
     // After SwingPanel, so that leaving the screen parks the Canvas before anything else of
@@ -329,4 +389,52 @@ fun textEntryActive(window: Window?): Boolean {
         c = c.parent
     }
     return false
+}
+
+/**
+ * Where the shared Canvas's native window belongs, worked out the way AWT does it (see
+ * [SharedVideoSurface.relocate]), apart from Swing so it can be tested.
+ */
+internal object SurfacePlacement {
+    enum class Step {
+        /** Already in place. */
+        NONE,
+
+        /** Its size in the slot changed: setting the bounds moves the native window too. */
+        RESHAPE,
+
+        /** Same size, but the panels above it moved: AWT needs a nudge to move it. */
+        NUDGE,
+    }
+
+    /**
+     * The offset of [slot] in its native window: its own position plus that of every
+     * [lightweight] container above it, up to the first native one. This is what AWT adds
+     * to a native child's bounds when it places it.
+     */
+    fun nativeOrigin(slot: Component, lightweight: (Component) -> Boolean): java.awt.Point {
+        var x = 0
+        var y = 0
+        var c: Component? = slot
+        while (c != null && c !is Window && lightweight(c)) {
+            x += c.x
+            y += c.y
+            c = c.parent
+        }
+        return java.awt.Point(x, y)
+    }
+
+    /**
+     * What it takes to put a Canvas with [canvasBounds] (in the slot) over a slot of
+     * [slotWidth] x [slotHeight] at [origin], when it was last placed at [placedAt] (null:
+     * never, or not since it moved in).
+     */
+    fun step(placedAt: java.awt.Point?, origin: java.awt.Point, canvasBounds: java.awt.Rectangle, slotWidth: Int, slotHeight: Int): Step {
+        val fits = canvasBounds == java.awt.Rectangle(0, 0, slotWidth, slotHeight)
+        return when {
+            !fits -> Step.RESHAPE
+            placedAt != origin -> Step.NUDGE
+            else -> Step.NONE
+        }
+    }
 }

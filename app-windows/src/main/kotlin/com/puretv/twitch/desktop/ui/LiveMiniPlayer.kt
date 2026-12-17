@@ -1,6 +1,18 @@
 package com.puretv.twitch.desktop.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.material3.Icon
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import com.puretv.twitch.desktop.ui.components.VideoOverlay
+import com.puretv.twitch.desktop.ui.components.VideoOverlayWindow
+import com.puretv.twitch.desktop.ui.components.anchoredBy
+import com.puretv.twitch.desktop.ui.components.rememberScreenAnchor
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -106,6 +118,14 @@ internal fun LiveMiniPlayer(
         onDispose { kfm.removeKeyEventDispatcher(dispatcher) }
     }
 
+    // The native video swallows the mouse (the player draws into its own child window), so
+    // clicks on it are caught by a see-through window laid over it, as the stream screen's are.
+    val videoAnchor = rememberScreenAnchor(window)
+    val overlay = remember(window) { window != null && VideoOverlay.supportedOn(window) }
+    if (overlay && window != null) {
+        VideoOverlayWindow(owner = window, anchor = videoAnchor) { MiniVideoClicks(onExpand) }
+    }
+
     val shape = RoundedCornerShape(20.dp)
     Column(
         modifier = modifier
@@ -119,7 +139,8 @@ internal fun LiveMiniPlayer(
                 .padding(start = VIDEO_INSET, end = VIDEO_INSET, top = VIDEO_INSET)
                 .size(VIDEO_WIDTH, VIDEO_HEIGHT)
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color.Black),
+                .background(Color.Black)
+                .anchoredBy(videoAnchor),
         ) {
             SharedVideoView(
                 surface = remember(host) { host.surface() },
@@ -127,9 +148,10 @@ internal fun LiveMiniPlayer(
                 onClick = onExpand,
             )
         }
-        // The bar eases in under a video that cannot.
+        // The bar fades in under a video that cannot. Only fades: easing its height open grew
+        // the card upwards under the native video, which does not follow such a move by itself.
         val bar = remember { MutableTransitionState(false).apply { targetState = true } }
-        AnimatedVisibility(visibleState = bar, enter = PureTvMotion.revealEnter()) {
+        AnimatedVisibility(visibleState = bar, enter = PureTvMotion.swapEnter()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -190,6 +212,37 @@ internal fun LiveMiniPlayer(
                     iconSize = 20.dp,
                 )
             }
+        }
+    }
+}
+
+/**
+ * What the see-through window over the mini player's video holds: a click anywhere goes back
+ * to the stream, and the pointer over it dims the picture a little and shows where it leads.
+ * Never fully clear, or the desktop would pass the clicks through to the video below.
+ */
+@Composable
+private fun MiniVideoClicks(onExpand: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val scrim by animateFloatAsState(if (hovered) 0.35f else 0f, PureTvMotion.effects(), label = "miniScrim")
+    val latest by rememberUpdatedState(onExpand)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = scrim.coerceAtLeast(2f / 255f)))
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .pointerInput(Unit) { detectTapGestures(onTap = { latest() }) },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (scrim > 0f) {
+            Icon(
+                ExpressiveIcons.Expand,
+                contentDescription = "Back to the stream",
+                tint = Color.White.copy(alpha = (scrim / 0.35f).coerceIn(0f, 1f)),
+                modifier = Modifier.size(28.dp),
+            )
         }
     }
 }
