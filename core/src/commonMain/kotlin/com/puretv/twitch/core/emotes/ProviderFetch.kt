@@ -1,6 +1,9 @@
 package com.puretv.twitch.core.emotes
 
 import io.ktor.client.HttpClient
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
@@ -9,7 +12,9 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 
 /**
  * An emote provider answered with an error status. The shared client only turns
@@ -66,3 +71,35 @@ internal inline fun <T> providerResult(block: () -> T): Result<T> =
     } catch (e: Throwable) {
         Result.failure(e)
     }
+
+/** Waits between the attempts of [retryingProvider]; three tries in all. */
+internal val PROVIDER_RETRY_DELAYS: List<Duration> = listOf(500.milliseconds, 1500.milliseconds)
+
+/**
+ * [block] (one provider request) retried when the failure is probably momentary: a
+ * 408, 425, 429 or 5xx answer, a dropped connection, a timeout. Other statuses (a
+ * 403, a 400) will not change by asking again and are thrown at once. A timeout
+ * is retried once only: it already cost the whole request timeout, and a third
+ * try would keep chat waiting for minutes on a provider that is simply down.
+ * Cancellation is never retried.
+ */
+internal suspend fun <T> retryingProvider(
+    delays: List<Duration> = PROVIDER_RETRY_DELAYS,
+    block: suspend () -> T,
+): T {
+    var attempt = 0
+    while (true) {
+        try {
+            return block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val timedOut = e is HttpRequestTimeoutException || e is SocketTimeoutException || e is ConnectTimeoutException
+            val retryable = if (e is EmoteProviderException) e.status in RETRYABLE_STATUSES || e.status >= 500 else true
+            if (!retryable || attempt >= delays.size || (timedOut && attempt >= 1)) throw e
+            delay(delays[attempt++])
+        }
+    }
+}
+
+private val RETRYABLE_STATUSES = setOf(408, 425, 429)

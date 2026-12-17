@@ -3,6 +3,12 @@ package com.puretv.twitch.core.emotes
 import com.puretv.twitch.core.model.ChannelEmote
 import com.puretv.twitch.core.model.EmoteProvider
 import io.ktor.client.HttpClient
+import io.ktor.client.request.HttpRequestBuilder
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlin.coroutines.cancellation.CancellationException
 import com.puretv.twitch.core.storage.TextStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +59,31 @@ class EmoteRepository(
     // channel, far more than the shared client's 15 s allows on a slow connection.
     private val sevenTvChannelTimeout: Duration = SEVENTV_USER_REQUEST_TIMEOUT,
 ) {
+    private val degraded = MutableStateFlow<Set<EmoteProvider>>(emptySet())
+
+    /**
+     * The providers whose last load failed (after retries), so chat can say "7TV
+     * emotes unavailable" instead of showing an unexplained gap. Their cached
+     * emotes are still served meanwhile. Cleared per provider by its next success.
+     */
+    val degradedProviders: StateFlow<Set<EmoteProvider>> = degraded.asStateFlow()
+
+    private fun markHealth(provider: EmoteProvider, result: Result<*>) {
+        degraded.update { if (result.isSuccess) it - provider else it + provider }
+    }
+
+    private suspend fun fetchText(url: String, notFoundIsEmpty: Boolean, configure: HttpRequestBuilder.() -> Unit = {}): String? =
+        retryingProvider { httpClient.providerText(url, notFoundIsEmpty, configure) }
+
+    /**
+     * Fetches [channelId]'s emotes again now, ignoring the "fetched recently" shortcut:
+     * the picker's refresh button, for a provider that was down when the channel opened.
+     */
+    suspend fun refreshChannelEmotes(channelId: String, channelLogin: String): List<ChannelEmote> {
+        channelFetchLock.withLock { channelFetchedAt.remove(channelId) }
+        return loadChannelEmotes(channelId, channelLogin)
+    }
+
     private var globalsLoadedThisSession = false
     private val channelFetchLock = Mutex()
     private val channelFetchedAt = HashMap<String, TimeMark>()
@@ -88,6 +119,8 @@ class EmoteRepository(
             val seventvResult = async { providerResult { fetchSevenTvGlobal() } }
             val bttv = bttvResult.await()
             val seventv = seventvResult.await()
+            markHealth(EmoteProvider.BTTV, bttv)
+            markHealth(EmoteProvider.SEVENTV, seventv)
             val all = bttv.orCached(cached, EmoteProvider.BTTV) + seventv.orCached(cached, EmoteProvider.SEVENTV)
             if (bttv.isSuccess && seventv.isSuccess) {
                 cache.putGlobalEmotes(all)
@@ -110,6 +143,9 @@ class EmoteRepository(
             val bttvResult = bttv.await()
             val ffzResult = ffz.await()
             val seventvResult = seventv.await()
+            markHealth(EmoteProvider.BTTV, bttvResult)
+            markHealth(EmoteProvider.FFZ, ffzResult)
+            markHealth(EmoteProvider.SEVENTV, seventvResult)
             val all = bttvResult.orCached(cached, EmoteProvider.BTTV) +
                 ffzResult.orCached(cached, EmoteProvider.FFZ) +
                 seventvResult.orCached(cached, EmoteProvider.SEVENTV)
@@ -132,7 +168,7 @@ class EmoteRepository(
     // ---- BTTV ----
 
     private suspend fun fetchBttvGlobal(): List<ChannelEmote> {
-        val text = httpClient.providerText("https://api.betterttv.net/3/cached/emotes/global", notFoundIsEmpty = false)
+        val text = fetchText("https://api.betterttv.net/3/cached/emotes/global", notFoundIsEmpty = false)
         val raw = json.parseToJsonElement(text.orEmpty()) as JsonArray
         // Skip individual malformed entries instead of failing the whole set (audit L6).
         return raw.mapNotNull { runCatching { it.jsonObject.toBttvEmote(channelEmote = false) }.getOrNull() }
@@ -140,7 +176,7 @@ class EmoteRepository(
 
     private suspend fun fetchBttvChannel(channelId: String): List<ChannelEmote> {
         // 404: the channel never set BTTV up, which means no emotes rather than an outage.
-        val text = httpClient.providerText("https://api.betterttv.net/3/cached/users/twitch/$channelId", notFoundIsEmpty = true)
+        val text = fetchText("https://api.betterttv.net/3/cached/users/twitch/$channelId", notFoundIsEmpty = true)
             ?: return emptyList()
         val raw = json.parseToJsonElement(text) as JsonObject
         val channelEmotes = raw["channelEmotes"]?.jsonArray.orEmpty()
@@ -164,7 +200,7 @@ class EmoteRepository(
     // ---- FFZ ----
 
     private suspend fun fetchFfzChannel(channelLogin: String): List<ChannelEmote> {
-        val text = httpClient.providerText("https://api.frankerfacez.com/v1/room/$channelLogin", notFoundIsEmpty = true)
+        val text = fetchText("https://api.frankerfacez.com/v1/room/$channelLogin", notFoundIsEmpty = true)
             ?: return emptyList()
         val raw = json.parseToJsonElement(text) as JsonObject
         val sets = raw["sets"] as? JsonObject ?: return emptyList()
@@ -177,15 +213,36 @@ class EmoteRepository(
     // ---- 7TV ----
 
     private suspend fun fetchSevenTvGlobal(): List<ChannelEmote> {
-        val text = httpClient.providerText("https://7tv.io/v3/emote-sets/global", notFoundIsEmpty = false)
+        val text = fetchText("https://7tv.io/v3/emote-sets/global", notFoundIsEmpty = false)
         return sevenTvEmotes(json.decodeFromString(SevenTvEmoteSetDto.serializer(), text.orEmpty()))
     }
 
     private suspend fun fetchSevenTvChannel(channelId: String): List<ChannelEmote> {
         // 404: no 7TV account. `"emote_set": null`: an account with no set picked. Both
         // mean no emotes; only other statuses are failures.
-        val text = httpClient.providerText("https://7tv.io/v3/users/twitch/$channelId", notFoundIsEmpty = true) {
-            sevenTvUserTimeouts(sevenTvChannelTimeout)
+        val text = try {
+            fetchText("https://7tv.io/v3/users/twitch/$channelId", notFoundIsEmpty = true) {
+                sevenTvUserTimeouts(sevenTvChannelTimeout)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The per-user payload is the heavy, failure-prone request. When an earlier
+            // fetch this session told us which set the channel uses, ask for that set
+            // directly instead of giving up; with no known set the failure stands.
+            val knownSet = channelFetchLock.withLock { sevenTvSets[channelId]?.id } ?: throw e
+            return try {
+                sevenTvEmotes(
+                    json.decodeFromString(
+                        SevenTvEmoteSetDto.serializer(),
+                        fetchText("https://7tv.io/v3/emote-sets/$knownSet", notFoundIsEmpty = false).orEmpty(),
+                    ),
+                )
+            } catch (inner: CancellationException) {
+                throw inner
+            } catch (inner: Exception) {
+                throw e
+            }
         }
         if (text == null) {
             rememberSevenTvSet(channelId, SevenTvEmoteSetRef(null))

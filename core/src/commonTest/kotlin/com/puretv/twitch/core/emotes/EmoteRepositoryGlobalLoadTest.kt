@@ -28,7 +28,7 @@ class EmoteRepositoryGlobalLoadTest {
             val url = request.url.toString()
             when {
                 "betterttv" in url -> {
-                    if (bttvCalls.incrementAndGet() == 1) respond("err", HttpStatusCode.InternalServerError)
+                    if (bttvCalls.incrementAndGet() <= 3) respond("err", HttpStatusCode.InternalServerError)
                     else respond(bttvGlobal, HttpStatusCode.OK, jsonHeaders)
                 }
                 "7tv.io" in url -> respond(sevenTvGlobal, HttpStatusCode.OK, jsonHeaders)
@@ -40,7 +40,7 @@ class EmoteRepositoryGlobalLoadTest {
         }
         val repo = EmoteRepository(client, InMemoryEmoteCache())
 
-        // First load: BTTV 500s, only 7TV emote comes back — must NOT be cached as authoritative.
+        // First load: BTTV 500s on every try, only 7TV emote comes back — must NOT be cached as authoritative.
         val first = repo.loadGlobalEmotes()
         assertEquals(listOf("catJAM"), first.map { it.name })
 

@@ -95,7 +95,7 @@ class EmoteProviderErrorTest {
 
         sevenTvUp = true
         repo.loadChannelEmotes("123", "somechannel")
-        assertEquals(2, sevenTvCalls.get(), "a failed fetch must not hold off the next one")
+        assertEquals(4, sevenTvCalls.get(), "three tries failed, and a failed fetch must not hold off the next one")
     }
 
     @Test
@@ -103,7 +103,7 @@ class EmoteProviderErrorTest {
         val calls = CallCounter()
         val repo = EmoteRepository(
             client(sevenTvGlobalReply = {
-                if (calls.incrementAndGet() == 1) respond("""{"error":"unavailable"}""", HttpStatusCode.ServiceUnavailable, jsonHeaders)
+                if (calls.incrementAndGet() <= 3) respond("""{"error":"unavailable"}""", HttpStatusCode.ServiceUnavailable, jsonHeaders)
                 else respond(sevenTvGlobal, HttpStatusCode.OK, jsonHeaders)
             }),
             InMemoryEmoteCache(),
