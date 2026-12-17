@@ -241,7 +241,7 @@ private fun MiniVideoClicks(onExpand: () -> Unit) {
         if (scrim > 0f) {
             Icon(
                 ExpressiveIcons.Expand,
-                contentDescription = "Back to the stream",
+                contentDescription = tr(Str.MiniBackToStream),
                 tint = Color.White.copy(alpha = (scrim / 0.35f).coerceIn(0f, 1f)),
                 modifier = Modifier.size(28.dp),
             )
