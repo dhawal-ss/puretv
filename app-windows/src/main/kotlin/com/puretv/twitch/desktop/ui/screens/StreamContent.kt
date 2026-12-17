@@ -1268,12 +1268,37 @@ internal fun RoomModeChips(modes: ChatRoomModes) {
     // Keyed on the language too: the labels are words, and a remembered list would
     // keep the old language until the room's modes next changed.
     val labels = remember(modes, L10n.language) { modes.labels() }
-    if (labels.isEmpty()) return
+    // Dismissed for these modes only: when the room changes its rules the row is back,
+    // since a rule that changed is news again.
+    var dismissedFor by remember { mutableStateOf<ChatRoomModes?>(null) }
+    if (labels.isEmpty() || dismissedFor == modes) return
     val c = PureTvTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        Row(
+            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            RoomModePills(labels)
+        }
+        ExpressiveIconButton(
+            icon = ExpressiveIcons.Close,
+            contentDescription = tr(Str.Dismiss),
+            onClick = { dismissedFor = modes },
+            boxSize = 28.dp,
+            iconSize = 16.dp,
+            tint = c.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun RoomModePills(labels: List<String>) {
+    val c = PureTvTheme.colors
+    run {
         labels.forEach { label ->
             Text(
                 label,
@@ -2198,6 +2223,8 @@ internal fun ChatInputBar(
                             // @username suggestion and each further Tab cycles to the next
                             // (Shift+Tab back), see composerKeyAction and tabComplete.
                             .onPreviewKeyEvent { ev ->
+                                // Shift+Backspace (capitals) is not a delete to Compose Desktop.
+                                if (onShiftBackspace(ev, value) { next -> tab = null; value = next }) return@onPreviewKeyEvent true
                                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                 // Esc closes the emote picker first, then leaves the box, so the
                                 // player's keys work again and a second Esc leaves fullscreen.
@@ -2223,8 +2250,6 @@ internal fun ChatInputBar(
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.Emote,
                     contentDescription = tr(Str.Emotes),
-                                // Shift+Backspace (capitals) is not a delete to Compose Desktop.
-                                if (onShiftBackspace(ev, value) { next -> tab = null; value = next }) return@onPreviewKeyEvent true
                     onClick = { pickerOpen = !pickerOpen },
                     boxSize = 44.dp,
                     iconSize = 22.dp,
