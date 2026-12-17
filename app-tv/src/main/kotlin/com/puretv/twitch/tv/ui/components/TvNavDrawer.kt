@@ -1,13 +1,10 @@
 package com.puretv.twitch.tv.ui.components
 
-import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.ui.zIndex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,19 +30,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 
-enum class TvNavDestination(val label: String, val icon: ImageVector, val outlineIcon: ImageVector) {
-    HOME("Live Channels", ExpressiveIcons.Home, ExpressiveIcons.HomeOutlined),
-    FOLLOWING("Following", ExpressiveIcons.Following, ExpressiveIcons.FollowingOutlined),
-    BROWSE("Categories", ExpressiveIcons.Browse, ExpressiveIcons.BrowseOutlined),
-    SEARCH("Search", ExpressiveIcons.Search, ExpressiveIcons.SearchOutlined),
-    HISTORY("History", ExpressiveIcons.History, ExpressiveIcons.HistoryOutlined),
-    SETTINGS("Settings", ExpressiveIcons.Settings, ExpressiveIcons.SettingsOutlined),
-    ACCOUNT("Account", ExpressiveIcons.Account, ExpressiveIcons.AccountOutlined),
+enum class TvNavDestination(private val labelKey: Str, val icon: ImageVector, val outlineIcon: ImageVector) {
+    HOME(Str.LiveChannels, ExpressiveIcons.Home, ExpressiveIcons.HomeOutlined),
+    FOLLOWING(Str.NavFollowing, ExpressiveIcons.Following, ExpressiveIcons.FollowingOutlined),
+    BROWSE(Str.Categories, ExpressiveIcons.Browse, ExpressiveIcons.BrowseOutlined),
+    SEARCH(Str.NavSearch, ExpressiveIcons.Search, ExpressiveIcons.SearchOutlined),
+    HISTORY(Str.NavHistory, ExpressiveIcons.History, ExpressiveIcons.HistoryOutlined),
+    SETTINGS(Str.NavSettings, ExpressiveIcons.Settings, ExpressiveIcons.SettingsOutlined),
+    ACCOUNT(Str.NavAccount, ExpressiveIcons.Account, ExpressiveIcons.AccountOutlined),
+    ;
+
+    val label: String get() = tr(labelKey)
 }
 
 /**
@@ -102,7 +107,7 @@ fun TvNavDrawer(
 
         destinations.forEach { dest ->
             val isSelected = dest == selected
-            val label = if (dest == TvNavDestination.ACCOUNT && !isLoggedIn) "Sign in" else dest.label
+            val label = if (dest == TvNavDestination.ACCOUNT && !isLoggedIn) tr(Str.SignIn) else dest.label
             val interaction = remember { MutableInteractionSource() }
 
             Row(

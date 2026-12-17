@@ -38,6 +38,8 @@ import com.puretv.twitch.core.history.HistoryFilter
 import com.puretv.twitch.core.history.WatchHistoryEntry
 import com.puretv.twitch.core.history.WatchHistoryText
 import com.puretv.twitch.core.history.WatchKind
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.link.OpenTarget
 import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.tv.ui.TvHistoryViewModel
@@ -95,15 +97,15 @@ fun TvHistoryScreen(
         ) {
             TvExpressiveIconButton(
                 icon = ExpressiveIcons.Back,
-                contentDescription = "Back",
+                contentDescription = tr(Str.Back),
                 onClick = onBack,
                 boxSize = 56.dp,
                 iconSize = 26.dp,
             )
-            TvPageTitle("History", modifier = Modifier.weight(1f))
+            TvPageTitle(tr(Str.NavHistory), modifier = Modifier.weight(1f))
             if (!state.isEmpty) {
                 TvExpressiveButton(
-                    text = if (armedClear) "Press again to clear" else "Clear all",
+                    text = tr(if (armedClear) Str.PressAgainToClear else Str.ClearAll),
                     onClick = {
                         if (armedClear) {
                             armedClear = false
@@ -130,11 +132,11 @@ fun TvHistoryScreen(
         when {
             state.loading -> Unit
             state.isEmpty -> Text(
-                "Streams and videos you watch show up here, so you can pick up where you left off. It stays on this TV.",
+                tr(Str.HistoryEmptyHintTv),
                 style = MaterialTheme.typography.bodyLarge,
                 color = c.onSurfaceVariant,
             )
-            state.groups.isEmpty() -> Text("Nothing here. Try another filter.", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+            state.groups.isEmpty() -> Text(tr(Str.NothingHereTryFilter), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
             else -> LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(vertical = 8.dp),
@@ -211,7 +213,7 @@ private fun TvHistoryRow(entry: WatchHistoryEntry, opening: Boolean, onClick: ()
                 )
                 Text(WatchHistoryText.subtitle(entry), style = PureTvTvType.data, color = c.onSurfaceVariant, maxLines = 1)
                 Text(
-                    if (opening) "Opening…" else WatchHistoryText.progress(entry),
+                    if (opening) tr(Str.Opening) else WatchHistoryText.progress(entry),
                     style = PureTvTvType.dataSmall,
                     color = if (entry.kind == WatchKind.LIVE || opening) c.primary else c.onSurfaceVariant,
                     maxLines = 1,
@@ -220,7 +222,7 @@ private fun TvHistoryRow(entry: WatchHistoryEntry, opening: Boolean, onClick: ()
         }
         TvExpressiveIconButton(
             icon = ExpressiveIcons.Close,
-            contentDescription = "Remove from history",
+            contentDescription = tr(Str.RemoveFromHistory),
             onClick = onRemove,
             boxSize = 56.dp,
             iconSize = 26.dp,

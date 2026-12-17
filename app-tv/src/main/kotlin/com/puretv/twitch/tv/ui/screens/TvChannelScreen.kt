@@ -1,50 +1,36 @@
 package com.puretv.twitch.tv.ui.screens
 
-import com.puretv.twitch.tv.ui.theme.TvShelfScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Color
-import com.puretv.twitch.core.model.VideoInfo
-import com.puretv.twitch.core.model.ClipInfo
-import com.puretv.twitch.core.model.ClipPeriod
-import com.puretv.twitch.core.model.formatClipDuration
-import com.puretv.twitch.core.clips.ClipListController
-import com.puretv.twitch.core.clips.ClipListState
-import com.puretv.twitch.tv.ui.TvClipListViewModel
-import com.puretv.twitch.tv.ui.components.TvFilterChip
-import androidx.compose.foundation.lazy.items
-import com.puretv.twitch.core.vod.VodFormat
-import com.puretv.twitch.tv.ui.VodLaunch
-import com.puretv.twitch.tv.ui.components.tvFocusClickable
-import java.time.Instant
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +38,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,21 +46,38 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.puretv.twitch.core.clips.ClipListController
+import com.puretv.twitch.core.clips.ClipListState
+import com.puretv.twitch.core.i18n.LocaleFormat
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.ChannelInfo
+import com.puretv.twitch.core.model.ClipInfo
+import com.puretv.twitch.core.model.ClipPeriod
+import com.puretv.twitch.core.model.VideoInfo
+import com.puretv.twitch.core.model.formatClipDuration
+import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.tv.ui.ChannelViewModel
+import com.puretv.twitch.tv.ui.TvClipListViewModel
+import com.puretv.twitch.tv.ui.VodLaunch
 import com.puretv.twitch.tv.ui.components.ExpressiveIcons
 import com.puretv.twitch.tv.ui.components.TvButtonSize
 import com.puretv.twitch.tv.ui.components.TvButtonStyle
 import com.puretv.twitch.tv.ui.components.TvExpressiveButton
-import com.puretv.twitch.tv.ui.components.TvFollowButton
-import com.puretv.twitch.tv.ui.components.rememberTvFollow
-import com.puretv.twitch.tv.ui.components.rememberTvAlertBell
 import com.puretv.twitch.tv.ui.components.TvExpressiveIconButton
+import com.puretv.twitch.tv.ui.components.TvFilterChip
+import com.puretv.twitch.tv.ui.components.TvFollowButton
 import com.puretv.twitch.tv.ui.components.TvLivePill
 import com.puretv.twitch.tv.ui.components.TvPanel
 import com.puretv.twitch.tv.ui.components.formatTvViewerCount
+import com.puretv.twitch.tv.ui.components.rememberTvAlertBell
+import com.puretv.twitch.tv.ui.components.rememberTvFollow
+import com.puretv.twitch.tv.ui.components.tvFocusClickable
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import com.puretv.twitch.tv.ui.theme.PureTvTvType
+import com.puretv.twitch.tv.ui.theme.TvShelfScroll
+import java.time.Instant
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -146,7 +150,7 @@ fun TvChannelScreen(
             )
             TvExpressiveIconButton(
                 icon = ExpressiveIcons.Back,
-                contentDescription = "Back",
+                contentDescription = tr(Str.Back),
                 onClick = onBack,
                 modifier = Modifier.align(Alignment.TopStart).padding(32.dp),
             )
@@ -156,7 +160,7 @@ fun TvChannelScreen(
             IdentityRow(displayName = displayName, channel = channel, isLive = state.isLive, viewerCount = state.viewerCount)
 
             TvExpressiveButton(
-                text = "Watch now",
+                text = tr(Str.WatchNow),
                 onClick = onWatch,
                 style = TvButtonStyle.Filled,
                 size = TvButtonSize.XLarge,
@@ -168,7 +172,7 @@ fun TvChannelScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
                     follow?.let { TvFollowButton(it) }
                     TvExpressiveButton(
-                        text = if (bell.on) "Alerts on" else "Notify me when live",
+                        text = tr(if (bell.on) Str.SetAlertsOn else Str.NotifyMeWhenLive),
                         onClick = bell.toggle,
                         style = if (bell.on) TvButtonStyle.Tonal else TvButtonStyle.Outlined,
                         size = TvButtonSize.Large,
@@ -200,7 +204,7 @@ fun TvChannelScreen(
             if (!channel?.description.isNullOrBlank()) {
                 TvPanel {
                     Column {
-                        Text(text = "About", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+                        Text(text = tr(Str.About), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
                         Spacer(Modifier.size(12.dp))
                         Text(text = channel!!.description, style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
                     }
@@ -227,7 +231,7 @@ private fun PastBroadcastsRow(
 ) {
     val c = PureTvTvTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = "Past broadcasts", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Text(text = tr(Str.PastBroadcasts), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
         val now = remember { System.currentTimeMillis() }
         // Where focus goes when "More" has done its job. Clicking More remembers how many
         // cards there were; once the page lands (or More goes away), focus moves to the
@@ -333,7 +337,7 @@ private fun TvVideoCard(modifier: Modifier, video: VideoInfo, now: Long, onClick
             )
         }
         Text(
-            text = video.title.ifBlank { "Untitled" },
+            text = video.title.ifBlank { tr(Str.Untitled) },
             style = MaterialTheme.typography.titleMedium,
             color = c.onSurface,
             maxLines = 1,
@@ -344,7 +348,7 @@ private fun TvVideoCard(modifier: Modifier, video: VideoInfo, now: Long, onClick
         Text(
             text = listOfNotNull(
                 aired?.let { VodFormat.age(it, now) },
-                "${formatTvViewerCount(video.viewCount.toLong())} views",
+                trn(Str.ViewsCount, video.viewCount.toLong(), "count" to formatTvViewerCount(video.viewCount.toLong())),
             ).joinToString("  ·  "),
             style = PureTvTvType.data,
             color = c.onSurfaceVariant,
@@ -363,22 +367,28 @@ private fun ClipsRow(state: ClipListState, list: ClipListController, onOpen: (Cl
     val c = PureTvTvTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(text = "Clips", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(text = tr(Str.Clips), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             ClipPeriod.entries.forEach { period ->
                 TvFilterChip(label = period.label, selected = state.period == period, onClick = { list.setPeriod(period) })
             }
         }
         when {
             state.failed && state.clips.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(text = "Couldn't load clips.", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
-                TvExpressiveButton(text = "Try again", onClick = list::retry, style = TvButtonStyle.Tonal)
+                Text(text = tr(Str.ClipsLoadFailed), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                TvExpressiveButton(text = tr(Str.TryAgain), onClick = list::retry, style = TvButtonStyle.Tonal)
             }
             state.isEmpty -> Text(
-                text = if (state.period == ClipPeriod.ALL_TIME) "No clips yet." else "No clips in the ${state.period.label.lowercase()}.",
+                text = tr(
+                    when (state.period) {
+                        ClipPeriod.ALL_TIME -> Str.NoClipsYet
+                        ClipPeriod.LAST_30_DAYS -> Str.NoClipsLast30Days
+                        ClipPeriod.LAST_7_DAYS -> Str.NoClipsLast7Days
+                    },
+                ),
                 style = MaterialTheme.typography.bodyLarge,
                 color = c.outline,
             )
-            state.clips.isEmpty() -> Text(text = "Loading clips", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+            state.clips.isEmpty() -> Text(text = tr(Str.LoadingClips), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
             else -> TvShelfScroll {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.clips, key = { it.slug }) { clip ->
@@ -435,7 +445,7 @@ private fun TvClipCard(clip: ClipInfo, onClick: () -> Unit) {
             )
         }
         Text(
-            text = clip.title.ifBlank { "Untitled clip" },
+            text = clip.title.ifBlank { tr(Str.UntitledClip) },
             style = MaterialTheme.typography.titleMedium,
             color = c.onSurface,
             maxLines = 1,
@@ -444,8 +454,8 @@ private fun TvClipCard(clip: ClipInfo, onClick: () -> Unit) {
         )
         Text(
             text = listOfNotNull(
-                "${formatTvViewerCount(clip.viewCount.toLong())} views",
-                clip.creatorName.takeIf { it.isNotBlank() }?.let { "by $it" },
+                trn(Str.ViewsCount, clip.viewCount.toLong(), "count" to formatTvViewerCount(clip.viewCount.toLong())),
+                clip.creatorName.takeIf { it.isNotBlank() }?.let { tr(Str.ClipBy, "name" to it) },
             ).joinToString("  ·  "),
             style = PureTvTvType.data,
             color = c.onSurfaceVariant,
@@ -476,7 +486,7 @@ private fun TvMoreCard(loading: Boolean, onClick: () -> Unit) {
             ),
     ) {
         Text(
-            text = if (loading) "Loading" else "More",
+            text = tr(if (loading) Str.LoadingWord else Str.More),
             style = MaterialTheme.typography.titleMedium,
             color = c.onSurface,
         )
@@ -503,11 +513,11 @@ private fun IdentityRow(displayName: String, channel: ChannelInfo?, isLive: Bool
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (isLive) TvLivePill(trailing = "${formatTvViewerCount(viewerCount)} viewers")
+                if (isLive) TvLivePill(trailing = trn(Str.ViewerCount, viewerCount, "count" to formatTvViewerCount(viewerCount)))
             }
             val meta = buildList {
-                channel?.broadcasterType?.takeIf { it.isNotBlank() }?.let { add(it.replaceFirstChar(Char::uppercase)) }
-                channel?.viewCount?.takeIf { it > 0 }?.let { add("${formatTvViewerCount(it.toLong())} views") }
+                channel?.broadcasterType?.takeIf { it.isNotBlank() }?.let { add(LocaleFormat.broadcasterType(it)) }
+                channel?.viewCount?.takeIf { it > 0 }?.let { add(trn(Str.ViewsCount, it.toLong(), "count" to formatTvViewerCount(it.toLong()))) }
             }
             if (meta.isNotEmpty()) {
                 Spacer(Modifier.size(8.dp))

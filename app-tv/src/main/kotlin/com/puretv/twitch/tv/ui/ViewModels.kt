@@ -5,12 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.adblock.AdBlockStatus
-import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.api.ChannelSearchResult
 import com.puretv.twitch.core.api.DeviceAuth
 import com.puretv.twitch.core.api.DevicePollResult
 import com.puretv.twitch.core.api.GamesPage
-import com.puretv.twitch.tv.ui.components.EmoteStills
+import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.chat.BadgeIndex
 import com.puretv.twitch.core.chat.BadgeRepository
 import com.puretv.twitch.core.chat.ChatChange
@@ -24,43 +23,39 @@ import com.puretv.twitch.core.emotes.EmoteRepository
 import com.puretv.twitch.core.emotes.SevenTvEmoteDelta
 import com.puretv.twitch.core.emotes.SevenTvEventClient
 import com.puretv.twitch.core.emotes.applySevenTvDelta
-import com.puretv.twitch.core.emotes.replaySevenTvDeltas
 import com.puretv.twitch.core.emotes.buildEmoteIndex
 import com.puretv.twitch.core.emotes.prioritizeThirdParty
-import com.puretv.twitch.core.model.ChannelEmote
-import com.puretv.twitch.core.model.EmoteProvider
+import com.puretv.twitch.core.emotes.replaySevenTvDeltas
 import com.puretv.twitch.core.follows.FollowRow
-import com.puretv.twitch.core.follows.FollowedChannelsSource
 import com.puretv.twitch.core.follows.FollowStatus
+import com.puretv.twitch.core.follows.FollowedChannelsSource
+import com.puretv.twitch.core.history.WatchHistory
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.AppSettings
-import com.puretv.twitch.core.model.ChatMessage
-import com.puretv.twitch.core.model.StreamQuality
-import com.puretv.twitch.core.model.ChatTextSize
-import com.puretv.twitch.core.model.StreamInfo
-import com.puretv.twitch.core.model.TV_CHAT_BESIDE_VIDEO
-import com.puretv.twitch.core.model.GameInfo
 import com.puretv.twitch.core.model.CategorySort
+import com.puretv.twitch.core.model.ChannelEmote
+import com.puretv.twitch.core.model.ChatMessage
+import com.puretv.twitch.core.model.ChatTextSize
+import com.puretv.twitch.core.model.EmoteProvider
+import com.puretv.twitch.core.model.GameInfo
+import com.puretv.twitch.core.model.StreamInfo
+import com.puretv.twitch.core.model.StreamQuality
+import com.puretv.twitch.core.model.TV_CHAT_BESIDE_VIDEO
+import com.puretv.twitch.core.model.VideoInfo
+import com.puretv.twitch.core.model.VideoType
 import com.puretv.twitch.core.model.sortedCategories
 import com.puretv.twitch.core.notify.GoLiveAlerts
 import com.puretv.twitch.core.notify.LiveFollowsMonitor
+import com.puretv.twitch.core.perf.StreamOpenTiming
 import com.puretv.twitch.core.playback.ChannelFlip
 import com.puretv.twitch.core.playback.ContinueItem
 import com.puretv.twitch.core.playback.ContinueWatching
-import com.puretv.twitch.core.playback.RecentChannel
-import com.puretv.twitch.core.vod.WatchProgress
-import com.puretv.twitch.tv.data.db.VodProgressDao
-import com.puretv.twitch.tv.data.db.WatchHistoryDao
-import com.puretv.twitch.tv.player.TvPlayer
-import com.puretv.twitch.core.history.WatchHistory
-import com.puretv.twitch.tv.data.db.WatchHistoryEntry
-import com.puretv.twitch.tv.data.db.toCore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import com.puretv.twitch.core.playback.FlipDirection
 import com.puretv.twitch.core.playback.FlipOrigin
 import com.puretv.twitch.core.playback.PendingFlip
 import com.puretv.twitch.core.playback.PrewarmGate
+import com.puretv.twitch.core.playback.RecentChannel
 import com.puretv.twitch.core.playback.SleepStatus
 import com.puretv.twitch.core.playback.SleepTimer
 import com.puretv.twitch.core.playback.SleepTimerText
@@ -68,35 +63,42 @@ import com.puretv.twitch.core.repository.ChannelRepository
 import com.puretv.twitch.core.repository.StreamRepository
 import com.puretv.twitch.core.repository.UserRepository
 import com.puretv.twitch.core.repository.VodRepository
-import com.puretv.twitch.core.model.VideoInfo
-import com.puretv.twitch.core.model.VideoType
-import com.puretv.twitch.core.perf.StreamOpenTiming
 import com.puretv.twitch.core.stream.PlayableStreamCache
 import com.puretv.twitch.core.stream.StreamFailures
+import com.puretv.twitch.core.vod.WatchProgress
 import com.puretv.twitch.tv.data.AppSettingsStore
 import com.puretv.twitch.tv.data.TokenRefresher
 import com.puretv.twitch.tv.data.db.CachedStreamDao
+import com.puretv.twitch.tv.data.db.VodProgressDao
+import com.puretv.twitch.tv.data.db.WatchHistoryDao
+import com.puretv.twitch.tv.data.db.WatchHistoryEntry
 import com.puretv.twitch.tv.data.db.toCachedStream
+import com.puretv.twitch.tv.data.db.toCore
 import com.puretv.twitch.tv.data.db.toStreamInfo
+import com.puretv.twitch.tv.player.TvPlayer
+import com.puretv.twitch.tv.ui.components.EmoteStills
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.flowOn
 
 /**
  * SECTION 11 / 07: ViewModels backing the TV screens. Functionally
@@ -268,7 +270,7 @@ class HomeViewModel(
             _state.update {
                 it.copy(
                     isLoading = false,
-                    error = if (!ok && it.topStreams.isEmpty()) "Couldn't load. Check your connection and try again." else null,
+                    error = if (!ok && it.topStreams.isEmpty()) tr(Str.CouldntLoadCheckConnection) else null,
                 )
             }
             refreshContinueLive()
@@ -560,7 +562,7 @@ class BrowseViewModel(
                     _state.update {
                         it.copy(
                             isLoading = false,
-                            error = if (it.games.isEmpty()) StreamFailures.classify(e).sentence("Couldn't load categories") else null,
+                            error = if (it.games.isEmpty()) StreamFailures.classify(e).sentence(tr(Str.CategoriesLoadFailed)) else null,
                         )
                     }
                 }
@@ -685,7 +687,7 @@ class CategoryViewModel(
                     it.copy(streams = streams, gameName = streams.firstOrNull()?.gameName ?: it.gameName, isLoading = false)
                 }
             }
-            .onFailure { e -> _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence("Couldn't load this category")) } }
+            .onFailure { e -> _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence(tr(Str.CategoryLoadFailed))) } }
     }
 }
 
@@ -821,7 +823,7 @@ data class StreamUiState(
     // Sleep timer. Text only, so the screen recomposes when the words change (once a
     // minute, then once a second in the last minute), not on every tick.
     /** The sleep control's label, for example "Sleep: Off" or "Sleep: 24 min left". */
-    val sleepLabel: String = "Sleep: Off",
+    val sleepLabel: String = tr(Str.SleepOff),
     /** The last-minute warning, or null when it is not showing. */
     val sleepWarning: String? = null,
     /** The time ran out: the screen stops watching. */
@@ -1197,7 +1199,7 @@ class StreamViewModel(
             pendingFlip.cancel()
             settleJob?.cancel()
             _state.update { it.copy(flipTarget = null) }
-            showFlipNote("No other channel to switch to")
+            showFlipNote(tr(Str.FlipNoOtherChannel))
             return
         }
         lastFlipDirection = direction
@@ -1255,12 +1257,12 @@ class StreamViewModel(
     private fun publishSleep(status: SleepStatus) {
         _state.update {
             when (status) {
-                SleepStatus.Off -> it.copy(sleepLabel = "Sleep: Off", sleepWarning = null)
+                SleepStatus.Off -> it.copy(sleepLabel = tr(Str.SleepOff), sleepWarning = null)
                 is SleepStatus.Running -> it.copy(
                     sleepLabel = SleepTimerText.remaining(status.remainingMs),
                     sleepWarning = if (status.warning) SleepTimerText.warning(status.remainingMs, "button") else null,
                 )
-                SleepStatus.Expired -> it.copy(sleepLabel = "Sleep: Off", sleepWarning = null, sleepExpired = true)
+                SleepStatus.Expired -> it.copy(sleepLabel = tr(Str.SleepOff), sleepWarning = null, sleepExpired = true)
             }
         }
     }
@@ -1346,7 +1348,7 @@ class StreamViewModel(
                         playableUrl = null,
                         flipTarget = if (pendingFlip.pending != null) it.flipTarget else null,
                         playbackError = failure.message() +
-                            if (failure.detail.isBlank()) "" else "\n\nDetails: ${failure.detail}",
+                            if (failure.detail.isBlank()) "" else "\n\n" + tr(Str.DetailsLine, "detail" to failure.detail),
                     )
                 }
             }
@@ -1375,8 +1377,7 @@ class StreamViewModel(
             } else {
                 _state.update {
                     it.copy(
-                        playbackError = "This stream stopped playing. PureTV tried to reconnect but couldn't. " +
-                            "Check your connection, then press OK to try again.",
+                        playbackError = tr(Str.StreamStoppedPlayingTv),
                     )
                 }
             }
@@ -1637,7 +1638,7 @@ class LoginViewModel(
             _state.value = LoginUiState(isAuthenticating = true)
 
             val device = runCatching { DeviceAuth.requestDeviceCode(httpClient) }.getOrElse { e ->
-                _state.update { it.copy(isAuthenticating = false, error = e.message ?: "Could not start sign-in.") }
+                _state.update { it.copy(isAuthenticating = false, error = e.message ?: tr(Str.SignInStartFailedShort)) }
                 return@launch
             }
             _state.update { it.copy(userCode = device.userCode, verificationUri = device.verificationUri) }
@@ -1670,7 +1671,7 @@ class LoginViewModel(
                     is DevicePollResult.SlowDown -> intervalMs += 5_000
                     is DevicePollResult.Expired -> {
                         _state.update {
-                            it.copy(isAuthenticating = false, userCode = null, verificationUri = null, error = "Sign-in expired, please try again.")
+                            it.copy(isAuthenticating = false, userCode = null, verificationUri = null, error = tr(Str.SignInCodeExpired))
                         }
                         return@launch
                     }
@@ -1679,7 +1680,7 @@ class LoginViewModel(
                 }
             }
             _state.update {
-                it.copy(isAuthenticating = false, userCode = null, verificationUri = null, error = "Sign-in timed out, please try again.")
+                it.copy(isAuthenticating = false, userCode = null, verificationUri = null, error = tr(Str.SignInTimedOut))
             }
         }
     }

@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.playback.ContinueItem
 import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
@@ -41,7 +43,7 @@ fun TvRecentChannelCard(item: ContinueItem.Channel, onClick: () -> Unit, modifie
     }
     ContinueCardFrame(
         title = item.displayName.ifBlank { item.login },
-        subtitle = "Offline",
+        subtitle = tr(Str.Offline),
         onClick = onClick,
         modifier = modifier,
     ) {
@@ -55,10 +57,10 @@ fun TvVodResumeCard(item: ContinueItem.Vod, onClick: () -> Unit, modifier: Modif
     val c = PureTvTvTheme.colors
     val p = item.progress
     ContinueCardFrame(
-        title = p.title.ifBlank { "Past broadcast" },
+        title = p.title.ifBlank { tr(Str.HistoryUntitledVideo) },
         subtitle = listOf(
             p.channelLogin.takeIf { it.isNotBlank() },
-            "${VodFormat.timecode(p.positionMs)} of ${VodFormat.timecode(p.durationMs)}",
+            tr(Str.TimeOfTotal, "time" to VodFormat.timecode(p.positionMs), "total" to VodFormat.timecode(p.durationMs)),
         ).filterNotNull().joinToString(" · "),
         onClick = onClick,
         modifier = modifier,

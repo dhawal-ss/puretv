@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.puretv.twitch.core.adblock.AdBlockStatus
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import com.puretv.twitch.tv.ui.theme.PureTvTvType
@@ -56,10 +58,10 @@ fun TvAdBlockPill(status: AdBlockStatus, modifier: Modifier = Modifier) {
     AnimatedVisibility(visible = visible, enter = PureTvTvMotion.BannerEnter, exit = PureTvTvMotion.BannerExit, modifier = modifier) {
         val c = PureTvTvTheme.colors
         val label = when (status) {
-            AdBlockStatus.AD_BLOCKED -> "AD BLOCKED"
-            AdBlockStatus.AD_FILTERED -> "SKIPPING AD"
-            AdBlockStatus.AD_BLOCK_OFF -> "AD BLOCK OFF"
-            AdBlockStatus.DISABLED -> "AD BLOCK OFF"
+            AdBlockStatus.AD_BLOCKED -> tr(Str.AdBlocked)
+            AdBlockStatus.AD_FILTERED -> tr(Str.AdSkipping)
+            AdBlockStatus.AD_BLOCK_OFF -> tr(Str.AdBlockOff)
+            AdBlockStatus.DISABLED -> tr(Str.AdBlockOff)
             AdBlockStatus.UNKNOWN -> ""
         }
         val active = status == AdBlockStatus.AD_BLOCKED || status == AdBlockStatus.AD_FILTERED

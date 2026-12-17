@@ -10,11 +10,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.Offset
-import com.puretv.twitch.tv.ui.theme.LocalReducedMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,8 +39,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -69,23 +68,26 @@ import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.model.MutedSegment
 import com.puretv.twitch.core.stream.Storyboard
+import com.puretv.twitch.core.vod.MutedStretches
 import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.core.vod.VodScrub
 import com.puretv.twitch.core.vod.VodSpeed
-import com.puretv.twitch.core.vod.MutedStretches
-import com.puretv.twitch.core.model.MutedSegment
 import com.puretv.twitch.tv.player.TvPlayer
 import com.puretv.twitch.tv.ui.TvVodViewModel
 import com.puretv.twitch.tv.ui.VodLaunch
-import com.puretv.twitch.tv.ui.fullVideoLaunch
 import com.puretv.twitch.tv.ui.components.ExpressiveIcons
 import com.puretv.twitch.tv.ui.components.StoryboardPreview
-import com.puretv.twitch.tv.ui.components.TvChatOverlay
 import com.puretv.twitch.tv.ui.components.TvButtonStyle
+import com.puretv.twitch.tv.ui.components.TvChatOverlay
 import com.puretv.twitch.tv.ui.components.TvExpressiveButton
 import com.puretv.twitch.tv.ui.components.TvFilterChip
 import com.puretv.twitch.tv.ui.components.TvVideoSurface
+import com.puretv.twitch.tv.ui.fullVideoLaunch
+import com.puretv.twitch.tv.ui.theme.LocalReducedMotion
 import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import com.puretv.twitch.tv.ui.theme.PureTvTvType
@@ -366,7 +368,7 @@ fun TvVodScreen(
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = if (lastError[0].second) "Press OK or BACK to go back." else "Press OK to try again, or BACK to go back.",
+                    text = tr(if (lastError[0].second) Str.TvPressOkOrBack else Str.TvPressOkRetryOrBack),
                     style = MaterialTheme.typography.bodyMedium,
                     color = PureTvTvTheme.colors.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -392,14 +394,14 @@ fun TvVodScreen(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 TvExpressiveButton(
-                    text = "Resume from ${VodFormat.timecode(lastOffer[0])}",
+                    text = tr(Str.ResumeFromPlain, "time" to VodFormat.timecode(lastOffer[0])),
                     // Answered once: the buttons stay on screen while they animate away.
                     onClick = { if (offer != null) viewModel.resume() },
                     style = TvButtonStyle.Filled,
                     modifier = Modifier.focusRequester(resumeFocusRequester),
                 )
                 TvExpressiveButton(
-                    text = "Start over",
+                    text = tr(Str.StartOver),
                     onClick = { if (offer != null) viewModel.startOver() },
                     style = TvButtonStyle.Tonal,
                 )
@@ -425,7 +427,7 @@ fun TvVodScreen(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     TvExpressiveButton(
-                        text = "Replay",
+                        text = tr(Str.Replay),
                         onClick = { if (clipEnded) viewModel.replayClip() },
                         style = TvButtonStyle.Filled,
                         icon = ExpressiveIcons.Play,
@@ -433,7 +435,7 @@ fun TvVodScreen(
                     )
                     if (full != null) {
                         TvExpressiveButton(
-                            text = "Watch full video at this moment",
+                            text = tr(Str.WatchFullVideo),
                             onClick = { if (clipEnded) onOpenVod(full) },
                             style = TvButtonStyle.Tonal,
                         )
@@ -441,7 +443,7 @@ fun TvVodScreen(
                 }
                 if (full == null) {
                     Text(
-                        text = "The full broadcast isn't available any more.",
+                        text = tr(Str.FullBroadcastGone),
                         style = MaterialTheme.typography.bodyMedium,
                         color = PureTvTvTheme.colors.onSurfaceVariant,
                     )
@@ -462,14 +464,14 @@ fun TvVodScreen(
         ) {
             VodBar(
                 title = when {
-                    launch.isClip -> (state.clip?.title ?: launch.title).ifBlank { "Clip" }
-                    else -> launch.title.ifBlank { state.videoTitle ?: "Past broadcast" }
+                    launch.isClip -> (state.clip?.title ?: launch.title).ifBlank { tr(Str.Clip) }
+                    else -> launch.title.ifBlank { state.videoTitle ?: tr(Str.HistoryUntitledVideo) }
                 },
                 // A clip names its channel and who clipped it.
                 channel = state.clip?.let { clip ->
                     listOfNotNull(
                         clip.broadcasterName.ifBlank { clip.broadcasterLogin }.takeIf { it.isNotBlank() },
-                        clip.creatorName.takeIf { it.isNotBlank() }?.let { "clipped by $it" },
+                        clip.creatorName.takeIf { it.isNotBlank() }?.let { tr(Str.ClippedBy, "name" to it) },
                     ).joinToString("  ·  ")
                 } ?: launch.channelLogin,
                 isPlaying = isPlaying,
@@ -532,7 +534,7 @@ private fun VodBar(
                 ) { playing ->
                     Icon(
                         imageVector = if (playing) ExpressiveIcons.Pause else ExpressiveIcons.Play,
-                        contentDescription = if (playing) "Playing" else "Paused",
+                        contentDescription = tr(if (playing) Str.Playing else Str.Paused),
                         tint = Color.White,
                         modifier = Modifier.size(36.dp),
                     )
@@ -549,7 +551,7 @@ private fun VodBar(
                 }
                 if (pendingMs != null) {
                     Text(
-                        text = "Jump to ${VodFormat.timecode(pendingMs)}",
+                        text = tr(Str.JumpTo, "time" to VodFormat.timecode(pendingMs)),
                         style = PureTvTvType.data,
                         color = c.primary,
                     )
@@ -584,7 +586,7 @@ private fun VodBar(
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = if (speedOpen) "Pick a speed, BACK to close" else "Left and right to skip, OK to pause, up for chat, down for speed",
+                    text = tr(if (speedOpen) Str.TvVodSpeedHint else Str.TvVodControlsHint),
                     style = PureTvTvType.data,
                     color = Color.White.copy(alpha = 0.6f),
                 )

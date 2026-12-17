@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,39 +17,40 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.puretv.twitch.core.adblock.AdBlockStatus
 import com.puretv.twitch.core.audio.AudioLevelling
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.playback.RemoteAction
 import com.puretv.twitch.core.playback.RemoteKey
@@ -518,7 +520,7 @@ private fun StreamVideoArea(
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = "Press OK to try again, or BACK to choose another channel.",
+                    text = tr(Str.TvPressOkRetryOrChannel),
                     style = MaterialTheme.typography.bodyMedium,
                     color = PureTvTvTheme.colors.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -553,7 +555,7 @@ private fun StreamVideoArea(
 
 /** The player's audio levelling button label: the strength in use, or Off. */
 private fun audioLevellingLabel(on: Boolean, level: AudioLevelling): String =
-    "Audio levelling: ${if (on) level.label else "Off"}"
+    tr(Str.AudioLevellingLabel, "level" to if (on) level.label else tr(Str.Off))
 
 /** Section 7.4 — FAST_FORWARD/REWIND remap to quality up/down on live (unseekable) streams. */
 private fun stepQuality(current: StreamQuality, up: Boolean): StreamQuality {

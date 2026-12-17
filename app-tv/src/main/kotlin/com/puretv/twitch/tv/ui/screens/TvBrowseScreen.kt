@@ -23,9 +23,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,11 +38,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.CategorySort
 import com.puretv.twitch.core.model.GameInfo
 import com.puretv.twitch.core.model.formatCategoryViewers
-import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
-import com.puretv.twitch.tv.ui.theme.PureTvTvMotion.ListPhase
 import com.puretv.twitch.tv.ui.BrowseViewModel
 import com.puretv.twitch.tv.ui.components.ExpressiveIcons
 import com.puretv.twitch.tv.ui.components.TvButtonStyle
@@ -50,6 +50,8 @@ import com.puretv.twitch.tv.ui.components.TvExpressiveButton
 import com.puretv.twitch.tv.ui.components.TvExpressiveIconButton
 import com.puretv.twitch.tv.ui.components.TvPageTitle
 import com.puretv.twitch.tv.ui.components.tvFocusClickable
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion.ListPhase
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.koin.androidx.compose.koinViewModel
@@ -119,19 +121,19 @@ fun TvBrowseScreen(
         ) {
             TvExpressiveIconButton(
                 icon = ExpressiveIcons.Back,
-                contentDescription = "Back",
+                contentDescription = tr(Str.Back),
                 onClick = onBack,
                 boxSize = 56.dp,
                 iconSize = 26.dp,
             )
-            TvPageTitle("Browse", modifier = Modifier.weight(1f))
+            TvPageTitle(tr(Str.NavBrowse), modifier = Modifier.weight(1f))
             // An order that needs every category says so while the rest load.
             if (state.sort != state.shownSort && state.isLoadingMore) {
-                Text("Loading every category…", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                Text(tr(Str.LoadingEveryCategory), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
             }
             // One button a remote can press through: Most viewers, Fewest viewers, A to Z.
             TvExpressiveButton(
-                text = "Sort: ${state.sort.label}",
+                text = tr(Str.SortLabel, "sort" to state.sort.label),
                 onClick = { viewModel.setSort(state.sort.next()) },
                 style = TvButtonStyle.Tonal,
             )
@@ -151,17 +153,17 @@ fun TvBrowseScreen(
         ) { shown ->
             when (shown) {
                 ListPhase.Loading ->
-                    Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                    Text(tr(Str.LoadingShort), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
 
                 ListPhase.Error ->
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(state.error.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = c.error)
-                        TvExpressiveButton(text = "Try again", onClick = viewModel::retry, style = TvButtonStyle.Tonal)
+                        TvExpressiveButton(text = tr(Str.TryAgain), onClick = viewModel::retry, style = TvButtonStyle.Tonal)
                     }
 
                 ListPhase.Empty ->
                     Text(
-                        "No categories to show right now.",
+                        tr(Str.NoCategoriesNow),
                         style = MaterialTheme.typography.bodyLarge,
                         color = c.onSurfaceVariant,
                     )

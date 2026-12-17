@@ -6,36 +6,38 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
-import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.emotes.EmoteRepository
+import com.puretv.twitch.core.history.WatchHistory
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.link.OpenTargetResolver
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.ClipInfo
 import com.puretv.twitch.core.model.MutedSegment
 import com.puretv.twitch.core.model.PlayableClip
-import com.puretv.twitch.core.repository.ClipRepository
-import com.puretv.twitch.core.link.OpenTargetResolver
-import com.puretv.twitch.core.vod.VodFormat
-import kotlin.coroutines.cancellation.CancellationException
+import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.model.VideoInfo
-import com.puretv.twitch.core.history.WatchHistory
 import com.puretv.twitch.core.repository.ChannelRepository
+import com.puretv.twitch.core.repository.ClipRepository
 import com.puretv.twitch.core.repository.VodRepository
 import com.puretv.twitch.core.stream.Storyboard
 import com.puretv.twitch.core.vod.ResumePolicy
 import com.puretv.twitch.core.vod.VodChatReplayController
 import com.puretv.twitch.core.vod.VodFailures
-import com.puretv.twitch.core.vod.loadVodEmoteIndex
-import com.puretv.twitch.core.vod.WatchProgress
+import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.core.vod.VodSpeed
+import com.puretv.twitch.core.vod.WatchProgress
+import com.puretv.twitch.core.vod.loadVodEmoteIndex
+import com.puretv.twitch.tv.data.AppSettingsStore
 import com.puretv.twitch.tv.data.db.VodProgressDao
 import com.puretv.twitch.tv.data.db.toCore
 import com.puretv.twitch.tv.data.db.toEntity
+import com.puretv.twitch.tv.player.TvPlayer
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import com.puretv.twitch.tv.data.AppSettingsStore
-import com.puretv.twitch.tv.player.TvPlayer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -231,7 +233,7 @@ class TvVodViewModel(
                         if (had) progressDao.delete(launch.vodId)
                         had
                     }.getOrDefault(false)
-                    if (removed) message += " It has been removed from Continue watching."
+                    if (removed) message += " " + tr(Str.RemovedFromContinue)
                 }
                 _state.update { it.copy(error = message, errorIsPermanent = VodFailures.isPermanent(e)) }
             }
@@ -334,8 +336,7 @@ class TvVodViewModel(
             } else {
                 _state.update {
                     it.copy(
-                        error = "This video stopped playing. PureTV tried to reconnect but couldn't. " +
-                            "Check your connection, then press OK to try again.",
+                        error = tr(Str.VideoStoppedPlayingTv),
                         errorIsPermanent = false,
                     )
                 }

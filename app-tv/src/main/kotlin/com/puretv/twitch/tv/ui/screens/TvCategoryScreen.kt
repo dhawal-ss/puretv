@@ -28,9 +28,11 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.StreamInfo
-import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
-import com.puretv.twitch.tv.ui.theme.PureTvTvMotion.ListPhase
+import com.puretv.twitch.core.playback.FlipOrigin
 import com.puretv.twitch.tv.ui.CategoryViewModel
 import com.puretv.twitch.tv.ui.components.ExpressiveIcons
 import com.puretv.twitch.tv.ui.components.TvButtonStyle
@@ -38,9 +40,10 @@ import com.puretv.twitch.tv.ui.components.TvExpressiveButton
 import com.puretv.twitch.tv.ui.components.TvExpressiveIconButton
 import com.puretv.twitch.tv.ui.components.TvStreamCard
 import com.puretv.twitch.tv.ui.components.formatTvViewerCount
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion.ListPhase
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import com.puretv.twitch.tv.ui.theme.PureTvTvType
-import com.puretv.twitch.core.playback.FlipOrigin
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
@@ -67,7 +70,7 @@ fun TvCategoryScreen(
     val state by viewModel.state.collectAsState()
     val flipOrigin = koinInject<FlipOrigin>()
     val c = PureTvTvTheme.colors
-    val displayName = state.gameName.ifBlank { gameName }.ifBlank { "Category" }
+    val displayName = state.gameName.ifBlank { gameName }.ifBlank { tr(Str.Category) }
 
     Column(modifier = Modifier.fillMaxSize().background(c.surface)) {
         CategoryHeader(displayName = displayName, streams = state.streams, onBack = onBack)
@@ -87,19 +90,19 @@ fun TvCategoryScreen(
             when (shown) {
                 ListPhase.Loading ->
                     Box(Modifier.fillMaxSize().padding(32.dp)) {
-                        Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                        Text(tr(Str.LoadingShort), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
                     }
 
                 ListPhase.Error ->
                     Column(modifier = Modifier.padding(32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(state.error.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = c.error)
-                        TvExpressiveButton(text = "Try again", onClick = viewModel::retry, style = TvButtonStyle.Tonal)
+                        TvExpressiveButton(text = tr(Str.TryAgain), onClick = viewModel::retry, style = TvButtonStyle.Tonal)
                     }
 
                 ListPhase.Empty ->
                     Box(Modifier.fillMaxSize().padding(32.dp)) {
                         Text(
-                            "No channels are streaming this category right now.",
+                            tr(Str.NoOneLiveHint),
                             style = MaterialTheme.typography.bodyLarge,
                             color = c.onSurfaceVariant,
                         )
@@ -160,7 +163,7 @@ private fun CategoryHeader(displayName: String, streams: List<StreamInfo>, onBac
         )
         TvExpressiveIconButton(
             icon = ExpressiveIcons.Back,
-            contentDescription = "Back",
+            contentDescription = tr(Str.Back),
             onClick = onBack,
             modifier = Modifier.align(Alignment.TopStart).padding(24.dp),
         )
@@ -179,7 +182,8 @@ private fun CategoryHeader(displayName: String, streams: List<StreamInfo>, onBac
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "${formatTvViewerCount(totalViewers.toLong())} watching · ${streams.size} live channels",
+                text = trn(Str.WatchingCount, totalViewers.toLong(), "count" to formatTvViewerCount(totalViewers.toLong())) +
+                    " · " + trn(Str.LiveChannelsCount, streams.size),
                 style = PureTvTvType.data,
                 color = c.onSurfaceVariant,
             )

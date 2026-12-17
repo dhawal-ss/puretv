@@ -1,6 +1,5 @@
 package com.puretv.twitch.tv.ui.components
 
-import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,7 +25,11 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.puretv.twitch.core.adblock.AdBlockStatus
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.StreamQuality
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import com.puretv.twitch.tv.ui.theme.PureTvTvType
 
@@ -63,7 +66,7 @@ fun TvControlsOverlay(
     modifier: Modifier = Modifier,
     chatVisible: Boolean = false,
     onToggleChat: () -> Unit = {},
-    sleepLabel: String = "Sleep: Off",
+    sleepLabel: String = tr(Str.SleepOff),
     onCycleSleep: () -> Unit = {},
     alertsOn: Boolean = false,
     /** The short confirmation after a tap on the bell, shown under the title. */
@@ -99,7 +102,7 @@ fun TvControlsOverlay(
             ) {
                 TvExpressiveIconButton(
                     icon = ExpressiveIcons.Back,
-                    contentDescription = "Back",
+                    contentDescription = tr(Str.Back),
                     onClick = onBack,
                     style = TvButtonStyle.Tonal,
                     boxSize = 56.dp,
@@ -114,7 +117,7 @@ fun TvControlsOverlay(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${formatTvViewerCount(viewerCount)} watching",
+                        text = trn(Str.WatchingCount, viewerCount, "count" to formatTvViewerCount(viewerCount)),
                         style = PureTvTvType.dataSmall,
                         color = c.onSurfaceVariant,
                     )
@@ -141,7 +144,7 @@ fun TvControlsOverlay(
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     TvExpressiveIconButton(
                         icon = if (isPlaying) ExpressiveIcons.Pause else ExpressiveIcons.Play,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        contentDescription = tr(if (isPlaying) Str.Pause else Str.Play),
                         onClick = onTogglePlayPause,
                         style = TvButtonStyle.Filled,
                         boxSize = 72.dp,
@@ -164,13 +167,13 @@ fun TvControlsOverlay(
                             // Reachable with the D-pad like every other control, so chat and the
                             // sleep timer need no dedicated keys.
                             TvExpressiveButton(
-                                text = if (chatVisible) "Hide chat" else "Chat",
+                                text = tr(if (chatVisible) Str.HideChat else Str.Chat),
                                 onClick = onToggleChat,
                                 style = TvButtonStyle.Tonal,
                                 icon = ExpressiveIcons.Chat,
                             )
                             TvExpressiveButton(
-                                text = if (alertsOn) "Alerts on" else "Notify me",
+                                text = tr(if (alertsOn) Str.SetAlertsOn else Str.NotifyMe),
                                 onClick = onToggleAlerts,
                                 style = TvButtonStyle.Tonal,
                                 icon = if (alertsOn) ExpressiveIcons.NotifyOn else ExpressiveIcons.Notify,
@@ -207,9 +210,9 @@ fun TvControlsOverlay(
 /** Maps ad-block state to the header's standing-fact label; null suppresses the
  *  pill entirely while the engine hasn't reported a state yet. */
 private fun adBlockStandingLabel(status: AdBlockStatus): String? = when (status) {
-    AdBlockStatus.AD_BLOCKED -> "AD BLOCKED"
-    AdBlockStatus.AD_FILTERED -> "SKIPPING AD"
-    AdBlockStatus.AD_BLOCK_OFF -> "AD BLOCK OFF"
-    AdBlockStatus.DISABLED -> "AD BLOCK OFF"
+    AdBlockStatus.AD_BLOCKED -> tr(Str.AdBlocked)
+    AdBlockStatus.AD_FILTERED -> tr(Str.AdSkipping)
+    AdBlockStatus.AD_BLOCK_OFF -> tr(Str.AdBlockOff)
+    AdBlockStatus.DISABLED -> tr(Str.AdBlockOff)
     AdBlockStatus.UNKNOWN -> null
 }

@@ -19,12 +19,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.link.OpenTarget
 import com.puretv.twitch.core.link.OpenTargetResolver
 import com.puretv.twitch.core.link.TwitchLinkParser
+import com.puretv.twitch.core.repository.ClipRepository
 import com.puretv.twitch.core.repository.StreamRepository
 import com.puretv.twitch.core.repository.VodRepository
-import com.puretv.twitch.core.repository.ClipRepository
 import com.puretv.twitch.tv.ui.components.TvButtonStyle
 import com.puretv.twitch.tv.ui.components.TvExpressiveButton
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
@@ -48,7 +50,7 @@ fun TvLinkScreen(url: String, onOpen: (OpenTarget) -> Unit, onBack: () -> Unit) 
     LaunchedEffect(url) {
         val link = TwitchLinkParser.parse(url)
         val target = if (link == null) {
-            OpenTarget.Unavailable("PureTV can't open this link.")
+            OpenTarget.Unavailable(tr(Str.LinkCantOpen))
         } else {
             OpenTargetResolver.from(streams, vods, clips).resolve(link)
         }
@@ -65,14 +67,14 @@ fun TvLinkScreen(url: String, onOpen: (OpenTarget) -> Unit, onBack: () -> Unit) 
     ) {
         val message = problem
         Text(
-            text = message ?: "Opening link…",
+            text = message ?: tr(Str.OpeningLink),
             style = MaterialTheme.typography.titleMedium,
             color = c.onSurface,
             textAlign = TextAlign.Center,
         )
         if (message != null) {
             TvExpressiveButton(
-                text = "Go back",
+                text = tr(Str.GoBack),
                 onClick = onBack,
                 style = TvButtonStyle.Filled,
                 modifier = Modifier.focusRequester(backFocus),

@@ -34,12 +34,16 @@ import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.puretv.twitch.core.adblock.AdBlockStrategy
 import com.puretv.twitch.core.audio.AudioLevelling
+import com.puretv.twitch.core.i18n.LanguageSetting
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.ChatTextSize
 import com.puretv.twitch.core.model.StreamQuality
-import com.puretv.twitch.core.notify.GoLiveAlerts
-import com.puretv.twitch.core.notify.GoLiveText
 import com.puretv.twitch.core.model.TV_CHAT_BESIDE_VIDEO
 import com.puretv.twitch.core.model.TV_CHAT_OVER_VIDEO
+import com.puretv.twitch.core.notify.GoLiveAlerts
+import com.puretv.twitch.core.notify.GoLiveText
 import com.puretv.twitch.tv.data.AppSettingsStore
 import com.puretv.twitch.tv.ui.SettingsViewModel
 import com.puretv.twitch.tv.ui.components.ExpressiveIcons
@@ -96,9 +100,17 @@ fun TvSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinView
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            TvExpressiveIconButton(icon = ExpressiveIcons.Back, contentDescription = "Back", onClick = onBack)
-            TvPageTitle("Settings")
+            TvExpressiveIconButton(icon = ExpressiveIcons.Back, contentDescription = tr(Str.Back), onClick = onBack)
+            TvPageTitle(tr(Str.NavSettings))
         }
+
+        TvPanel {
+            LanguageSection(
+                current = state.settings.language,
+                onSelect = { choice -> scope.launch { settingsStore.update { it.copy(language = choice) } } },
+            )
+        }
+        TvDivider()
 
         TvPanel {
             ColourSection(
@@ -204,6 +216,35 @@ fun TvSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinView
     }
 }
 
+// ── Language ─────────────────────────────────────────────────────────────
+
+/**
+ * System default plus each language, named in its own language so someone who
+ * picked one they can't read can still find their way back. The chips wrap: seven
+ * of them do not fit one row at TV scale in the longer languages.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LanguageSection(current: String, onSelect: (String) -> Unit) {
+    val c = PureTvTvTheme.colors
+    val selected = if (current in LanguageSetting.choices) current else LanguageSetting.SYSTEM
+    Column {
+        Text(tr(Str.LanguageTitle), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Spacer(Modifier.height(8.dp))
+        Text(tr(Str.LanguageHint), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+        Spacer(Modifier.height(20.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            LanguageSetting.choices.forEach { choice ->
+                TvFilterChip(label = LanguageSetting.label(choice), selected = choice == selected, onClick = { onSelect(choice) })
+            }
+        }
+    }
+}
+
 // ── Colour ───────────────────────────────────────────────────────────────
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -211,11 +252,10 @@ fun TvSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinView
 private fun ColourSection(currentVariant: ThemeVariant, onSelect: (ThemeVariant) -> Unit) {
     val c = PureTvTvTheme.colors
     Column {
-        Text("Colour", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Text(tr(Str.SetColour), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
         Spacer(Modifier.height(8.dp))
         Text(
-            "The whole scheme comes from one source colour, the same way Material's dynamic colour " +
-                "does. Pick a palette and every surface, container and accent retones together.",
+            tr(Str.SetColourHint),
             style = MaterialTheme.typography.bodyLarge,
             color = c.onSurfaceVariant,
         )
@@ -303,7 +343,7 @@ private fun StreamQualitySection(
 ) {
     val c = PureTvTvTheme.colors
     Column {
-        Text("Stream quality", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Text(tr(Str.StreamQuality), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             StreamQuality.entries.forEach { quality ->
@@ -323,10 +363,9 @@ private fun StreamQualitySection(
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Low latency", style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+                Text(tr(Str.SetLowLatency), style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
                 Text(
-                    "Play a few seconds closer to live, so the stream keeps up with chat. " +
-                        "If streams pause to buffer on your Wi-Fi, turn this off. Applies to the next stream you open.",
+                    tr(Str.SetLowLatencyHintTv),
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onSurfaceVariant,
                 )
@@ -342,11 +381,9 @@ private fun StreamQualitySection(
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Even out loud and quiet audio", style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+                Text(tr(Str.SetEvenAudio), style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
                 Text(
-                    "Turns down sudden loud moments and lifts quiet voices a little, so you can " +
-                        "leave the volume alone. Music can sound flatter with it on. You can also " +
-                        "switch it from the player controls.",
+                    tr(Str.SetEvenAudioHintPhone),
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onSurfaceVariant,
                 )
@@ -380,7 +417,7 @@ private fun RemoteControlSection(
 ) {
     val c = PureTvTvTheme.colors
     Column {
-        Text("Remote control", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Text(tr(Str.RemoteControl), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
         Spacer(Modifier.height(20.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -388,10 +425,9 @@ private fun RemoteControlSection(
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Up and Down change channel", style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+                Text(tr(Str.UpDownChangeChannel), style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
                 Text(
-                    "While watching, press Up or Down to switch to the next or previous channel. " +
-                        "Turn this off to keep Up and Down for the controls. The Channel keys on your remote always switch channel.",
+                    tr(Str.UpDownChangeChannelHint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onSurfaceVariant,
                 )
@@ -414,25 +450,25 @@ private fun ChatBadgesSection(
 ) {
     val c = PureTvTvTheme.colors
     Column {
-        Text("Chat", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Text(tr(Str.Chat), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
         Spacer(Modifier.height(20.dp))
         ChatSwitchRow(
-            title = "Show badges",
-            body = "Show subscriber, moderator and other badges next to names. Off keeps chat to names and messages.",
+            title = tr(Str.SetShowBadges),
+            body = tr(Str.SetShowBadgesHintPhone),
             checked = enabled,
             onCheckedChange = onEnabledChange,
         )
         Spacer(Modifier.height(20.dp))
         ChatSwitchRow(
-            title = "Animate emotes",
-            body = "Play animated emotes. Off shows a still frame, which is easier on slower TVs and sticks.",
+            title = tr(Str.SetAnimateEmotes),
+            body = tr(Str.SetAnimateEmotesHintTv),
             checked = animateEmotes,
             onCheckedChange = onAnimateEmotesChange,
         )
         Spacer(Modifier.height(20.dp))
         ChatSwitchRow(
-            title = "Load recent chat history",
-            body = "Show the last messages from before you opened chat, from the public recent-messages.robotty.de service.",
+            title = tr(Str.SetChatHistory),
+            body = tr(Str.SetChatHistoryHintTv),
             checked = chatHistory,
             onCheckedChange = onChatHistoryChange,
         )
@@ -459,10 +495,10 @@ private fun ChatSwitchRow(title: String, body: String, checked: Boolean, onCheck
 private fun ChatTextSizeSection(selected: ChatTextSize, onSelect: (ChatTextSize) -> Unit) {
     val c = PureTvTvTheme.colors
     Column {
-        Text("Chat text size", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Text(tr(Str.ChatTextSize), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Bigger chat is easier to read from the sofa. Emotes grow with the text.",
+            tr(Str.ChatTextSizeHintTv),
             style = MaterialTheme.typography.bodyLarge,
             color = c.onSurfaceVariant,
         )
@@ -487,23 +523,22 @@ private fun ChatPlacementSection(
 ) {
     val c = PureTvTvTheme.colors
     Column {
-        Text("Chat position", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Text(tr(Str.ChatPosition), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Over the video keeps the picture full size. Beside the video makes the picture a little " +
-                "smaller so chat never covers it. Applies to the next stream you open.",
+            tr(Str.ChatPositionHintTv),
             style = MaterialTheme.typography.bodyLarge,
             color = c.onSurfaceVariant,
         )
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             TvFilterChip(
-                label = "Over the video",
+                label = tr(Str.ChatPlacementOver),
                 selected = mode != TV_CHAT_BESIDE_VIDEO,
                 onClick = { onModeSelect(TV_CHAT_OVER_VIDEO) },
             )
             TvFilterChip(
-                label = "Beside the video",
+                label = tr(Str.BesideTheVideo),
                 selected = mode == TV_CHAT_BESIDE_VIDEO,
                 onClick = { onModeSelect(TV_CHAT_BESIDE_VIDEO) },
             )
@@ -511,9 +546,9 @@ private fun ChatPlacementSection(
         Spacer(Modifier.height(20.dp))
         TvDivider()
         Spacer(Modifier.height(20.dp))
-        Text("Chat background", style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+        Text(tr(Str.ChatBackground), style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
         Text(
-            "Lower lets more of the stream show through chat.",
+            tr(Str.ChatBackgroundHint),
             style = MaterialTheme.typography.bodyMedium,
             color = c.onSurfaceVariant,
         )
@@ -544,14 +579,14 @@ private fun AdBlockSection(
 ) {
     val c = PureTvTvTheme.colors
     Column {
-        Text("Ad blocking", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Text(tr(Str.SetAdBlocking), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
         Spacer(Modifier.height(20.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Enabled", style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+            Text(tr(Str.Enabled), style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
             Switch(checked = enabled, onCheckedChange = onEnabledChange)
         }
         Spacer(Modifier.height(20.dp))
@@ -570,9 +605,9 @@ private fun AdBlockSection(
 }
 
 private fun strategyLabel(strategy: AdBlockStrategy): String = when (strategy) {
-    AdBlockStrategy.PROXY_PRIMARY -> "Proxy"
-    AdBlockStrategy.MANIFEST_REWRITE_ONLY -> "Manifest rewrite"
-    AdBlockStrategy.DISABLED -> "Disabled"
+    AdBlockStrategy.PROXY_PRIMARY -> tr(Str.StrategyProxy)
+    AdBlockStrategy.MANIFEST_REWRITE_ONLY -> tr(Str.StrategyManifest)
+    AdBlockStrategy.DISABLED -> tr(Str.StrategyDisabled)
 }
 
 // ── Go-live banner ──────────────────────────────────────────────────────
@@ -595,12 +630,10 @@ private fun GoLiveSection(
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Go-live banner", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+                Text(tr(Str.GoLiveBanner), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "While PureTV is open, a banner in the corner says when a channel you picked starts " +
-                        "streaming. It never moves your selection, so the remote keeps doing what it was doing. " +
-                        "Alerts are per channel: open a channel and choose the bell, or press Menu on it in Following.",
+                    tr(Str.GoLiveBannerHint),
                     style = MaterialTheme.typography.bodyLarge,
                     color = c.onSurfaceVariant,
                 )
@@ -620,13 +653,13 @@ private fun GoLiveSection(
                     color = c.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                TvExpressiveButton(text = "Got it", onClick = onDismissNote, style = TvButtonStyle.Outlined)
+                TvExpressiveButton(text = tr(Str.GotIt), onClick = onDismissNote, style = TvButtonStyle.Outlined)
             }
         }
         if (alertChannels.isEmpty()) {
             Spacer(Modifier.height(20.dp))
             Text(
-                "No channels yet. Open a channel and choose the bell to get a banner when it goes live.",
+                tr(Str.NoBannerChannels),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )
@@ -639,12 +672,12 @@ private fun GoLiveSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        if (alertChannels.size == 1) "Banners for 1 channel" else "Banners for ${alertChannels.size} channels",
+                        trn(Str.BannersForCount, alertChannels.size),
                         style = MaterialTheme.typography.titleMedium,
                         color = c.onSurface,
                     )
                 }
-                TvExpressiveButton(text = "Turn off all", onClick = onTurnOffAll, style = TvButtonStyle.Outlined)
+                TvExpressiveButton(text = tr(Str.SetTurnOffAll), onClick = onTurnOffAll, style = TvButtonStyle.Outlined)
             }
             alertChannels.sorted().forEach { login ->
                 Spacer(Modifier.height(12.dp))
@@ -654,7 +687,7 @@ private fun GoLiveSection(
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
                     Text(login, style = MaterialTheme.typography.bodyLarge, color = c.onSurface, modifier = Modifier.weight(1f))
-                    TvExpressiveButton(text = "Remove", onClick = { onRemoveChannel(login) }, style = TvButtonStyle.Outlined)
+                    TvExpressiveButton(text = tr(Str.Remove), onClick = { onRemoveChannel(login) }, style = TvButtonStyle.Outlined)
                 }
             }
         }
@@ -667,7 +700,7 @@ private fun GoLiveSection(
 private fun AccountSection(isLoggedIn: Boolean, username: String?, onLogOut: () -> Unit) {
     val c = PureTvTvTheme.colors
     Column {
-        Text("Account", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Text(tr(Str.SetAccount), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
         Spacer(Modifier.height(20.dp))
         if (isLoggedIn) {
             Row(
@@ -675,12 +708,12 @@ private fun AccountSection(isLoggedIn: Boolean, username: String?, onLogOut: () 
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Signed in as ${username ?: "your Twitch account"}", style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
-                TvExpressiveButton(text = "Sign out", onClick = onLogOut, style = TvButtonStyle.Outlined, icon = ExpressiveIcons.SignOut)
+                Text(tr(Str.SignedInAs, "name" to (username ?: tr(Str.YourTwitchAccount))), style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+                TvExpressiveButton(text = tr(Str.SignOut), onClick = onLogOut, style = TvButtonStyle.Outlined, icon = ExpressiveIcons.SignOut)
             }
         } else {
             Text(
-                "Not signed in. Sign in from the nav rail to follow channels and chat with your account.",
+                tr(Str.NotSignedInTv),
                 style = MaterialTheme.typography.bodyLarge,
                 color = c.onSurfaceVariant,
             )
@@ -700,13 +733,13 @@ private fun SoftwareUpdateSection(
 ) {
     val c = PureTvTvTheme.colors
     Column {
-        Text("Software update", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Text(tr(Str.SoftwareUpdate), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
         Spacer(Modifier.height(20.dp))
-        Text("Installed version $currentVersion", style = PureTvTvType.data, color = c.onSurfaceVariant)
+        Text(tr(Str.InstalledVersion, "version" to currentVersion), style = PureTvTvType.data, color = c.onSurfaceVariant)
         Spacer(Modifier.height(16.dp))
         when (state) {
             is TvUpdateState.Available -> {
-                Text("Update available: ${state.info.versionName}", style = PureTvTvType.data, color = c.primary)
+                Text(tr(Str.UpdateAvailable, "version" to state.info.versionName), style = PureTvTvType.data, color = c.primary)
                 if (state.info.notes.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -716,28 +749,28 @@ private fun SoftwareUpdateSection(
                     )
                 }
                 Spacer(Modifier.height(16.dp))
-                TvExpressiveButton(text = "Download and install", onClick = { onInstall(state.info) }, icon = ExpressiveIcons.Download)
+                TvExpressiveButton(text = tr(Str.DownloadAndInstall), onClick = { onInstall(state.info) }, icon = ExpressiveIcons.Download)
             }
             is TvUpdateState.Downloading -> {
-                Text("Downloading… ${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+                Text(tr(Str.DownloadingPercent, "percent" to (state.progress * 100).toInt().toString()), style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
             }
             TvUpdateState.Installing ->
-                Text("Starting installer…", style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+                Text(tr(Str.StartingInstaller), style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
             TvUpdateState.Checking ->
-                Text("Checking for updates…", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                Text(tr(Str.CheckingForUpdates), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
             TvUpdateState.UpToDate -> {
-                Text("You're on the latest version.", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                Text(tr(Str.OnLatestVersion), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
                 Spacer(Modifier.height(16.dp))
-                TvExpressiveButton(text = "Check again", onClick = onCheck, style = TvButtonStyle.Outlined, icon = ExpressiveIcons.Refresh)
+                TvExpressiveButton(text = tr(Str.CheckAgain), onClick = onCheck, style = TvButtonStyle.Outlined, icon = ExpressiveIcons.Refresh)
             }
             is TvUpdateState.Error -> {
                 Text(state.message, style = MaterialTheme.typography.bodyLarge, color = c.error)
                 Spacer(Modifier.height(16.dp))
-                TvExpressiveButton(text = "Try again", onClick = onCheck, style = TvButtonStyle.Outlined, icon = ExpressiveIcons.Refresh)
+                TvExpressiveButton(text = tr(Str.TryAgain), onClick = onCheck, style = TvButtonStyle.Outlined, icon = ExpressiveIcons.Refresh)
             }
             is TvUpdateState.NeedsInstallConsent -> {
                 Text(
-                    "Update ${state.info.versionName} is ready to install.",
+                    tr(Str.UpdateReadyToInstall, "version" to state.info.versionName),
                     style = PureTvTvType.data,
                     color = c.primary,
                 )
@@ -747,29 +780,26 @@ private fun SoftwareUpdateSection(
                     // here costs nothing even if this app is stopped on the way.
                     // Coming back re-checks consent and continues on its own.
                     Text(
-                        "Android needs your permission before PureTV can install it. " +
-                            "Choose Allow on the next screen, then come back and the update will continue.",
+                        tr(Str.UpdateNeedsPermission),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(16.dp))
-                    TvExpressiveButton(text = "Allow and continue", onClick = onGrantConsent, icon = ExpressiveIcons.Download)
+                    TvExpressiveButton(text = tr(Str.AllowAndContinue), onClick = onGrantConsent, icon = ExpressiveIcons.Download)
                 } else {
                     // Fire OS publishes no per-app consent screen, so a button
                     // would go nowhere. Directions are the only honest option.
                     Text(
-                        "This device has no in-app permission screen. Open Settings, " +
-                            "then My Fire TV, then Developer options, and turn on " +
-                            "Install unknown apps for PureTV. Then come back and press Check for updates.",
+                        tr(Str.UpdateNoPermissionFireTv),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(16.dp))
-                    TvExpressiveButton(text = "Check for updates", onClick = onCheck, style = TvButtonStyle.Outlined, icon = ExpressiveIcons.Refresh)
+                    TvExpressiveButton(text = tr(Str.SetCheckForUpdates), onClick = onCheck, style = TvButtonStyle.Outlined, icon = ExpressiveIcons.Refresh)
                 }
             }
             TvUpdateState.Idle ->
-                TvExpressiveButton(text = "Check for updates", onClick = onCheck, style = TvButtonStyle.Outlined, icon = ExpressiveIcons.Refresh)
+                TvExpressiveButton(text = tr(Str.SetCheckForUpdates), onClick = onCheck, style = TvButtonStyle.Outlined, icon = ExpressiveIcons.Refresh)
         }
     }
 }

@@ -1,9 +1,8 @@
 package com.puretv.twitch.tv.ui.components
 
-import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
-import androidx.compose.animation.core.tween
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -43,11 +42,15 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.puretv.twitch.core.chat.BadgeIndex
-import com.puretv.twitch.core.chat.RankChip
-import com.puretv.twitch.core.chat.missingRankChips
 import com.puretv.twitch.core.chat.ChatRoomModes
+import com.puretv.twitch.core.chat.RankChip
 import com.puretv.twitch.core.chat.labels
+import com.puretv.twitch.core.chat.missingRankChips
+import com.puretv.twitch.core.i18n.L10n
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.ChatMessage
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import com.puretv.twitch.tv.ui.theme.PureTvTvType
 import java.time.Instant
@@ -134,7 +137,7 @@ fun TvChatOverlay(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Chat",
+                        text = tr(Str.Chat),
                         style = MaterialTheme.typography.titleMedium,
                         color = c.onSurface,
                         modifier = Modifier.padding(bottom = 4.dp),
@@ -167,7 +170,7 @@ fun TvChatOverlay(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TvRoomModeChips(modes: ChatRoomModes) {
-    val labels = remember(modes) { modes.labels() }
+    val labels = remember(modes, L10n.language) { modes.labels() }
     if (labels.isEmpty()) return
     val c = PureTvTvTheme.colors
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -254,7 +257,7 @@ private fun TvChatMessageRow(
             // A moderator removed this (timeout, ban or delete). The row stays as a
             // tombstone so the conversation around it still reads.
             Text(
-                text = "<message deleted>",
+                text = tr(Str.MessageDeleted),
                 style = MaterialTheme.typography.bodyLarge,
                 fontStyle = FontStyle.Italic,
                 color = c.onSurfaceVariant,

@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.GameInfo
 import com.puretv.twitch.core.model.StreamInfo
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
@@ -103,7 +105,7 @@ fun TvStreamCard(stream: StreamInfo, onClick: () -> Unit, modifier: Modifier = M
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = stream.gameName.ifBlank { "Live" },
+                text = stream.gameName.ifBlank { tr(Str.FilterLive) },
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.primary,
                 maxLines = 1,

@@ -1,13 +1,12 @@
 package com.puretv.twitch.tv.ui.components
 
-import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -30,8 +29,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.notify.GoLiveBanner
 import com.puretv.twitch.core.notify.GoLiveBannerQueue
+import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import kotlinx.coroutines.delay
 
@@ -109,7 +111,7 @@ private fun BannerCard(banner: GoLiveBanner) {
             )
         }
         Text(
-            "Find it in Following or Search",
+            tr(Str.FindInFollowingOrSearch),
             style = MaterialTheme.typography.bodyMedium,
             color = c.onSurfaceVariant,
             maxLines = 1,

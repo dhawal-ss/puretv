@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /** Terminal outcome of a system-side install, surfaced back into [TvUpdateManager]. */
@@ -41,7 +43,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                 UpdateInstallBus.events.tryEmit(InstallResult(success = true, message = null))
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                    ?: "Install failed (code $status)."
+                    ?: tr(Str.InstallFailedCode, "code" to status.toString())
                 UpdateInstallBus.events.tryEmit(InstallResult(success = false, message = message))
             }
         }

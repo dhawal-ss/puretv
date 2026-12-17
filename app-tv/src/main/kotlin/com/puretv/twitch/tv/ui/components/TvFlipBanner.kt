@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 
@@ -36,7 +38,7 @@ import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 @Composable
 fun TvFlipBanner(target: String?, note: String?, modifier: Modifier = Modifier) {
     val text = when {
-        target != null -> "Switching to $target"
+        target != null -> tr(Str.SwitchingTo, "name" to target)
         else -> note
     }
     // The last words stay while the banner fades out, instead of an empty box.

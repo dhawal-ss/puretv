@@ -11,6 +11,7 @@ internal object French {
         APP1,
         APP2,
         PHONE,
+        TV,
     )
 }
 
@@ -813,4 +814,75 @@ GifTooBig = Ce GIF est trop volumineux pour être envoyé.
 ImageTooBig = Cette image est trop volumineuse pour être envoyée.
 TopStreams = Streams populaires
 NothingMatchesQuery = Aucun résultat pour « {query} ».
+"""
+
+private const val TV = """
+StreamQuality = Qualité du stream
+SetLowLatencyHintTv = Lit le stream quelques secondes plus près du direct, pour suivre le chat. Si les streams s'arrêtent pour charger sur votre Wi-Fi, désactivez cette option. S'applique au prochain stream que vous ouvrez.
+RemoteControl = Télécommande
+UpDownChangeChannel = Haut et Bas changent de chaîne
+UpDownChangeChannelHint = Pendant la lecture, appuyez sur Haut ou Bas pour passer à la chaîne suivante ou précédente. Désactivez cette option pour garder Haut et Bas pour les commandes. Les touches de chaîne de la télécommande changent toujours de chaîne.
+SetAnimateEmotesHintTv = Lit les emotes animées. Désactivé, une image fixe s'affiche, plus légère pour les TV et clés lentes.
+SetChatHistoryHintTv = Affiche les derniers messages envoyés avant l'ouverture du chat, via le service public recent-messages.robotty.de.
+ChatTextSize = Taille du texte du chat
+ChatTextSizeHintTv = Un chat plus grand se lit mieux depuis le canapé. Les emotes grandissent avec le texte.
+ChatPosition = Position du chat
+ChatPositionHintTv = Sur la vidéo, l'image garde sa taille. À côté de la vidéo, l'image rétrécit un peu pour que le chat ne la couvre jamais. S'applique au prochain stream que vous ouvrez.
+BesideTheVideo = À côté de la vidéo
+ChatBackground = Fond du chat
+ChatBackgroundHint = Plus c'est bas, plus le stream transparaît à travers le chat.
+Enabled = Activé
+StrategyProxy = Proxy
+StrategyManifest = Réécriture du manifeste
+StrategyDisabled = Désactivé
+GoLiveBanner = Bannière de live
+GoLiveBannerHint = Tant que PureTV est ouvert, une bannière dans le coin signale quand une chaîne que vous avez choisie passe en live. Elle ne déplace jamais votre sélection, la télécommande continue donc ce qu'elle faisait. Les alertes se règlent par chaîne : ouvrez une chaîne et choisissez la cloche, ou appuyez sur Menu dessus dans Suivis.
+NoBannerChannels = Aucune chaîne pour l'instant. Ouvrez une chaîne et choisissez la cloche pour avoir une bannière quand elle passe en live.
+BannersForCount = Bannières pour {count} chaîne | Bannières pour {count} chaînes
+NotSignedInTv = Non connecté. Connectez-vous depuis le menu latéral pour suivre des chaînes et chatter avec votre compte.
+SoftwareUpdate = Mise à jour logicielle
+InstalledVersion = Version installée {version}
+UpdateNoPermissionFireTv = Cet appareil n'a pas d'écran d'autorisation dans l'appli. Ouvrez Paramètres > Ma Fire TV > Options pour les développeurs et activez Installer des applications inconnues pour PureTV. Revenez ensuite et appuyez sur Rechercher des mises à jour.
+CouldntLoadCheckConnection = Chargement impossible. Vérifiez votre connexion puis réessayez.
+DetailsLine = Détails : {detail}
+StreamStoppedPlayingTv = Ce stream s'est arrêté. PureTV a tenté de se reconnecter, sans succès. Vérifiez votre connexion puis appuyez sur OK pour réessayer.
+LiveChannels = Chaînes en direct
+NothingLiveRightNow = Rien en direct pour le moment
+RefreshesOnItsOwn = La liste s'actualise toute seule et se remplit à mesure que les chaînes passent en live.
+OpenSettings = Ouvrir les Paramètres
+PressMenuForBanner = Appuyez sur Menu sur une chaîne pour activer ou désactiver sa bannière de live.
+GoLiveBannerOn = Bannière de live activée
+LoadingClips = Chargement des clips
+LoadingWord = Chargement
+More = Plus
+TvPressOkOrBack = Appuyez sur OK ou BACK pour revenir.
+TvPressOkRetryOrBack = Appuyez sur OK pour réessayer, ou sur BACK pour revenir.
+TvPressOkRetryOrChannel = Appuyez sur OK pour réessayer, ou sur BACK pour choisir une autre chaîne.
+Playing = Lecture en cours
+JumpTo = Aller à {time}
+TvVodSpeedHint = Choisissez une vitesse, BACK pour fermer
+TvVodControlsHint = Gauche et droite pour avancer ou reculer, OK pour mettre en pause, haut pour le chat, bas pour la vitesse
+AdBlockAlwaysOnShort = Blocage des pubs toujours actif
+TvLoginBody = Scannez le code avec votre téléphone, ou ouvrez l'adresse à côté sur n'importe quel appareil et saisissez le code. Votre mot de passe n'arrive jamais dans cette appli : la connexion se fait sur la page de Twitch.
+TvLoginKeepOpen = Gardez cet écran ouvert. Vous serez connecté automatiquement dès que vous aurez autorisé l'accès.
+GetNewCode = Obtenir un nouveau code
+SignInQrCode = QR code de connexion
+UseAddressBelow = Utilisez l'adresse ci-dessous
+ThenEnterCode = puis saisissez ce code
+RequestingCode = Demande du code…
+TimeOfTotal = {time} sur {total}
+FollowSaveFailed = Impossible d'enregistrer le suivi. Réessayez.
+FollowSavedTv = Enregistré sur cette TV. {name} est maintenant dans Suivis.
+FollowRemoveFailed = Impossible de retirer le suivi. Réessayez.
+UnfollowedInPureTv = Vous ne suivez plus {name} dans PureTV
+TvTwitchFollowNote = Vous suivez {name} sur Twitch. Pour ne plus suivre, utilisez twitch.tv sur votre téléphone ou ordinateur.
+FindInFollowingOrSearch = Retrouvez-la dans Suivis ou Rechercher
+LoadingEveryCategory = Chargement de toutes les catégories…
+NoCategoriesNow = Aucune catégorie à afficher pour le moment.
+VideoStoppedPlayingTv = Cette vidéo s'est arrêtée. PureTV a tenté de se reconnecter, sans succès. Vérifiez votre connexion puis appuyez sur OK pour réessayer.
+PressAgainToClear = Appuyez encore pour effacer
+HistoryEmptyHintTv = Les streams et vidéos que vous regardez apparaissent ici, pour reprendre là où vous en étiez. Tout reste sur cette TV.
+NothingHereTryFilter = Rien ici. Essayez un autre filtre.
+OpeningLink = Ouverture du lien…
+AudioLevellingLabel = Équilibrage audio : {level}
 """

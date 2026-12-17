@@ -15,13 +15,15 @@ import com.puretv.twitch.core.follows.FollowStatus
 import com.puretv.twitch.core.follows.LocalFollow
 import com.puretv.twitch.core.follows.channel
 import com.puretv.twitch.core.follows.holds
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.tv.data.AppSettingsStore
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
-import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * One channel's follow state on TV, a select handler, and a short note to show
@@ -81,18 +83,18 @@ fun rememberTvFollow(broadcasterId: String, login: String, displayName: String, 
     return TvFollowControl(state, message?.text) {
         when (state.kind) {
             FollowKind.NONE -> attempt(
-                failure = "Couldn't save the follow. Try again.",
+                failure = tr(Str.FollowSaveFailed),
                 block = {
                     status.followLocally(
                         LocalFollow(broadcasterId, login.lowercase(), displayName, avatarUrl, System.currentTimeMillis()),
                     )
                 },
-                done = "Saved on this TV. $displayName is in Following now.",
+                done = tr(Str.FollowSavedTv, "name" to displayName),
             )
             FollowKind.PURETV -> attempt(
-                failure = "Couldn't remove the follow. Try again.",
+                failure = tr(Str.FollowRemoveFailed),
                 block = { status.unfollowLocally(broadcasterId, login) },
-                done = "Unfollowed $displayName in PureTV",
+                done = tr(Str.UnfollowedInPureTv, "name" to displayName),
             )
             FollowKind.TWITCH -> message = Note(twitchNote(displayName), TWITCH_NOTE_MS)
         }
@@ -108,9 +110,9 @@ fun TvFollowButton(control: TvFollowControl, modifier: Modifier = Modifier) {
     val kind = control.state.kind
     TvExpressiveButton(
         text = when (kind) {
-            FollowKind.NONE -> "Follow"
+            FollowKind.NONE -> tr(Str.Follow)
             FollowKind.PURETV -> FollowStatus.FOLLOWED_IN_PURETV
-            FollowKind.TWITCH -> "Following on Twitch"
+            FollowKind.TWITCH -> tr(Str.FollowingOnTwitch)
         },
         onClick = control.press,
         style = if (kind == FollowKind.NONE) TvButtonStyle.Outlined else TvButtonStyle.Tonal,
@@ -122,7 +124,7 @@ fun TvFollowButton(control: TvFollowControl, modifier: Modifier = Modifier) {
 
 /** Why a Twitch follow can't be undone on the TV, and where it can be. */
 private fun twitchNote(displayName: String): String =
-    "You follow $displayName on Twitch. To unfollow, use twitch.tv on your phone or computer."
+    tr(Str.TvTwitchFollowNote, "name" to displayName)
 
 private class Note(val text: String, val showMs: Long)
 

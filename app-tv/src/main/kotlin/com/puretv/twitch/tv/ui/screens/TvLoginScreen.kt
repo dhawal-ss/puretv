@@ -34,6 +34,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.puretv.twitch.core.api.TwitchConfig
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.tv.ui.LoginViewModel
 import com.puretv.twitch.tv.ui.QrCode
 import com.puretv.twitch.tv.ui.components.ExpressiveIcons
@@ -106,7 +108,7 @@ fun TvLoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit, viewModel: LoginVi
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TvExpressiveIconButton(
                     icon = ExpressiveIcons.Back,
-                    contentDescription = "Back",
+                    contentDescription = tr(Str.Back),
                     onClick = onBack,
                     boxSize = 56.dp,
                     iconSize = 26.dp,
@@ -120,7 +122,7 @@ fun TvLoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit, viewModel: LoginVi
                 // shrink-to-fit cannot rescue, since a pill is a fixed-height
                 // single line: keep it narrow enough to survive a doubled text
                 // size, and keep anything sign-in depends on out of here.
-                TvShieldPill(text = "Ad blocking always on")
+                TvShieldPill(text = tr(Str.AdBlockAlwaysOnShort))
             }
 
             Spacer(Modifier.height(18.dp))
@@ -136,21 +138,19 @@ fun TvLoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit, viewModel: LoginVi
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Sign in once, then just watch.",
+                        tr(Str.LoginHeadline),
                         style = MaterialTheme.typography.headlineLarge,
                         color = c.onSurface,
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "Scan the code with your phone, or open the address beside it on any " +
-                            "device and type the code in. Your password never reaches this app: " +
-                            "sign-in happens on Twitch's own page.",
+                        tr(Str.TvLoginBody),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        "Keep this screen open. You'll be signed in automatically once you approve access.",
+                        tr(Str.TvLoginKeepOpen),
                         style = MaterialTheme.typography.bodySmall,
                         color = c.onSurfaceVariant,
                     )
@@ -169,7 +169,7 @@ fun TvLoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit, viewModel: LoginVi
 
                     Spacer(Modifier.height(20.dp))
                     TvExpressiveButton(
-                        text = "Get a new code",
+                        text = tr(Str.GetNewCode),
                         onClick = viewModel::beginLogin,
                         style = TvButtonStyle.Outlined,
                         icon = ExpressiveIcons.Refresh,
@@ -199,7 +199,7 @@ fun TvLoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit, viewModel: LoginVi
                         if (qr != null) {
                             Image(
                                 bitmap = qr,
-                                contentDescription = "Sign-in QR code",
+                                contentDescription = tr(Str.SignInQrCode),
                                 modifier = Modifier.size(180.dp),
                                 // Nearest-neighbour, because this bitmap is resampled
                                 // twice over: once for the panel's density and again by
@@ -214,7 +214,7 @@ fun TvLoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit, viewModel: LoginVi
                             // a blank plate.
                             Box(modifier = Modifier.size(180.dp), contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = "Use the address below",
+                                    text = tr(Str.UseAddressBelow),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Color(0xFF555555),
                                     textAlign = TextAlign.Center,
@@ -236,7 +236,7 @@ fun TvLoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit, viewModel: LoginVi
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "then enter this code",
+                        text = tr(Str.ThenEnterCode),
                         style = MaterialTheme.typography.bodySmall,
                         color = c.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -271,7 +271,7 @@ fun TvLoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit, viewModel: LoginVi
                             )
                         } else {
                             Text(
-                                text = "Requesting code…",
+                                text = tr(Str.RequestingCode),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = c.onSurfaceVariant,
                                 textAlign = TextAlign.Center,

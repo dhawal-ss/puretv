@@ -52,12 +52,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.puretv.twitch.core.api.ChannelSearchResult
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.GameInfo
 import com.puretv.twitch.tv.ui.SearchViewModel
 import com.puretv.twitch.tv.ui.components.ExpressiveIcons
@@ -67,9 +72,6 @@ import com.puretv.twitch.tv.ui.components.tvFocusClickable
 import com.puretv.twitch.tv.ui.theme.PureTvTvMotion
 import com.puretv.twitch.tv.ui.theme.PureTvTvTheme
 import org.koin.androidx.compose.koinViewModel
-import androidx.tv.material3.Icon
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
 
 /**
  * SECTION 07.2: TV search input.
@@ -114,8 +116,8 @@ fun TvSearchScreen(
         verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            TvExpressiveIconButton(icon = ExpressiveIcons.Back, contentDescription = "Back", onClick = onBack)
-            Text(text = "Search", style = MaterialTheme.typography.displayMedium, color = c.onSurface)
+            TvExpressiveIconButton(icon = ExpressiveIcons.Back, contentDescription = tr(Str.Back), onClick = onBack)
+            Text(text = tr(Str.NavSearch), style = MaterialTheme.typography.displayMedium, color = c.onSurface)
         }
 
         TvSearchField(
@@ -128,7 +130,7 @@ fun TvSearchScreen(
         )
 
         if (state.isSearching) {
-            Text(text = "Searching…", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+            Text(text = tr(Str.Searching), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
         }
 
         if (state.results.isNotEmpty() || state.categories.isNotEmpty()) {
@@ -169,7 +171,7 @@ private fun TvSearchResults(
             // collide with a channel row's key.
             item(key = "section:categories") {
                 Column(modifier = Modifier.padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    TvSearchSectionLabel("Categories")
+                    TvSearchSectionLabel(tr(Str.Categories))
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -182,7 +184,7 @@ private fun TvSearchResults(
             }
             if (results.isNotEmpty()) {
                 item(key = "section:channels") {
-                    TvSearchSectionLabel("Channels", modifier = Modifier.padding(bottom = 16.dp))
+                    TvSearchSectionLabel(tr(Str.Channels), modifier = Modifier.padding(bottom = 16.dp))
                 }
             }
         }
@@ -252,7 +254,7 @@ private fun TvSearchField(
         Box(modifier = Modifier.fillMaxWidth()) {
             if (query.isEmpty()) {
                 Text(
-                    text = "Search channels and categories",
+                    text = tr(Str.SearchPlaceholder),
                     style = MaterialTheme.typography.bodyLarge,
                     color = c.onSurfaceVariant,
                 )
@@ -321,7 +323,7 @@ private fun TvSearchResultRow(result: ChannelSearchResult, onClick: () -> Unit, 
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = if (result.is_live) result.game_name.ifBlank { "Live now" } else "Offline",
+                text = if (result.is_live) result.game_name.ifBlank { tr(Str.LiveNow) } else tr(Str.Offline),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (focused) c.onPrimary else c.onSurfaceVariant,
                 maxLines = 1,
