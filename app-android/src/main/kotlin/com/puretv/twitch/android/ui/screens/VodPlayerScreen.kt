@@ -71,6 +71,8 @@ import com.puretv.twitch.android.player.PlayerSurface
 import com.puretv.twitch.android.player.SeekBurst
 import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.android.ui.VodLaunch
+import com.puretv.twitch.android.ui.fullVideoLaunch
+import androidx.compose.ui.draw.clip
 import com.puretv.twitch.android.ui.VodPlayerUiState
 import com.puretv.twitch.android.ui.VodPlayerViewModel
 import com.puretv.twitch.android.ui.components.ChatPanel
@@ -114,7 +116,12 @@ import org.koin.core.parameter.parametersOf
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun VodPlayerScreen(launch: VodLaunch, onBack: () -> Unit) {
+fun VodPlayerScreen(
+    launch: VodLaunch,
+    onBack: () -> Unit,
+    // A clip's "Watch full video at this moment": its broadcast, from where the clip starts.
+    onOpenVod: (VodLaunch) -> Unit = {},
+) {
     val viewModel: VodPlayerViewModel = koinViewModel(parameters = { parametersOf(launch) })
     val state by viewModel.state.collectAsState()
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -122,11 +129,12 @@ fun VodPlayerScreen(launch: VodLaunch, onBack: () -> Unit) {
     val c = PureTvTheme.colors
 
     var fullscreen by rememberSaveable { mutableStateOf(false) }
-    var chatVisible by rememberSaveable { mutableStateOf(true) }
+    // A clip has no chat replay: no pane, no button, no polling.
+    var chatVisible by rememberSaveable { mutableStateOf(!launch.isClip) }
     // Owned here rather than by the player area, which leaves composition on rotation.
     val swipe = rememberPlayerSwipeState(isInPip)
     val swipeEnabled = rememberPlayerSwipeGesturesEnabled()
-    val showChat = chatVisible && !fullscreen && !isInPip
+    val showChat = chatVisible && !launch.isClip && !fullscreen && !isInPip
 
     // The replay follows the playback position. Polled once a second, and only
     // while the pane is on screen, so a hidden chat costs no wakeups.
@@ -213,6 +221,8 @@ fun VodPlayerScreen(launch: VodLaunch, onBack: () -> Unit) {
             onSelectSpeed = viewModel::setSpeed,
             onResume = viewModel::resume,
             onStartOver = viewModel::startOver,
+            isClip = launch.isClip,
+            onOpenVod = onOpenVod,
             swipe = swipe,
             swipeEnabled = swipeEnabled,
             modifier = modifier,
@@ -236,7 +246,7 @@ fun VodPlayerScreen(launch: VodLaunch, onBack: () -> Unit) {
         player = playerArea,
         side = { chatPane(Modifier.weight(1f).fillMaxHeight().background(c.surfaceLowest)) },
         below = {
-            VodTitleBlock(launch = launch)
+            VodTitleBlock(launch = launch, state = state)
             AnimatedVisibility(
                 visible = showChat,
                 enter = PureTvMotion.SwapEnter,
@@ -250,17 +260,32 @@ fun VodPlayerScreen(launch: VodLaunch, onBack: () -> Unit) {
 }
 
 @Composable
-private fun VodTitleBlock(launch: VodLaunch) {
+private fun VodTitleBlock(launch: VodLaunch, state: VodPlayerUiState) {
     val c = PureTvTheme.colors
+    val clip = state.clip
+    // A clip names its channel and who clipped it; a video its channel. The looked-up
+    // title stands in when the launch had none (a clip's full video).
+    val title = when {
+        launch.isClip -> (clip?.title ?: launch.title).ifBlank { "Clip" }
+        else -> launch.title.ifBlank { state.videoTitle ?: "Past broadcast" }
+    }
+    val byline = if (clip != null) {
+        listOfNotNull(
+            clip.broadcasterName.ifBlank { clip.broadcasterLogin }.takeIf { it.isNotBlank() },
+            clip.creatorName.takeIf { it.isNotBlank() }?.let { "clipped by $it" },
+        ).joinToString("  ·  ")
+    } else {
+        launch.channelLogin
+    }
     Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            launch.title.ifBlank { "Past broadcast" },
+            title,
             style = MaterialTheme.typography.titleMedium,
             color = c.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(launch.channelLogin, style = PureTvType.data, color = c.onSurfaceVariant, maxLines = 1)
+        Text(byline, style = PureTvType.data, color = c.onSurfaceVariant, maxLines = 1)
     }
 }
 
@@ -280,6 +305,8 @@ private fun VodPlayerArea(
     onSelectSpeed: (Float) -> Unit,
     onResume: () -> Unit,
     onStartOver: () -> Unit,
+    isClip: Boolean,
+    onOpenVod: (VodLaunch) -> Unit,
     swipe: PlayerSwipeState,
     swipeEnabled: Boolean,
     modifier: Modifier = Modifier,
@@ -292,6 +319,8 @@ private fun VodPlayerArea(
     // Whether the button offers Pause. Not player.isPlaying, which is false while
     // buffering: the button showed Play then, and pressing it did nothing.
     var isPlaying by remember { mutableStateOf(!Util.shouldShowPlayButton(player)) }
+    // Media3 says when a file has played through; for a clip that brings up its end card.
+    var ended by remember { mutableStateOf(player.playbackState == Player.STATE_ENDED) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     // Where the scrubber thumb is while a finger drags it; null when not dragging.
@@ -310,6 +339,7 @@ private fun VodPlayerArea(
                     )
                 ) {
                     isPlaying = !Util.shouldShowPlayButton(player)
+                    ended = player.playbackState == Player.STATE_ENDED
                 }
             }
         }
@@ -446,12 +476,14 @@ private fun VodPlayerArea(
                         modifier = Modifier.align(Alignment.TopEnd).then(topInset).padding(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        VodScrimButton(
-                            icon = ExpressiveIcons.Chat,
-                            contentDescription = if (chatVisible) "Hide chat" else "Show chat",
-                            onClick = onToggleChat,
-                            tint = if (chatVisible) PureTvTheme.colors.primary else Color.White,
-                        )
+                        if (!isClip) {
+                            VodScrimButton(
+                                icon = ExpressiveIcons.Chat,
+                                contentDescription = if (chatVisible) "Hide chat" else "Show chat",
+                                onClick = onToggleChat,
+                                tint = if (chatVisible) PureTvTheme.colors.primary else Color.White,
+                            )
+                        }
                         VodScrimButton(
                             icon = ExpressiveIcons.Tune,
                             contentDescription = if (state.audioNormalizer) "Even out audio: on" else "Even out audio: off",
@@ -470,7 +502,8 @@ private fun VodPlayerArea(
                             onClick = onToggleFullscreen,
                         )
                     }
-                    Row(
+                    // At a clip's end its card offers Replay in the middle instead.
+                    if (!(isClip && ended)) Row(
                         modifier = Modifier.align(Alignment.Center),
                         horizontalArrangement = Arrangement.spacedBy(28.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -516,6 +549,25 @@ private fun VodPlayerArea(
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }
+            }
+        }
+        // Over the controls' scrim, so it reads whether or not they are showing.
+        if (!isInPip && isClip) {
+            AnimatedVisibility(
+                visible = ended && state.error == null,
+                enter = PureTvMotion.SwapEnter,
+                exit = PureTvMotion.SwapExit,
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                val full = state.clip?.fullVideoLaunch()
+                ClipEndCard(
+                    onReplay = {
+                        player.seekTo(0L)
+                        player.play()
+                        lastTouchAt = System.currentTimeMillis()
+                    },
+                    onWatchVod = full?.let { launch -> { onOpenVod(launch) } },
+                )
             }
         }
         if (!isInPip) {
@@ -720,3 +772,39 @@ private const val SKIP_MS = 10_000L
 private const val VOD_CHAT_SHARE = 0.38f
 private const val POSITION_POLL_MS = 500L
 private const val CONTROLS_TIMEOUT_MS = 3_000L
+
+/**
+ * What a clip shows once it has played through: Replay and, when Twitch knows where
+ * the clip sits in its broadcast, the way into that broadcast at that moment. A
+ * card of its own (not the controls' scrim) so it reads over any last frame.
+ */
+@Composable
+private fun ClipEndCard(onReplay: () -> Unit, onWatchVod: (() -> Unit)?) {
+    Column(
+        modifier = Modifier
+            .padding(24.dp)
+            .clip(PureTvTheme.shapes.cardShape)
+            .background(Color.Black.copy(alpha = 0.6f))
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        ExpressiveButton(
+            text = "Replay",
+            onClick = onReplay,
+            style = ExpressiveButtonStyle.Filled,
+            size = ExpressiveButtonSize.Medium,
+            icon = ExpressiveIcons.Play,
+        )
+        if (onWatchVod != null) {
+            ExpressiveButton(
+                text = "Watch full video at this moment",
+                onClick = onWatchVod,
+                style = ExpressiveButtonStyle.Tonal,
+                size = ExpressiveButtonSize.Medium,
+            )
+        } else {
+            Text("The full broadcast isn't available any more.", style = PureTvType.data, color = Color.White)
+        }
+    }
+}

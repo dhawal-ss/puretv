@@ -17,7 +17,11 @@ import com.puretv.twitch.android.player.TwitchPlayer
 import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.emotes.EmoteRepository
 import com.puretv.twitch.core.model.ChatMessage
+import com.puretv.twitch.core.model.ClipInfo
 import com.puretv.twitch.core.model.MutedSegment
+import com.puretv.twitch.core.model.PlayableClip
+import com.puretv.twitch.core.repository.ClipRepository
+import com.puretv.twitch.core.link.OpenTargetResolver
 import com.puretv.twitch.core.model.VideoInfo
 import com.puretv.twitch.core.history.WatchHistory
 import com.puretv.twitch.core.repository.ChannelRepository
@@ -26,6 +30,7 @@ import com.puretv.twitch.core.stream.Storyboard
 import com.puretv.twitch.core.vod.ResumePolicy
 import com.puretv.twitch.core.vod.VodChatReplayController
 import com.puretv.twitch.core.vod.VodFailures
+import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.core.vod.loadVodEmoteIndex
 import com.puretv.twitch.core.vod.WatchProgress
 import com.puretv.twitch.core.vod.VodSpeed
@@ -41,6 +46,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Everything the VOD player needs at launch: the id to play, plus display
@@ -54,7 +60,36 @@ data class VodLaunch(
     val thumbnailUrl: String,
     /** Where to start, from a link's `t` or a history entry. Null starts at the top and offers Resume. */
     val startAtMs: Long? = null,
-)
+    /**
+     * Set for a clip: the player runs in clip mode (its mp4, no chat replay, no
+     * resume or history, an end card). Clips reuse this player so they keep its
+     * gestures, seek bar, speed and PiP without a second screen to keep in step.
+     */
+    val clipSlug: String? = null,
+) {
+    val isClip: Boolean get() = clipSlug != null
+
+    companion object {
+        fun forClip(clip: ClipInfo) = VodLaunch(
+            vodId = "",
+            channelLogin = clip.broadcasterLogin,
+            title = clip.title,
+            thumbnailUrl = clip.thumbnailUrl,
+            clipSlug = clip.slug,
+        )
+    }
+}
+
+/**
+ * A clip's broadcast from the moment the clip starts, for "Watch full video at
+ * this moment"; null when the broadcast is gone or the moment unknown. The title
+ * is left for the player to look up: the clip's own is not the broadcast's.
+ */
+fun ClipInfo.fullVideoLaunch(): VodLaunch? {
+    val offset = vodOffsetSeconds ?: return null
+    if (vodId.isBlank()) return null
+    return VodLaunch(vodId = vodId, channelLogin = broadcasterLogin, title = "", thumbnailUrl = "", startAtMs = offset.coerceAtLeast(0) * 1000)
+}
 
 data class VodPlayerUiState(
     /** The usher master being played; null until it resolves. */
@@ -75,6 +110,10 @@ data class VodPlayerUiState(
     val speed: Float = VodSpeed.NORMAL,
     /** Where the audio was muted for copyright, marked on the seek bar. Display only. */
     val mutedSegments: List<MutedSegment> = emptyList(),
+    /** Clip mode: the clip, once Twitch has answered (its byline, and where its broadcast is). */
+    val clip: ClipInfo? = null,
+    /** The video's title once looked up, for a launch that came without one (a clip's full video). */
+    val videoTitle: String? = null,
 )
 
 /**
@@ -94,6 +133,8 @@ class VodPlayerViewModel(
     channelRepository: ChannelRepository,
     emoteRepository: EmoteRepository,
     private val watchHistory: WatchHistory,
+    // Where a clip launch gets its signed mp4s (see [VodLaunch.clipSlug]).
+    private val clips: ClipRepository? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(VodPlayerUiState())
     val state: StateFlow<VodPlayerUiState> = _state.asStateFlow()
@@ -127,30 +168,41 @@ class VodPlayerViewModel(
 
     /** What the media notification and lock screen show. */
     private val metadata: MediaMetadata = MediaMetadata.Builder()
-        .setTitle(launch.title.ifBlank { "Past broadcast" })
+        .setTitle(launch.title.ifBlank { if (launch.isClip) "Clip" else "Past broadcast" })
         .setArtist(launch.channelLogin)
         .setArtworkUri(launch.thumbnailUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
         .build()
 
+    // The clip's signed encodings, minted once: a quality change picks another of them.
+    @Volatile private var playableClip: PlayableClip? = null
+
+    // Set when playback failed, so the next attempt mints a fresh signature.
+    @Volatile private var clipTokenStale = false
+
     init {
         twitchPlayer.onGaveUp = gaveUpListener
-        viewModelScope.launch {
-            val saved = runCatching { progressDao.get(launch.vodId)?.toCore() }.getOrNull()
-            // A link or history entry that says where to start has already answered "resume?".
-            if (launch.startAtMs != null) return@launch
-            _state.update { it.copy(resumeOfferMs = saved?.let(ResumePolicy::resumePositionMs)) }
-        }
-        viewModelScope.launch {
-            runCatching { vodRepository.loadStoryboard(launch.vodId) }
-                .onSuccess { sb -> _state.update { it.copy(storyboard = sb) } }
-        }
-        viewModelScope.launch {
-            // For the muted marks and the history entry'"'"'s channel name, so a failed
-            // lookup just leaves the bar plain.
-            videoInfo = runCatching { vodRepository.videoById(launch.vodId) }.getOrNull()
-            videoInfo?.mutedSegments
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { segments -> _state.update { it.copy(mutedSegments = segments) } }
+        // A clip keeps no place, has no storyboard or muted stretches, and leaves no
+        // history: a 30 second clip has nothing to resume, and the history can't reopen one.
+        if (!launch.isClip) {
+            viewModelScope.launch {
+                val saved = runCatching { progressDao.get(launch.vodId)?.toCore() }.getOrNull()
+                // A link or history entry that says where to start has already answered "resume?".
+                if (launch.startAtMs != null) return@launch
+                _state.update { it.copy(resumeOfferMs = saved?.let(ResumePolicy::resumePositionMs)) }
+            }
+            viewModelScope.launch {
+                runCatching { vodRepository.loadStoryboard(launch.vodId) }
+                    .onSuccess { sb -> _state.update { it.copy(storyboard = sb) } }
+            }
+            viewModelScope.launch {
+                // For the muted marks and the history entry's channel name, so a failed
+                // lookup just leaves the bar plain.
+                videoInfo = runCatching { vodRepository.videoById(launch.vodId) }.getOrNull()
+                videoInfo?.title?.takeIf { it.isNotBlank() }?.let { t -> _state.update { it.copy(videoTitle = t) } }
+                videoInfo?.mutedSegments
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { segments -> _state.update { it.copy(mutedSegments = segments) } }
+            }
         }
         viewModelScope.launch {
             settingsStore.flow.map { it.audioNormalizer }.distinctUntilChanged().collect { on ->
@@ -187,6 +239,7 @@ class VodPlayerViewModel(
      */
     private suspend fun play(startPositionMs: Long) {
         _state.update { it.copy(error = null, errorIsPermanent = false) }
+        if (launch.clipSlug != null) return playClip(launch.clipSlug, startPositionMs)
         runCatching { vodRepository.resolvePlayableVod(launch.vodId) }
             .onSuccess { master ->
                 // A Resume tapped before the video loaded takes over the start.
@@ -209,6 +262,32 @@ class VodPlayerViewModel(
                 }
                 _state.update { it.copy(error = message, errorIsPermanent = VodFailures.isPermanent(e)) }
             }
+    }
+
+    /**
+     * Clip mode: mints the clip's token (anonymously, in core) on first play, then
+     * plays the mp4 for the chosen quality. After the player gave up, or a retry,
+     * it mints again: an expired signature is the likeliest reason it stopped.
+     */
+    private suspend fun playClip(slug: String, startPositionMs: Long) {
+        val clip = try {
+            playableClip.takeUnless { clipTokenStale } ?: clips?.playableClip(slug)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            _state.update { it.copy(error = OpenTargetResolver.CLIP_LOOKUP_FAILED, errorIsPermanent = false) }
+            return
+        }
+        clipTokenStale = false
+        playableClip = clip
+        val url = clip?.urlFor(_state.value.quality)
+        if (clip == null || url == null) {
+            _state.update { it.copy(error = OpenTargetResolver.CLIP_GONE, errorIsPermanent = true) }
+            return
+        }
+        twitchPlayer.playVod(url, metadata, startPositionMs, owner, _state.value.speed, progressive = true)
+        twitchPlayer.onGaveUp = gaveUpListener
+        _state.update { it.copy(playableUrl = url, clip = clip.info) }
     }
 
     /** Jumps to the saved position. A plain seek: the video is already playing. */
@@ -235,7 +314,7 @@ class VodPlayerViewModel(
     fun onScreenResumed() {
         val url = _state.value.playableUrl ?: return
         if (_state.value.error != null || twitchPlayer.ownsVod(owner)) return
-        twitchPlayer.playVod(url, metadata, lastPositionMs, owner, _state.value.speed)
+        twitchPlayer.playVod(url, metadata, lastPositionMs, owner, _state.value.speed, progressive = launch.isClip)
         twitchPlayer.setQuality(_state.value.quality)
         twitchPlayer.onGaveUp = gaveUpListener
         backgroundPlayback.startService()
@@ -246,6 +325,7 @@ class VodPlayerViewModel(
     /** After a failure: a fresh session, picking up where playback stopped. */
     fun retry() {
         freshSessionRetries = 0
+        clipTokenStale = true
         val at = currentPositionMs()
         viewModelScope.launch { play(at) }
     }
@@ -256,6 +336,7 @@ class VodPlayerViewModel(
      * same spot; if that fails too, say so instead of staying black.
      */
     private fun onPlaybackGaveUp() {
+        clipTokenStale = true
         val at = currentPositionMs()
         viewModelScope.launch {
             if (freshSessionRetries < MAX_FRESH_SESSION_RETRIES) {
@@ -273,6 +354,12 @@ class VodPlayerViewModel(
         _state.update { it.copy(quality = quality) }
         StreamQuality.preferenceFor(quality)?.let { preference ->
             viewModelScope.launch { settingsStore.update { it.copy(preferredQuality = preference) } }
+        }
+        // A clip's qualities are separate files, not an HLS ladder: switch to the
+        // other file, from where the viewer was.
+        if (launch.isClip && _state.value.error == null && playableClip != null) {
+            val at = currentPositionMs()
+            viewModelScope.launch { play(at) }
         }
     }
 
@@ -297,6 +384,8 @@ class VodPlayerViewModel(
      * (still loading, or not a VOD). Main thread only, like every player call.
      */
     private fun snapshot(): WatchProgress? {
+        // A clip keeps no place and adds nothing to the history.
+        if (launch.isClip) return null
         val player = runCatching { twitchPlayer.exoPlayer }.getOrNull() ?: return null
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return null
         val position = player.currentPosition
@@ -310,9 +399,10 @@ class VodPlayerViewModel(
             positionMs = position,
             durationMs = duration,
             updatedAt = System.currentTimeMillis(),
-            title = launch.title,
+            // A launch from a clip's "Watch full video" has no title; the lookup does.
+            title = launch.title.ifBlank { videoInfo?.title.orEmpty() },
             channelLogin = launch.channelLogin,
-            thumbnailUrl = launch.thumbnailUrl,
+            thumbnailUrl = launch.thumbnailUrl.ifBlank { videoInfo?.thumbnailUrl?.let(VodFormat::thumbnail).orEmpty() },
         )
     }
 

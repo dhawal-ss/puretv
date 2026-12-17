@@ -93,6 +93,8 @@ internal fun OpenTarget.route(): String? = when (this) {
             startAtMs = startSeconds * 1000,
         ),
     )
+    // Clips play in the VOD player, in its clip mode.
+    is OpenTarget.Clip -> Routes.clip(VodLaunch.forClip(clip))
     is OpenTarget.Unavailable -> null
 }
 
@@ -129,6 +131,7 @@ object Routes {
     const val CHANNEL = "channel/{channelLogin}"
     const val CATEGORY = "category/{gameId}?name={name}"
     const val VOD = "vod/{vodId}?login={login}&title={title}&thumb={thumb}&at={at}"
+    const val CLIP = "clip/{slug}?login={login}&title={title}&thumb={thumb}"
     const val LINK = "link?url={url}"
     const val HISTORY = "history"
 
@@ -148,6 +151,11 @@ object Routes {
         "vod/${Uri.encode(launch.vodId)}?login=${Uri.encode(launch.channelLogin)}" +
             "&title=${Uri.encode(launch.title)}&thumb=${Uri.encode(launch.thumbnailUrl)}" +
             (launch.startAtMs?.let { "&at=$it" } ?: "")
+
+    /** A clip, played by the VOD player in clip mode. The details only fill the screen until the clip loads. */
+    fun clip(launch: VodLaunch) =
+        "clip/${Uri.encode(launch.clipSlug.orEmpty())}?login=${Uri.encode(launch.channelLogin)}" +
+            "&title=${Uri.encode(launch.title)}&thumb=${Uri.encode(launch.thumbnailUrl)}"
 
     /** A twitch.tv or puretv:// link from another app, looked up by [LinkScreen]. */
     fun link(url: String) = "link?url=${Uri.encode(url)}"
@@ -324,7 +332,7 @@ private fun ExpressiveBottomBar(currentRoute: String?, onSelect: (String) -> Uni
 }
 
 /** Routes that host the video surface: they fade only, so the surface is never moved, scaled or recreated. */
-private fun String?.hostsPlayer() = this == Routes.STREAM || this == Routes.VOD
+private fun String?.hostsPlayer() = this == Routes.STREAM || this == Routes.VOD || this == Routes.CLIP
 
 @Composable
 fun PureTvNavHost(navController: NavHostController, modifier: Modifier = Modifier) {
@@ -412,6 +420,7 @@ fun PureTvNavHost(navController: NavHostController, modifier: Modifier = Modifie
                 channelLogin = channelLogin,
                 onWatch = { navController.go(Routes.stream(channelLogin)) },
                 onOpenVod = { navController.go(Routes.vod(it)) },
+                onOpenClip = { navController.go(Routes.clip(VodLaunch.forClip(it))) },
                 onBack = navController::popBackStack,
             )
         }
@@ -433,7 +442,27 @@ fun PureTvNavHost(navController: NavHostController, modifier: Modifier = Modifie
                 thumbnailUrl = args?.getString("thumb").orEmpty(),
                 startAtMs = args?.getLong("at")?.takeIf { it >= 0 },
             )
-            VodPlayerScreen(launch = launch, onBack = navController::popBackStack)
+            VodPlayerScreen(launch = launch, onBack = navController::popBackStack, onOpenVod = { navController.go(Routes.vod(it)) })
+        }
+        composable(
+            Routes.CLIP,
+            arguments = listOf(
+                navArgument("slug") { type = NavType.StringType },
+                navArgument("login") { type = NavType.StringType; defaultValue = "" },
+                navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                navArgument("thumb") { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) { backStackEntry ->
+            val args = backStackEntry.arguments
+            val launch = VodLaunch(
+                vodId = "",
+                channelLogin = args?.getString("login").orEmpty(),
+                title = args?.getString("title").orEmpty(),
+                thumbnailUrl = args?.getString("thumb").orEmpty(),
+                clipSlug = args?.getString("slug").orEmpty(),
+            )
+            // Watch full video opens the broadcast on top, so Back returns to the clip.
+            VodPlayerScreen(launch = launch, onBack = navController::popBackStack, onOpenVod = { navController.go(Routes.vod(it)) })
         }
         composable(
             Routes.LINK,

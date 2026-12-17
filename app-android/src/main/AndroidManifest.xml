@@ -74,13 +74,14 @@
                 <data android:host="clips.twitch.tv" />
             </intent-filter>
 
-            <!-- PureTV's own links: puretv://channel/<login>, puretv://video/<id>?t=1h2m3s. -->
+            <!-- PureTV's own links: puretv://channel/<login>, puretv://video/<id>?t=1h2m3s, puretv://clip/<slug>. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="puretv" android:host="channel" />
                 <data android:scheme="puretv" android:host="video" />
+                <data android:scheme="puretv" android:host="clip" />
             </intent-filter>
         </activity>
 
