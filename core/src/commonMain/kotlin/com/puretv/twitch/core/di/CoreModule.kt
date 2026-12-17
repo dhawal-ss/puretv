@@ -89,6 +89,8 @@ val coreModule = module {
     single { ChannelStatsRepository(get(), get(), get()) }
     single { com.puretv.twitch.core.stream.VodResolver(get(), get()) }
     single { com.puretv.twitch.core.repository.VodRepository(get(), get(), get<TwitchGqlDirectoryClient>()) }
+    single { com.puretv.twitch.core.stream.TwitchClipClient(get()) }
+    single { com.puretv.twitch.core.repository.ClipRepository(get(), get()) }
 
     // Token holder — wraps whatever encrypted store the platform uses
     // (EncryptedSharedPreferences on Android/TV, AES-encrypted file on Desktop).

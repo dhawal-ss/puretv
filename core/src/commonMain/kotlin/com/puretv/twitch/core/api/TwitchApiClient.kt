@@ -354,6 +354,47 @@ class TwitchApiClient(
         return resp.data.firstOrNull()?.toDomain()
     }
 
+    /**
+     * GET /clips for one channel: the most viewed clips made between [startedAt] and
+     * [endedAt] (RFC 3339), or of all time when both are null. Helix sorts by views
+     * itself. Both ends are sent together on purpose: given only `started_at`, Helix
+     * quietly closes the window a week later, so "last 30 days" would be the oldest week.
+     */
+    suspend fun getClips(
+        broadcasterId: String,
+        startedAt: String? = null,
+        endedAt: String? = null,
+        first: Int = 20,
+        after: String? = null,
+    ): HelixClipPage {
+        val resp: HelixPagedEnvelope<HelixClip> = withRateLimitRetry {
+            authedClient().get("${TwitchConfig.API_BASE}/clips") {
+                header("Client-Id", TwitchConfig.CLIENT_ID)
+                tokenProvider()?.let { header("Authorization", "Bearer $it") }
+                parameter("broadcaster_id", broadcasterId)
+                parameter("first", first.coerceIn(1, 100).toString())
+                if (startedAt != null) parameter("started_at", startedAt)
+                if (endedAt != null) parameter("ended_at", endedAt)
+                if (after != null) parameter("after", after)
+            }.body()
+        }
+        return HelixClipPage(resp.data, resp.pagination.cursor?.takeIf { it.isNotBlank() })
+    }
+
+    /** GET /games?id= for up to 100 ids: names for the categories clips only carry ids for. */
+    suspend fun getGamesByIds(ids: List<String>): List<GameInfo> {
+        val wanted = ids.filter { it.isNotBlank() }.distinct().take(100)
+        if (wanted.isEmpty()) return emptyList()
+        val resp: HelixEnvelope<GameInfo> = withRateLimitRetry {
+            authedClient().get("${TwitchConfig.API_BASE}/games") {
+                header("Client-Id", TwitchConfig.CLIENT_ID)
+                tokenProvider()?.let { header("Authorization", "Bearer $it") }
+                wanted.forEach { parameter("id", it) }
+            }.body()
+        }
+        return resp.data
+    }
+
     // ---- The signed-in token ----------------------------------------------------
 
     /**
@@ -689,6 +730,27 @@ fun HelixVideo.toDomain(): VideoInfo =
         },
         streamId = streamId.orEmpty(),
     )
+
+/** A clip as Helix `/clips` describes it. Helix has no broadcaster login or game name here. */
+@Serializable
+data class HelixClip(
+    val id: String,
+    @SerialName("broadcaster_id") val broadcasterId: String = "",
+    @SerialName("broadcaster_name") val broadcasterName: String = "",
+    @SerialName("creator_name") val creatorName: String = "",
+    @SerialName("video_id") val videoId: String = "",
+    @SerialName("game_id") val gameId: String = "",
+    val title: String = "",
+    @SerialName("view_count") val viewCount: Int = 0,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("thumbnail_url") val thumbnailUrl: String = "",
+    val duration: Double = 0.0,
+    /** Null when the clip's VOD is gone or the offset is not known yet. */
+    @SerialName("vod_offset") val vodOffset: Long? = null,
+)
+
+/** One page of Helix clips; [cursor] is null on the last page. */
+data class HelixClipPage(val clips: List<HelixClip>, val cursor: String?)
 
 /** A page of videos plus the cursor for the next page (null when no more). */
 data class VideoPage(val videos: List<VideoInfo>, val cursor: String?)

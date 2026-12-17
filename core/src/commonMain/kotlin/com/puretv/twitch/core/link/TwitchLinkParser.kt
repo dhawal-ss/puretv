@@ -12,8 +12,8 @@ sealed interface TwitchLink {
     data class Video(val id: String, val startSeconds: Long = 0) : TwitchLink
 
     /**
-     * A clip. PureTV doesn't play clips yet, so callers open [login]'s channel
-     * instead when the link names it (clips.twitch.tv links don't).
+     * A clip, by its [slug]. [login] is the channel when the link names it
+     * (clips.twitch.tv links don't); the clip lookup fills it in either way.
      */
     data class Clip(val slug: String, val login: String?) : TwitchLink
 }
@@ -28,6 +28,7 @@ sealed interface TwitchLink {
  *   https://clips.twitch.tv/<slug>
  *   puretv://channel/<login>
  *   puretv://video/<id>?t=1h2m3s
+ *   puretv://clip/<slug>
  *
  * The scheme may be left off (`twitch.tv/forsen`), which is how people paste
  * links into a command line. Anything else is null: an unknown link is ignored,
@@ -98,6 +99,7 @@ object TwitchLinkParser {
         return when (host) {
             "channel" -> login(value)?.let(TwitchLink::Channel)
             "video" -> video(value, query)
+            "clip" -> value.takeIf(SLUG::matches)?.let { TwitchLink.Clip(it, null) }
             else -> null
         }
     }
@@ -143,6 +145,9 @@ object TwitchLinkParser {
     /** A PureTV link to video [id], from [startSeconds] in when that is past the start. */
     fun videoLink(id: String, startSeconds: Long = 0): String =
         "$SCHEME://video/$id" + if (startSeconds > 0) "?t=${formatTimestamp(startSeconds)}" else ""
+
+    /** A PureTV link to clip [slug], so a second desktop launch can hand a clip to the running copy. */
+    fun clipLink(slug: String): String = "$SCHEME://clip/$slug"
 
     /** "1h2m3s" style, as twitch.tv writes it. */
     fun formatTimestamp(seconds: Long): String {

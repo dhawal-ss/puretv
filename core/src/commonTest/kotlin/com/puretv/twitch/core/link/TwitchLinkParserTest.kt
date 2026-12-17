@@ -34,6 +34,9 @@ class TwitchLinkParserTest {
         assertEquals(Clip("FunnyClipSlug", null), p("https://clips.twitch.tv/FunnyClipSlug"))
         assertEquals(Clip("FunnyClipSlug", null), p("https://clips.twitch.tv/embed?clip=FunnyClipSlug&parent=x"))
         assertEquals(Channel("forsen"), p("https://www.twitch.tv/forsen/clip/"))
+        assertEquals(Clip("FunnyClipSlug", null), p("puretv://clip/FunnyClipSlug"))
+        assertEquals(null, p("puretv://clip/bad%20slug"))
+        assertEquals(Clip("FunnyClipSlug-x", null), p(TwitchLinkParser.clipLink("FunnyClipSlug-x")))
     }
 
     @Test fun pureTvScheme() {

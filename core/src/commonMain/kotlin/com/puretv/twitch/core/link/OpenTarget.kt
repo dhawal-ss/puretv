@@ -1,11 +1,13 @@
 package com.puretv.twitch.core.link
 
+import com.puretv.twitch.core.model.ClipInfo
 import com.puretv.twitch.core.model.StreamInfo
 import com.puretv.twitch.core.model.VideoInfo
 import com.puretv.twitch.core.model.VideoType
 import com.puretv.twitch.core.history.WatchHistoryEntry
 import com.puretv.twitch.core.history.WatchKind
 import com.puretv.twitch.core.model.StreamUptime
+import com.puretv.twitch.core.repository.ClipRepository
 import com.puretv.twitch.core.repository.StreamRepository
 import com.puretv.twitch.core.repository.VodRepository
 import kotlin.coroutines.cancellation.CancellationException
@@ -21,6 +23,9 @@ sealed interface OpenTarget {
     /** A past broadcast from [startSeconds] in. [video] carries what the player shows. */
     data class Vod(val video: VideoInfo, val startSeconds: Long) : OpenTarget
 
+    /** A clip, for the clip player. [clip] carries its title and channel for the screen. */
+    data class Clip(val clip: ClipInfo) : OpenTarget
+
     /** Nothing can be opened; [message] says why, in words for the viewer. */
     data class Unavailable(val message: String) : OpenTarget
 }
@@ -35,12 +40,33 @@ class OpenTargetResolver(
     private val videoById: suspend (id: String) -> VideoInfo?,
     /** A channel's recent past broadcasts (archives), newest first, for matching an ended live session. */
     private val archives: suspend (userId: String) -> List<VideoInfo> = { emptyList() },
+    /**
+     * A clip's details by slug. Null leaves clips unplayable here (tools and tests
+     * that never wire a clip source), and the link falls back to the clip's channel.
+     */
+    private val clipBySlug: (suspend (slug: String) -> ClipInfo?)? = null,
 ) {
     suspend fun resolve(link: TwitchLink): OpenTarget = when (link) {
         is TwitchLink.Channel -> channel(link.login)
         is TwitchLink.Video -> video(link.id, link.startSeconds)
-        // Clips don't play here yet; the clip's channel is the closest thing.
-        is TwitchLink.Clip -> link.login?.let { channel(it) } ?: OpenTarget.Unavailable(CLIPS_UNSUPPORTED)
+        is TwitchLink.Clip -> clip(link)
+    }
+
+    /**
+     * The clip player, once Twitch confirms the clip exists. Looking it up first
+     * means a deleted clip says so here, instead of a player that never starts.
+     */
+    suspend fun clip(link: TwitchLink.Clip): OpenTarget {
+        val lookup = clipBySlug
+            ?: return link.login?.let { channel(it) } ?: OpenTarget.Unavailable(CLIPS_UNSUPPORTED)
+        val info = try {
+            lookup(link.slug)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return OpenTarget.Unavailable(CLIP_LOOKUP_FAILED)
+        }
+        return info?.let { OpenTarget.Clip(it) } ?: OpenTarget.Unavailable(CLIP_GONE)
     }
 
     /** Live opens the stream; offline, or when the check fails, the channel page. */
@@ -114,14 +140,19 @@ class OpenTargetResolver(
     companion object {
         private const val ARCHIVE_LOOKUP = 20
 
-        const val CLIPS_UNSUPPORTED = "PureTV can't play clips yet, and this link doesn't say whose clip it is."
+        const val CLIPS_UNSUPPORTED = "PureTV can't play clips here, and this link doesn't say whose clip it is."
+        const val CLIP_GONE = "This clip can't be found. It may have been deleted."
+        const val CLIP_LOOKUP_FAILED = "Couldn't look up this clip. Check your connection and try again."
         const val VIDEO_GONE = "This video can't be found. It may have been deleted."
         const val VIDEO_LOOKUP_FAILED = "Couldn't look up this video. Check your connection and try again."
 
-        fun from(streams: StreamRepository, vods: VodRepository) = OpenTargetResolver(
+        private fun clipLookup(repo: ClipRepository): suspend (String) -> ClipInfo? = { slug -> repo.playableClip(slug)?.info }
+
+        fun from(streams: StreamRepository, vods: VodRepository, clips: ClipRepository? = null) = OpenTargetResolver(
             liveStream = { login -> streams.streamsForChannels(listOf(login)).firstOrNull { it.userLogin.equals(login, ignoreCase = true) } },
             videoById = { id -> vods.videoById(id) },
             archives = { userId -> vods.videosFor(userId, VideoType.ARCHIVE, first = ARCHIVE_LOOKUP).videos },
+            clipBySlug = clips?.let(::clipLookup),
         )
     }
 }

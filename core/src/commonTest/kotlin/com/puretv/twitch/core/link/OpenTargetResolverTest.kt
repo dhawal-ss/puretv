@@ -1,5 +1,6 @@
 package com.puretv.twitch.core.link
 
+import com.puretv.twitch.core.model.ClipInfo
 import com.puretv.twitch.core.model.StreamInfo
 import com.puretv.twitch.core.model.VideoInfo
 import com.puretv.twitch.core.model.VideoType
@@ -38,8 +39,29 @@ class OpenTargetResolverTest {
         assertEquals(OpenTarget.Unavailable(OpenTargetResolver.VIDEO_LOOKUP_FAILED), resolver.resolve(TwitchLink.Video("boom", 0)))
     }
 
-    @Test fun clipsOpenTheirChannelWhenTheLinkNamesIt() = runTest {
+    @Test fun withoutAClipSourceClipsOpenTheirChannel() = runTest {
         assertEquals(OpenTarget.Stream("forsen"), resolver.resolve(TwitchLink.Clip("slug", "forsen")))
         assertIs<OpenTarget.Unavailable>(resolver.resolve(TwitchLink.Clip("slug", null)))
+    }
+
+    private val clip = ClipInfo(
+        slug = "Slug", title = "t", broadcasterId = "1", broadcasterLogin = "forsen", broadcasterName = "Forsen",
+        creatorName = "c", gameName = "g", viewCount = 1, durationSeconds = 30.0, createdAt = "", thumbnailUrl = "",
+    )
+    private val clipResolver = OpenTargetResolver(
+        liveStream = { null },
+        videoById = { null },
+        clipBySlug = { slug -> if (slug == "Slug") clip else if (slug == "boom") error("net") else null },
+    )
+
+    @Test fun clipLinksOpenTheClipPlayerFromEitherHost() = runTest {
+        // twitch.tv/<login>/clip/<slug> and clips.twitch.tv/<slug> land in the same place.
+        assertEquals(OpenTarget.Clip(clip), clipResolver.resolve(TwitchLinkParser.parse("https://www.twitch.tv/forsen/clip/Slug")!!))
+        assertEquals(OpenTarget.Clip(clip), clipResolver.resolve(TwitchLinkParser.parse("https://clips.twitch.tv/Slug")!!))
+    }
+
+    @Test fun aMissingOrUnreachableClipSaysWhy() = runTest {
+        assertEquals(OpenTarget.Unavailable(OpenTargetResolver.CLIP_GONE), clipResolver.resolve(TwitchLink.Clip("gone", "forsen")))
+        assertEquals(OpenTarget.Unavailable(OpenTargetResolver.CLIP_LOOKUP_FAILED), clipResolver.resolve(TwitchLink.Clip("boom", null)))
     }
 }
