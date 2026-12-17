@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -194,6 +195,7 @@ import com.puretv.twitch.desktop.ui.components.rememberFollowControl
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.ExpressiveSlider
 import com.puretv.twitch.desktop.ui.components.LivePill
+import com.puretv.twitch.desktop.ui.components.topBarChannelLink
 import com.puretv.twitch.desktop.ui.components.LocalBadgeIndex
 import com.puretv.twitch.desktop.ui.components.PlayerNoticeStrip
 import com.puretv.twitch.desktop.ui.components.PlayerSettingsMenu
@@ -262,13 +264,15 @@ fun StreamContent(
     onOpenMultiView: () -> Unit = {},
     // Owned by App, so the timer carries on into multi-stream.
     sleep: SleepSession = remember { SleepSession() },
+    // The channel name in the top bar opens this channel's page.
+    onOpenChannel: () -> Unit = {},
 ) {
     val windowPlayback = LocalWindowPlayback.current ?: remember { koin.get<WindowPlayback>() }
     val prewarm = LocalStreamPrewarm.current
     // Never wait for the player on the UI thread (see PlayerGate). While it starts, the
     // stream itself is resolved (token and playlist), so the two do not run one after the other.
     PlayerGate(windowPlayback, onBack, whileStarting = { prewarm?.invoke(channelLogin) }) {
-        StreamScreen(koin, channelLogin, windowPlayback, onBack, onRequestSignIn, onFlip, onOpenMultiView, sleep)
+        StreamScreen(koin, channelLogin, windowPlayback, onBack, onRequestSignIn, onFlip, onOpenMultiView, sleep, onOpenChannel)
     }
 }
 
@@ -282,6 +286,7 @@ private fun StreamScreen(
     onFlip: (String) -> Unit,
     onOpenMultiView: () -> Unit,
     sleep: SleepSession,
+    onOpenChannel: () -> Unit,
 ) {
     val viewModel = rememberDesktopViewModel(channelLogin) {
         koin.get<StreamViewModel> { parametersOf(channelLogin, windowPlayback) }
@@ -671,6 +676,7 @@ private fun StreamScreen(
             bell = bell,
             onBack = onBack,
             onOpenMultiView = onOpenMultiView,
+            onOpenChannel = onOpenChannel,
             onOpenInNewWindow = { openInNewWindow(WindowDestination.Channel(channelLogin)) },
             radius = panelRadius,
             floating = floating,
@@ -1252,6 +1258,7 @@ private fun TopBar(
     bell: AlertBell,
     onBack: () -> Unit,
     onOpenMultiView: () -> Unit,
+    onOpenChannel: () -> Unit,
     onOpenInNewWindow: () -> Unit,
     radius: Dp,
     floating: Boolean = false,
@@ -1283,30 +1290,44 @@ private fun TopBar(
                 iconSize = 24.dp,
             )
         }
-        Avatar(displayName = channelName, imageUrl = avatarUrl, size = 44)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                channelName,
-                style = MaterialTheme.typography.titleLarge,
-                color = c.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (streamInfo != null) {
-                // One line that ellipsizes as a whole: as two texts, a narrow bar cut the
-                // category short and pushed the viewer count out of the bar.
-                val game = streamInfo.gameName.takeIf { it.isNotBlank() } ?: "No category"
-                val countStyle = PureTvType.data.toSpanStyle()
-                Text(
-                    buildAnnotatedString {
-                        append("$game · ")
-                        withStyle(countStyle) { append("${formatViewerCount(streamInfo.viewerCount)} viewers") }
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        // The avatar and name open the channel page. The link hugs them rather than
+        // spanning the free space, so a click on the empty bar does not navigate away;
+        // pulled back by its padding so the avatar sits where it always has.
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Row(
+                modifier = Modifier
+                    .offset(x = (-6).dp)
+                    .topBarChannelLink(onOpenChannel, floating)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Avatar(displayName = channelName, imageUrl = avatarUrl, size = 44)
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        channelName,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = c.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (streamInfo != null) {
+                        // One line that ellipsizes as a whole: as two texts, a narrow bar cut the
+                        // category short and pushed the viewer count out of the bar.
+                        val game = streamInfo.gameName.takeIf { it.isNotBlank() } ?: "No category"
+                        val countStyle = PureTvType.data.toSpanStyle()
+                        Text(
+                            buildAnnotatedString {
+                                append("$game · ")
+                                withStyle(countStyle) { append("${formatViewerCount(streamInfo.viewerCount)} viewers") }
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
         AdBlockPill(adBlockStatus)

@@ -87,6 +87,7 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.ExpressiveSlider
 import com.puretv.twitch.desktop.ui.components.PlayerSettingsMenu
 import com.puretv.twitch.desktop.ui.components.RtxMenuState
+import com.puretv.twitch.desktop.ui.components.topBarChannelLink
 import com.puretv.twitch.desktop.ui.components.SeekPreview
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
 import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
@@ -125,14 +126,20 @@ private const val SeekStepLargeMs = 30_000L
  *   Esc    exit immersive         Left/Right skip 10s (Shift: 30s)
  */
 @Composable
-fun VodPlayerContent(koin: Koin, launch: VodLaunch, onBack: () -> Unit) {
+fun VodPlayerContent(koin: Koin, launch: VodLaunch, onBack: () -> Unit, onOpenChannel: () -> Unit = {}) {
     val windowPlayback = LocalWindowPlayback.current ?: remember { koin.get<WindowPlayback>() }
     // Never wait for the player on the UI thread (see PlayerGate).
-    PlayerGate(windowPlayback, onBack) { VodPlayerScreen(koin, launch, windowPlayback, onBack) }
+    PlayerGate(windowPlayback, onBack) { VodPlayerScreen(koin, launch, windowPlayback, onBack, onOpenChannel) }
 }
 
 @Composable
-private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: WindowPlayback, onBack: () -> Unit) {
+private fun VodPlayerScreen(
+    koin: Koin,
+    launch: VodLaunch,
+    windowPlayback: WindowPlayback,
+    onBack: () -> Unit,
+    onOpenChannel: () -> Unit,
+) {
     val viewModel = rememberDesktopViewModel(launch.vodId) { koin.get<VodPlayerViewModel> { parametersOf(launch, windowPlayback) } }
     val state by viewModel.state.collectAsState()
     // Only the error branch below reads `status` at this level; the position slider
@@ -272,6 +279,8 @@ private fun VodPlayerScreen(koin: Koin, launch: VodLaunch, windowPlayback: Windo
             mode = mode,
             title = launch.title.ifBlank { "Past broadcast" },
             channelLogin = note ?: launch.channelLogin,
+            // While a note stands in for the channel line it is a message, not a link.
+            onOpenChannel = onOpenChannel.takeIf { note == null && launch.channelLogin.isNotBlank() },
             onAddToMulti = {
                 val outcome = multiSession.addVod(launch.toTileSource(viewModel.status.value.positionMs))
                 if (outcome == AddOutcome.Full) note = outcome.note(popped = false)
@@ -462,6 +471,7 @@ private fun VodTopBar(
     mode: PlayerMode,
     title: String,
     channelLogin: String,
+    onOpenChannel: (() -> Unit)?,
     isChatOpen: Boolean,
     onBack: () -> Unit,
     onAddToMulti: () -> Unit,
@@ -499,12 +509,18 @@ private fun VodTopBar(
                 overflow = TextOverflow.Ellipsis,
             )
             if (channelLogin.isNotBlank()) {
+                // The channel line opens the channel page. Its hover surface reaches a little
+                // past the text, pulled back by the same amount so it stays under the title.
                 Text(
                     channelLogin,
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = if (onOpenChannel == null) Modifier else Modifier
+                        .offset(x = (-6).dp)
+                        .topBarChannelLink(onOpenChannel, floating)
+                        .padding(horizontal = 6.dp),
                 )
             }
         }

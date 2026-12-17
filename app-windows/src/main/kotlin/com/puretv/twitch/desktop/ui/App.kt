@@ -341,6 +341,14 @@ fun App(
             fun openChannel(login: String) {
                 if (ctrlHeld()) openInNewWindow(WindowDestination.Channel(login)) else go(Route.Channel(login))
             }
+            // The channel name in a player's top bar. Leaving the player here takes fullscreen,
+            // theater and the mini player with it; a Ctrl-click keeps watching and opens the
+            // page in a new window instead.
+            fun openChannelFromPlayer(login: String) {
+                if (login.isBlank()) return
+                if (!ctrlHeld()) shell.exitImmersive()
+                openChannel(login)
+            }
             fun openCategory(gameId: String, gameName: String) {
                 if (ctrlHeld()) openInNewWindow(WindowDestination.Category(gameId, gameName)) else go(Route.Category(gameId, gameName))
             }
@@ -630,6 +638,7 @@ fun App(
                                         }
                                     },
                                     sleep = sleep,
+                                    onOpenChannel = { openChannelFromPlayer(r.login) },
                                 )
                                 is Route.Multi -> MultiViewContent(
                                     koin = koin,
@@ -643,6 +652,7 @@ fun App(
                                     koin = koin,
                                     launch = r.launch,
                                     onBack = { goBack(Route.Channel(r.launch.channelLogin)) },
+                                    onOpenChannel = { openChannelFromPlayer(r.launch.channelLogin) },
                                 )
                                 is Route.Channel -> RouteTransition(routeKey, direction) {
                                     ChannelContent(

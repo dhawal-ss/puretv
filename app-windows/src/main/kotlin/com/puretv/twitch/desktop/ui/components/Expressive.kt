@@ -164,6 +164,25 @@ fun Modifier.expressiveClickable(
     .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
 
 /**
+ * The channel name (with its avatar) in a player's top bar, as the way to the channel
+ * page. A soft surface rises under it on hover, as on the history rows, so it reads as
+ * something to click without becoming one more button in a crowded bar. Over the video
+ * ([floating]) the bar has no fill of its own, so the hover is a light veil instead.
+ */
+fun Modifier.topBarChannelLink(onClick: () -> Unit, floating: Boolean): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    val c = PureTvTheme.colors
+    val shapes = PureTvTheme.shapes
+    expressiveClickable(
+        interaction = interaction,
+        onClick = onClick,
+        restRadius = shapes.sm,
+        hoverRadius = shapes.md,
+        hoverColor = if (floating) c.onSurface.copy(alpha = 0.12f) else c.surfaceHigh,
+    )
+}
+
+/**
  * [expressiveSurface], and for [expressiveClickable] the enabled fade and the focus ring
  * ([focusRadius] non-null). One composed modifier holding one [SurfaceMotion]: the old
  * version stacked three composed modifiers with seven animate*AsState and three
