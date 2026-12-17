@@ -1,11 +1,5 @@
 package com.puretv.twitch.desktop.ui
 
-import androidx.compose.runtime.snapshotFlow
-import com.puretv.twitch.desktop.platform.NativeFullscreenExit
-import com.puretv.twitch.desktop.platform.ShortcutKey
-import com.puretv.twitch.desktop.platform.WindowChrome
-import com.puretv.twitch.desktop.platform.SettleWatch
-import com.puretv.twitch.desktop.platform.WindowTransitions
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.background
@@ -33,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -49,7 +44,14 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
 import com.puretv.twitch.core.adblock.AdBlockStatus
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
+import com.puretv.twitch.desktop.platform.NativeFullscreenExit
+import com.puretv.twitch.desktop.platform.SettleWatch
+import com.puretv.twitch.desktop.platform.ShortcutKey
+import com.puretv.twitch.desktop.platform.WindowChrome
+import com.puretv.twitch.desktop.platform.WindowTransitions
 import com.puretv.twitch.desktop.platform.WindowsNative
 import com.puretv.twitch.desktop.player.VlcPlayerView
 import com.puretv.twitch.desktop.ui.components.AdBlockPill
@@ -62,8 +64,6 @@ import com.puretv.twitch.desktop.ui.theme.PureTvDesktopTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.ShapeIntensity
 import com.puretv.twitch.desktop.ui.theme.ThemeVariant
-import kotlinx.coroutines.delay
-import org.koin.core.Koin
 import java.awt.Dimension
 import java.awt.Frame
 import java.awt.KeyEventDispatcher
@@ -73,6 +73,8 @@ import java.awt.event.ComponentEvent
 import java.awt.event.KeyEvent
 import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import org.koin.core.Koin
 
 private val VIDEO_FRAME = 2.dp
 
@@ -289,7 +291,7 @@ private fun PoppedStreamWindow(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(16.dp),
                     )
-                    player == null -> Text("Starting...", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    player == null -> Text(tr(Str.Starting), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     else -> VlcPlayerView(
                         vlcPlayer = player,
                         modifier = Modifier.fillMaxSize(),
@@ -335,11 +337,11 @@ private fun PoppedStreamWindow(
                         Text(tile.vod?.title?.ifBlank { null } ?: info.displayName, style = MaterialTheme.typography.titleSmall, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val sub = when {
                             info.message != null -> info.message
-                            audible -> "You are listening"
-                            tile.silent -> if (active) "Selected, sound off" else "Sound off"
-                            info.isBuffering -> "Loading..."
-                            active -> "Selected"
-                            else -> "Click to select"
+                            audible -> tr(Str.TileListening)
+                            tile.silent -> tr(if (active) Str.TileSelectedSoundOff else Str.TileSoundOff)
+                            info.isBuffering -> tr(Str.Loading)
+                            active -> tr(Str.TileSelected)
+                            else -> tr(Str.TileClickToSelect)
                         }
                         Text(
                             sub,
@@ -353,7 +355,7 @@ private fun PoppedStreamWindow(
                 if (!tile.isVod && (info.adBlockStatus != AdBlockStatus.UNKNOWN || info.player != null)) AdBlockPill(info.adBlockStatus)
                 ExpressiveIconButton(
                     icon = if (tile.silent) ExpressiveIcons.VolumeOff else ExpressiveIcons.VolumeUp,
-                    contentDescription = if (tile.silent) "Unmute ${info.displayName}" else "Mute ${info.displayName}",
+                    contentDescription = tr(if (tile.silent) Str.UnmuteName else Str.MuteName, "name" to info.displayName),
                     onClick = { viewModel.toggleMute(tileId) },
                     boxSize = 36.dp,
                     iconSize = 18.dp,
@@ -365,14 +367,14 @@ private fun PoppedStreamWindow(
                 )
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.Chat,
-                    contentDescription = "Chat, in the main PureTV window",
+                    contentDescription = tr(Str.PopChatInMain),
                     onClick = { session.requestGrid() },
                     boxSize = 36.dp,
                     iconSize = 18.dp,
                 )
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.Add,
-                    contentDescription = "Add another channel",
+                    contentDescription = tr(Str.AddAnotherChannel),
                     onClick = { session.requestGrid() },
                     boxSize = 36.dp,
                     iconSize = 18.dp,
@@ -380,21 +382,21 @@ private fun PoppedStreamWindow(
                 )
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.Grid,
-                    contentDescription = "Dock back into multi-stream",
+                    contentDescription = tr(Str.PopDockBack),
                     onClick = ::dockBack,
                     boxSize = 36.dp,
                     iconSize = 18.dp,
                 )
                 ExpressiveIconButton(
                     icon = if (fullscreen) ExpressiveIcons.FullscreenExit else ExpressiveIcons.Fullscreen,
-                    contentDescription = if (fullscreen) "Leave fullscreen" else "Fullscreen on this monitor",
+                    contentDescription = tr(if (fullscreen) Str.LeaveFullscreen else Str.PopFullscreenHere),
                     onClick = { fs.toggle() },
                     boxSize = 36.dp,
                     iconSize = 18.dp,
                 )
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.Close,
-                    contentDescription = "Close ${info.displayName}",
+                    contentDescription = tr(Str.CloseName, "name" to info.displayName),
                     onClick = { session.closeTile(tileId) },
                     boxSize = 36.dp,
                     iconSize = 18.dp,

@@ -19,6 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.perf.TimingLog
 import com.puretv.twitch.desktop.player.WindowPlayback
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
@@ -87,9 +89,9 @@ private fun PlayerStarting(onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CircularProgressIndicator(color = c.primary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-            Text("Starting the video player...", style = PureTvType.data, color = c.onSurfaceVariant)
+            Text(tr(Str.StartingPlayer), style = PureTvType.data, color = c.onSurfaceVariant)
         }
         Spacer(Modifier.height(20.dp))
-        ExpressiveButton(text = "Back", onClick = onBack, style = ExpressiveButtonStyle.Tonal, size = ExpressiveButtonSize.Medium)
+        ExpressiveButton(text = tr(Str.Back), onClick = onBack, style = ExpressiveButtonStyle.Tonal, size = ExpressiveButtonSize.Medium)
     }
 }

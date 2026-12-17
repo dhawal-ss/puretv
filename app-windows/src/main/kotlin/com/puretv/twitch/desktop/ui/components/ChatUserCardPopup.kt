@@ -1,5 +1,6 @@
 package com.puretv.twitch.desktop.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -53,18 +55,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.ui.graphics.TransformOrigin
-import com.puretv.twitch.desktop.ui.theme.PureTvMotion
-import com.puretv.twitch.desktop.ui.theme.popIn
 import com.puretv.twitch.core.chat.ChatUserCard
 import com.puretv.twitch.core.chat.messagesFrom
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.desktop.ui.dateWithAgeLabel
+import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
-import kotlinx.coroutines.delay
+import com.puretv.twitch.desktop.ui.theme.popIn
 import java.awt.Color as AwtColor
+import kotlinx.coroutines.delay
 
 /**
  * The chat user card: avatar, name in their chat colour, login, account age, when
@@ -187,7 +189,7 @@ private fun UserCardBody(
             }
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Close,
-                contentDescription = "Close",
+                contentDescription = tr(Str.Close),
                 onClick = onDismiss,
                 boxSize = 36.dp,
                 iconSize = 18.dp,
@@ -198,15 +200,15 @@ private fun UserCardBody(
         Column(Modifier.padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val created = card.profile?.createdAt?.let { dateWithAgeLabel(it) }
             when {
-                created != null -> FactRow("Account created", created)
-                card.profileLoading -> FactRow("Account created", "Loading…")
+                created != null -> FactRow(tr(Str.CardAccountCreated), created)
+                card.profileLoading -> FactRow(tr(Str.CardAccountCreated), tr(Str.LoadingShort))
                 // No profile (lookup failed, or a renamed or banned account): leave the line out.
             }
             when (card.followKnown) {
-                null -> FactRow("Following", "Loading…")
+                null -> FactRow(tr(Str.CardFollowing), tr(Str.LoadingShort))
                 true -> FactRow(
-                    "Following",
-                    card.followedAt?.let { "since " + (dateWithAgeLabel(it) ?: it) } ?: "Not following",
+                    tr(Str.CardFollowing),
+                    card.followedAt?.let { tr(Str.CardSince, "date" to (dateWithAgeLabel(it) ?: it)) } ?: tr(Str.CardNotFollowing),
                 )
                 false -> {} // ivr.fi could not say; hide rather than guess
             }
@@ -216,14 +218,14 @@ private fun UserCardBody(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (canChat) {
                 ExpressiveButton(
-                    text = "Mention",
+                    text = tr(Str.Mention),
                     onClick = onMention,
                     style = ExpressiveButtonStyle.Tonal,
                     size = ExpressiveButtonSize.Small,
                 )
                 if (card.canReply) {
                     ExpressiveButton(
-                        text = "Reply",
+                        text = tr(Str.Reply),
                         onClick = onReply,
                         style = ExpressiveButtonStyle.Tonal,
                         size = ExpressiveButtonSize.Small,
@@ -231,7 +233,7 @@ private fun UserCardBody(
                 }
             }
             ExpressiveButton(
-                text = if (copied) "Copied" else "Copy name",
+                text = tr(if (copied) Str.Copied else Str.CopyName),
                 onClick = {
                     clipboard.setText(AnnotatedString(card.login))
                     copied = true
@@ -244,7 +246,7 @@ private fun UserCardBody(
         Spacer(Modifier.height(16.dp))
 
         Text(
-            if (theirs.isEmpty()) "No messages from them since you opened chat" else "Their messages",
+            tr(if (theirs.isEmpty()) Str.CardNoMessages else Str.CardTheirMessages),
             style = MaterialTheme.typography.titleSmall,
             color = if (theirs.isEmpty()) c.onSurfaceVariant else c.onSurface,
         )

@@ -5,23 +5,27 @@ import com.puretv.twitch.core.adblock.AdMarkers
 import com.puretv.twitch.core.adblock.BackupStreamResolver
 import com.puretv.twitch.core.adblock.MediaPlaylistCleaner
 import com.puretv.twitch.core.adblock.PrefetchGate
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.AdBlockStrategyResult
 import com.puretv.twitch.core.model.CleanStreamResult
 import com.puretv.twitch.core.model.StreamQuality
-import com.puretv.twitch.core.stream.HlsMasterParser
-import com.puretv.twitch.core.stream.PlayableStreamCache
-import com.puretv.twitch.core.stream.StreamResolver
 import com.puretv.twitch.core.stream.Failure
 import com.puretv.twitch.core.stream.FailureKind
+import com.puretv.twitch.core.stream.HlsMasterParser
+import com.puretv.twitch.core.stream.PlayableStreamCache
 import com.puretv.twitch.core.stream.StreamFailures
+import com.puretv.twitch.core.stream.StreamResolver
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.isSuccess
 import io.ktor.server.application.ApplicationCallPipeline
 import io.ktor.server.application.call
 import io.ktor.server.engine.EmbeddedServer
@@ -31,23 +35,21 @@ import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import io.ktor.client.plugins.timeout
-import io.ktor.http.isSuccess
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.selects.select
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * SECTION 08.3 [CRITICAL] — local ad-blocked HLS delivery.
@@ -759,11 +761,8 @@ class LocalStreamProxy(
             runCatching { server.stop(0, 0) } // release anything half-bound
             engine = null
             if (isAddressInUse(e)) {
-                throw ProxyUnavailableException(
-                    "PureTV's local video proxy could not start because port $PORT is already in use. " +
-                        "This usually means another PureTV window is open, or a previous one did not fully close. " +
-                        "Close other PureTV windows and reopen this stream.",
-                )
+                // Shown as is on the stream screen, so worded in the UI language.
+                throw ProxyUnavailableException(tr(Str.ProxyPortInUse, "port" to PORT.toString()))
             }
             throw e
         }

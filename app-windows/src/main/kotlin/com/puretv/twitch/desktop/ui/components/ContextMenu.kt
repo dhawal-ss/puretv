@@ -15,7 +15,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import com.puretv.twitch.desktop.ui.theme.popIn
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -35,16 +34,19 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.ui.WindowDestination
 import com.puretv.twitch.desktop.ui.openInNewWindow
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
+import com.puretv.twitch.desktop.ui.theme.popIn
 
 /** One line of a context menu. */
 data class MenuAction(val label: String, val onClick: () -> Unit)
@@ -129,9 +131,9 @@ fun Modifier.contextMenu(
  */
 fun Modifier.openInNewWindowMenu(
     primary: WindowDestination,
-    primaryLabel: String = "Open in new window",
+    primaryLabel: String = tr(Str.OpenInNewWindow),
     secondary: WindowDestination? = null,
-    secondaryLabel: String = "Open channel in new window",
+    secondaryLabel: String = tr(Str.OpenChannelInNewWindow),
     keepLeftOf: Int? = null,
 ): Modifier = contextMenu(
     actions = {
@@ -149,7 +151,7 @@ fun Modifier.channelWindowMenu(login: String, live: Boolean, keepLeftOf: Int? = 
     if (live) {
         openInNewWindowMenu(
             primary = WindowDestination.Stream(login),
-            primaryLabel = "Watch in new window",
+            primaryLabel = tr(Str.WatchInNewWindow),
             secondary = WindowDestination.Channel(login),
             keepLeftOf = keepLeftOf,
         )

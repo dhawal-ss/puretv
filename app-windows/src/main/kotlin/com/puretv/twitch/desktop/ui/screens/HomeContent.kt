@@ -3,10 +3,8 @@ package com.puretv.twitch.desktop.ui.screens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.lazy.grid.LazyGridItemScope
-import com.puretv.twitch.desktop.ui.components.liveThumbnailUrl
-import com.puretv.twitch.desktop.ui.components.AnimatedCountText
-import com.puretv.twitch.desktop.ui.components.AnimatedReveal
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,18 +20,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.composed
-import com.puretv.twitch.desktop.ui.components.handCursor
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -42,17 +38,22 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.StreamInfo
 import com.puretv.twitch.core.playback.FlipOrigin
 import com.puretv.twitch.core.vod.WatchProgress
@@ -60,6 +61,8 @@ import com.puretv.twitch.desktop.data.WatchProgressStore
 import com.puretv.twitch.desktop.ui.FollowCardState
 import com.puretv.twitch.desktop.ui.HomeViewModel
 import com.puretv.twitch.desktop.ui.VodLaunch
+import com.puretv.twitch.desktop.ui.components.AnimatedCountText
+import com.puretv.twitch.desktop.ui.components.AnimatedReveal
 import com.puretv.twitch.desktop.ui.components.Avatar
 import com.puretv.twitch.desktop.ui.components.CoverImage
 import com.puretv.twitch.desktop.ui.components.EditorialEmptyState
@@ -76,18 +79,18 @@ import com.puretv.twitch.desktop.ui.components.SectionHeading
 import com.puretv.twitch.desktop.ui.components.ShieldPill
 import com.puretv.twitch.desktop.ui.components.SplitButton
 import com.puretv.twitch.desktop.ui.components.StreamCardSkeleton
+import com.puretv.twitch.desktop.ui.components.channelWindowMenu
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
 import com.puretv.twitch.desktop.ui.components.formatViewerCount
+import com.puretv.twitch.desktop.ui.components.handCursor
+import com.puretv.twitch.desktop.ui.components.liveThumbnailUrl
 import com.puretv.twitch.desktop.ui.components.prewarmStreamOnHover
 import com.puretv.twitch.desktop.ui.components.rememberFollowControl
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.runtime.LaunchedEffect
-import com.puretv.twitch.desktop.ui.components.channelWindowMenu
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
+import com.puretv.twitch.desktop.ui.theme.PureTvType
 import com.puretv.twitch.desktop.ui.theme.StaggerLedger
 import com.puretv.twitch.desktop.ui.theme.staggerIn
-import com.puretv.twitch.desktop.ui.theme.PureTvType
 import org.koin.core.Koin
 
 /**
@@ -154,7 +157,7 @@ fun HomeContent(
         when {
             state.isLoading -> {
                 item(key = "loading_heading", span = { GridItemSpan(maxLineSpan) }) {
-                    SectionHeading(title = "Live now", modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = PureTvMotion.itemFadeOut()))
+                    SectionHeading(title = tr(Str.LiveNow), modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = PureTvMotion.itemFadeOut()))
                 }
                 gridItems(List(8) { it }, key = { "skeleton_$it" }) {
                     StreamCardSkeleton(Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = PureTvMotion.itemFadeOut()))
@@ -192,7 +195,7 @@ fun HomeContent(
                 if (continueItems.isNotEmpty()) {
                     item(key = "continue", span = { GridItemSpan(maxLineSpan) }) {
                         Column(sectionMotion().padding(top = 20.dp)) {
-                            SectionHeading(title = "Continue watching")
+                            SectionHeading(title = tr(Str.ContinueWatching))
                             Spacer(Modifier.height(16.dp))
                             LazyRow(
                                 modifier = Modifier.fillMaxWidth().height(200.dp),
@@ -216,7 +219,7 @@ fun HomeContent(
                 if (state.following.isNotEmpty()) {
                     item(key = "following", span = { GridItemSpan(maxLineSpan) }) {
                         Column(sectionMotion().padding(top = 20.dp)) {
-                            SectionHeading(title = "From channels you follow")
+                            SectionHeading(title = tr(Str.HomeFromFollows))
                             Spacer(Modifier.height(16.dp))
                             LazyRow(
                                 modifier = Modifier.fillMaxWidth(),
@@ -257,7 +260,7 @@ fun HomeContent(
                 if (!state.isLoggedIn && state.topGames.isNotEmpty()) {
                     item(key = "games", span = { GridItemSpan(maxLineSpan) }) {
                         Column(sectionMotion().padding(top = 20.dp)) {
-                            SectionHeading(title = "Popular categories", actionLabel = "See all", onAction = onOpenBrowse)
+                            SectionHeading(title = tr(Str.HomePopularCategories), actionLabel = tr(Str.SeeAll), onAction = onOpenBrowse)
                             Spacer(Modifier.height(16.dp))
                             LazyRow(
                                 modifier = Modifier.fillMaxWidth(),
@@ -279,7 +282,7 @@ fun HomeContent(
 
                 if (state.topStreams.isNotEmpty()) {
                     item(key = "live_heading", span = { GridItemSpan(maxLineSpan) }) {
-                        SectionHeading(title = "Live now", modifier = sectionMotion().padding(top = 20.dp))
+                        SectionHeading(title = tr(Str.LiveNow), modifier = sectionMotion().padding(top = 20.dp))
                     }
                     gridItemsIndexed(state.topStreams, key = { _, it -> "live_${it.id}" }) { index, stream ->
                         StreamGridCard(
@@ -306,22 +309,22 @@ fun HomeContent(
                         Box(sectionMotion()) {
                             when {
                                 state.isLoggedIn -> EditorialEmptyState(
-                                    kicker = "Nothing live",
-                                    title = "No live streams right now",
-                                    message = "Your session may have expired. Try signing in again from the Account tab.",
+                                    kicker = tr(Str.NothingLive),
+                                    title = tr(Str.NoLiveStreams),
+                                    message = tr(Str.HomeSessionMayHaveExpired),
                                 )
                                 state.loadFailed -> EditorialEmptyState(
-                                    kicker = "Live now",
-                                    title = "Couldn't load live channels",
-                                    message = "Check your connection and try again.",
-                                    actionLabel = "Retry",
+                                    kicker = tr(Str.LiveNow),
+                                    title = tr(Str.HomeLoadFailed),
+                                    message = tr(Str.CheckConnectionTryAgain),
+                                    actionLabel = tr(Str.Retry),
                                     onAction = { viewModel.refresh() },
                                 )
                                 else -> EditorialEmptyState(
-                                    kicker = "Nothing live",
-                                    title = "No live streams right now",
-                                    message = "Check back in a moment.",
-                                    actionLabel = "Refresh",
+                                    kicker = tr(Str.NothingLive),
+                                    title = tr(Str.NoLiveStreams),
+                                    message = tr(Str.CheckBackSoon),
+                                    actionLabel = tr(Str.Refresh),
                                     onAction = { viewModel.refresh() },
                                 )
                             }
@@ -348,16 +351,16 @@ private fun SignInPrompt(onSignIn: () -> Unit, modifier: Modifier = Modifier) {
     ExpressivePanel(modifier = modifier.fillMaxWidth(), padding = 24.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f)) {
-                Text("See the channels you follow", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+                Text(tr(Str.HomeSignInTitle), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "You're watching without an account. Sign in with Twitch to bring in your follows and chat.",
+                    tr(Str.HomeSignInHint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onSurfaceVariant,
                 )
             }
             ExpressiveButton(
-                text = "Sign in",
+                text = tr(Str.SignIn),
                 onClick = onSignIn,
                 style = ExpressiveButtonStyle.Filled,
                 size = ExpressiveButtonSize.Medium,
@@ -444,9 +447,9 @@ private fun HomeHero(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LivePill(pulse = true)
-                ShieldPill("ADS BLOCKED")
+                ShieldPill(tr(Str.AdsBlocked))
                 Text(
-                    (if (hero.followed) "From a channel you follow" else "Live now").uppercase(),
+                    tr(if (hero.followed) Str.HomeFromAFollow else Str.LiveNow).uppercase(),
                     style = PureTvType.kicker,
                     color = c.onSurface.copy(alpha = 0.72f),
                 )
@@ -482,7 +485,7 @@ private fun HomeHero(
                 }
                 Text("·", color = c.onSurface.copy(alpha = 0.5f))
                 AnimatedCountText(
-                    "${formatViewerCount(hero.viewerCount)} watching",
+                    trn(Str.WatchingCount, hero.viewerCount, "count" to formatViewerCount(hero.viewerCount)),
                     style = PureTvType.data,
                     color = c.onSurface.copy(alpha = 0.82f),
                     rank = hero.viewerCount.toLong(),
@@ -491,7 +494,7 @@ private fun HomeHero(
             Spacer(Modifier.height(28.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SplitButton(
-                    text = "Watch now",
+                    text = tr(Str.WatchNow),
                     icon = ExpressiveIcons.Play,
                     onClick = onWatch,
                     trailingIcon = ExpressiveIcons.ExpandMore,
@@ -551,7 +554,7 @@ private fun ContinueWatchingCard(
         if (showText) {
             Column(Modifier.align(Alignment.BottomStart).padding(if (wide) 20.dp else 16.dp)) {
                 Text(
-                    progress.title.ifBlank { "Past broadcast" },
+                    progress.title.ifBlank { tr(Str.HistoryUntitledVideo) },
                     style = if (wide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                     color = c.onSurface,
                     maxLines = if (wide) 2 else 1,
@@ -585,7 +588,7 @@ private fun ContinueWatchingCard(
         ) {
             Icon(
                 Icons.Filled.Close,
-                contentDescription = "Remove from Continue watching",
+                contentDescription = tr(Str.RemoveFromContinue),
                 tint = c.onSurface,
                 modifier = Modifier.size(if (showText) 15.dp else 12.dp),
             )
@@ -657,7 +660,7 @@ private fun StreamGridCard(
                     CoverImage(null, channelName, null, Modifier.fillMaxSize().alpha(0.4f))
                     Avatar(channelName, avatarUrl, size = 44, modifier = Modifier.align(Alignment.Center))
                     Text(
-                        "OFFLINE",
+                        tr(Str.Offline).uppercase(),
                         style = PureTvType.dataSmall,
                         color = c.onSurfaceVariant,
                         modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
@@ -679,7 +682,7 @@ private fun StreamGridCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val subtitle = if (isLive) game else "Offline"
+                    val subtitle = if (isLive) game else tr(Str.Offline)
                     if (subtitle.isNotBlank()) {
                         Text(
                             subtitle,
@@ -719,11 +722,9 @@ private fun formatTimeLeft(remainingMs: Long): String {
     val hours = totalSeconds / 3600
     val minutes = (totalSeconds % 3600) / 60
     val seconds = totalSeconds % 60
-    return if (hours > 0) {
-        "%d:%02d:%02d left".format(hours, minutes, seconds)
-    } else {
-        "%d:%02d left".format(minutes, seconds)
-    }
+    val time = if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
+    return tr(Str.TimeLeft, "time" to time)
+
 }
 
 /** A live stream's preview, kept fresh (see [liveThumbnailUrl]). Null when blank. */

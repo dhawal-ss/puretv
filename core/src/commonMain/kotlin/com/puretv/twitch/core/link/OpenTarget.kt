@@ -149,7 +149,6 @@ class OpenTargetResolver(
         val VIDEO_GONE: String get() = tr(Str.LinkVideoGone)
         val VIDEO_LOOKUP_FAILED: String get() = tr(Str.LinkVideoLookupFailed)
 
-
         private fun clipLookup(repo: ClipRepository): suspend (String) -> ClipInfo? = { slug -> repo.playableClip(slug)?.info }
 
         fun from(streams: StreamRepository, vods: VodRepository, clips: ClipRepository? = null) = OpenTargetResolver(

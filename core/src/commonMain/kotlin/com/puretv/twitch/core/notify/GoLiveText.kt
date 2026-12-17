@@ -62,7 +62,6 @@ object GoLiveText {
             tr(Str.ListAnd, "first" to names.dropLast(1).joinToString(", "), "last" to names.last())
         }
 
-
     private fun cut(text: String): String =
         if (text.length <= MAX_BODY) text else text.take(MAX_BODY - 3).trimEnd() + "..."
 }

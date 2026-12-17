@@ -23,6 +23,8 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.ui.components.ExpressiveIconButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.ExpressiveSlider
@@ -73,14 +75,14 @@ fun MiniControlStrip(
         }
         ExpressiveIconButton(
             icon = if (isPlaying) ExpressiveIcons.Pause else ExpressiveIcons.Play,
-            contentDescription = if (isPlaying) "Pause" else "Play",
+            contentDescription = tr(if (isPlaying) Str.Pause else Str.Play),
             onClick = onTogglePlayPause,
             boxSize = 36.dp,
             iconSize = 20.dp,
         )
         ExpressiveIconButton(
             icon = if (isMuted || volume == 0) ExpressiveIcons.VolumeOff else ExpressiveIcons.VolumeUp,
-            contentDescription = if (isMuted || volume == 0) "Unmute" else "Mute",
+            contentDescription = tr(if (isMuted || volume == 0) Str.Unmute else Str.Mute),
             onClick = onToggleMute,
             boxSize = 36.dp,
             iconSize = 20.dp,
@@ -92,14 +94,14 @@ fun MiniControlStrip(
         )
         ExpressiveIconButton(
             icon = ExpressiveIcons.Expand,
-            contentDescription = "Back to the full window",
+            contentDescription = tr(Str.MiniBackToWindow),
             onClick = onExpand,
             boxSize = 36.dp,
             iconSize = 20.dp,
         )
         ExpressiveIconButton(
             icon = ExpressiveIcons.Close,
-            contentDescription = "Close the stream",
+            contentDescription = tr(Str.MiniCloseStream),
             onClick = onClose,
             boxSize = 36.dp,
             iconSize = 20.dp,

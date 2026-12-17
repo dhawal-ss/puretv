@@ -270,7 +270,6 @@ enum class UpscalingMode(private val labelKey: Str) {
     val label: String get() = tr(labelKey)
 }
 
-
 /** Selects which media-player backend handles playback.
  *  VLC  — VLCJ / libVLC (current default; stable, battle-tested).
  *  MPV  — libmpv via JNA (opt-in; enables GPU upscaling via libplacebo/Anime4K). */
@@ -403,4 +402,8 @@ data class AppSettings(
     // keeps its own small speed changes for latency. Phone and TV for now; older
     // settings files load at normal speed.
     val vodPlaybackSpeed: Float = 1f,
+
+    // UI language: "system" (follow the device) or an AppLanguage tag such as "de".
+    // Older settings files load following the system. See i18n.LanguageSetting.
+    val language: String = "system",
 )

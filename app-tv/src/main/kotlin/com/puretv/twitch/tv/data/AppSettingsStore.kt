@@ -88,6 +88,7 @@ class AppSettingsStore(
 
         // Remote control (Wave 4).
         val TV_REMOTE_FLIP = booleanPreferencesKey("tv_remote_flip")
+        val LANGUAGE = stringPreferencesKey("language")
 
         // Per-channel go-live alerts: the channels the viewer turned the bell on for.
         val NOTIFY_CHANNELS = stringSetPreferencesKey("notify_channels")
@@ -141,6 +142,7 @@ class AppSettingsStore(
             vodPlaybackSpeed = VodSpeed.coerce(prefs[Keys.VOD_PLAYBACK_SPEED] ?: AppSettings().vodPlaybackSpeed),
             // Remote control (Wave 4).
             tvRemoteFlip = prefs[Keys.TV_REMOTE_FLIP] ?: AppSettings().tvRemoteFlip,
+            language = prefs[Keys.LANGUAGE] ?: AppSettings().language,
             // Per-channel go-live alerts.
             notifyChannels = prefs[Keys.NOTIFY_CHANNELS] ?: emptySet(),
             perChannelNoteDismissed = prefs[Keys.PER_CHANNEL_NOTE_DISMISSED] ?: false,
@@ -201,6 +203,7 @@ class AppSettingsStore(
             prefs[Keys.VOD_PLAYBACK_SPEED] = VodSpeed.coerce(next.vodPlaybackSpeed)
             // Remote control (Wave 4).
             prefs[Keys.TV_REMOTE_FLIP] = next.tvRemoteFlip
+            prefs[Keys.LANGUAGE] = next.language
             // Per-channel go-live alerts.
             prefs[Keys.NOTIFY_CHANNELS] = next.notifyChannels.mapTo(HashSet()) { it.lowercase() }
             prefs[Keys.PER_CHANNEL_NOTE_DISMISSED] = next.perChannelNoteDismissed

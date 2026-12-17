@@ -39,7 +39,6 @@ data class Failure(val kind: FailureKind, val detail: String) {
     fun reason(): String = when (kind) {
         FailureKind.UNKNOWN -> kind.advice
         else -> tr(Str.FailTitleAdvice, "title" to kind.title, "advice" to kind.advice)
-
     }
 }
 

@@ -71,7 +71,6 @@ enum class AudioLevelling(
     companion object {
         val DEFAULT = BALANCED
 
-
         /** The level stored as [key]; anything unknown (or an older file without one) is [DEFAULT]. */
         fun parse(key: String?): AudioLevelling = entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: DEFAULT
     }

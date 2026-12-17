@@ -42,6 +42,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.player.SharedVideoView
 import com.puretv.twitch.desktop.player.textEntryActive
 import com.puretv.twitch.desktop.ui.components.Avatar
@@ -50,11 +52,11 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import java.awt.KeyEventDispatcher
 import java.awt.KeyboardFocusManager
 import java.awt.event.KeyEvent
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** The mini player's video, 16:9. */
 private val VIDEO_WIDTH = 320.dp
@@ -180,9 +182,9 @@ internal fun LiveMiniPlayer(
                     )
                     Text(
                         when {
-                            buffering -> "Loading..."
-                            !playing -> "Paused"
-                            else -> state.streamInfo?.gameName?.ifBlank { null } ?: "Live"
+                            buffering -> tr(Str.Loading)
+                            !playing -> tr(Str.Paused)
+                            else -> state.streamInfo?.gameName?.ifBlank { null } ?: tr(Str.FilterLive)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = c.onSurfaceVariant,
@@ -192,21 +194,21 @@ internal fun LiveMiniPlayer(
                 }
                 ExpressiveIconButton(
                     icon = if (playing) ExpressiveIcons.Pause else ExpressiveIcons.Play,
-                    contentDescription = if (playing) "Pause" else "Play",
+                    contentDescription = tr(if (playing) Str.Pause else Str.Play),
                     onClick = { session.togglePlayPause() },
                     boxSize = 40.dp,
                     iconSize = 20.dp,
                 )
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.Expand,
-                    contentDescription = "Back to the stream",
+                    contentDescription = tr(Str.MiniBackToStream),
                     onClick = onExpand,
                     boxSize = 40.dp,
                     iconSize = 18.dp,
                 )
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.Close,
-                    contentDescription = "Close the mini player",
+                    contentDescription = tr(Str.MiniClose),
                     onClick = onClose,
                     boxSize = 40.dp,
                     iconSize = 20.dp,

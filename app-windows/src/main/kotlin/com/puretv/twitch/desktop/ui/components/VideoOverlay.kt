@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -55,16 +56,13 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.window.DialogWindow
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.platform.WindowTransitions
 import com.puretv.twitch.desktop.platform.WindowsNative
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.Dialog
 import java.awt.GraphicsDevice
 import java.awt.GraphicsEnvironment
@@ -78,6 +76,10 @@ import java.awt.image.BufferedImage
 import javax.swing.RootPaneContainer
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Controls that float over the video, the way Twitch's do.
@@ -175,7 +177,7 @@ fun VideoOverlayWindow(
     region = region,
     show = true,
     focusable = false,
-    title = "PureTV player controls",
+    title = tr(Str.OverlayControlsTitle),
     content = content,
 )
 
@@ -198,7 +200,7 @@ fun ChatOverlayWindow(
     region = region,
     show = show,
     focusable = true,
-    title = "PureTV chat",
+    title = tr(Str.OverlayChatTitle),
     content = content,
 )
 

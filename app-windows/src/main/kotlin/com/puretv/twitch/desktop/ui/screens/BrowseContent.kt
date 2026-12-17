@@ -1,5 +1,6 @@
 package com.puretv.twitch.desktop.ui.screens
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,12 +17,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.ui.draw.clip
-import com.puretv.twitch.desktop.ui.components.Skeleton
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,26 +30,29 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.CategorySort
 import com.puretv.twitch.core.model.formatCategoryViewers
 import com.puretv.twitch.desktop.ui.BrowseViewModel
-import com.puretv.twitch.desktop.ui.components.ExpressiveFilterChip
-import com.puretv.twitch.desktop.ui.theme.PureTvType
-import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
 import com.puretv.twitch.desktop.ui.WindowDestination
-import com.puretv.twitch.desktop.ui.components.openInNewWindowMenu
 import com.puretv.twitch.desktop.ui.components.CoverImage
 import com.puretv.twitch.desktop.ui.components.EditorialEmptyState
+import com.puretv.twitch.desktop.ui.components.ExpressiveFilterChip
 import com.puretv.twitch.desktop.ui.components.PageTitle
+import com.puretv.twitch.desktop.ui.components.Skeleton
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
 import com.puretv.twitch.desktop.ui.components.expressiveSurface
+import com.puretv.twitch.desktop.ui.components.openInNewWindowMenu
+import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
+import com.puretv.twitch.desktop.ui.theme.PureTvType
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.koin.core.Koin
 
@@ -95,7 +97,7 @@ fun BrowseContent(
     ) {
         fullSpan {
             Column {
-                PageTitle("Browse")
+                PageTitle(tr(Str.NavBrowse))
                 Spacer(Modifier.height(20.dp))
                 // How to order the categories: three plain choices, always in view at the top.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -114,10 +116,10 @@ fun BrowseContent(
         when {
             state.error != null -> fullSpan(key = "error") {
                 EditorialEmptyState(
-                    kicker = "Categories",
-                    title = "Couldn't load categories",
+                    kicker = tr(Str.Categories),
+                    title = tr(Str.CategoriesLoadFailed),
                     message = state.error!!,
-                    actionLabel = "Retry",
+                    actionLabel = tr(Str.Retry),
                     onAction = { viewModel.load() },
                     modifier = itemMotion(),
                 )
@@ -129,9 +131,9 @@ fun BrowseContent(
             }
             state.games.isEmpty() -> fullSpan(key = "empty") {
                 EditorialEmptyState(
-                    kicker = "Categories",
-                    title = "Nothing to browse yet",
-                    message = "Top categories will appear here in a moment.",
+                    kicker = tr(Str.Categories),
+                    title = tr(Str.NothingToBrowse),
+                    message = tr(Str.NothingToBrowseHint),
                     modifier = itemMotion(),
                 )
             }
@@ -185,7 +187,7 @@ internal fun GameTile(
     Column(
         modifier = modifier.then(
             if (gameId == null) Modifier
-            else Modifier.openInNewWindowMenu(WindowDestination.Category(gameId, name), "Open category in new window"),
+            else Modifier.openInNewWindowMenu(WindowDestination.Category(gameId, name), tr(Str.OpenCategoryNewWindow)),
         ).expressiveClickable(
             interaction = interaction,
             onClick = onClick,

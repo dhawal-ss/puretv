@@ -1,5 +1,10 @@
 package com.puretv.twitch.desktop.ui
 
+import com.puretv.twitch.core.i18n.L10n
+import com.puretv.twitch.core.i18n.LocaleFormat
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -11,17 +16,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** Compact count for display: 11_301_990 -> "11.3M", 12_400 -> "12.4K", 947 -> "947". */
-fun formatCompact(n: Long): String = when {
-    n < 0 -> "0"
-    n >= 1_000_000 -> oneDecimal(n / 1_000_000.0) + "M"
-    n >= 1_000 -> oneDecimal(n / 1_000.0) + "K"
-    else -> n.toString()
-}
-
-private fun oneDecimal(v: Double): String {
-    val s = String.format(Locale.US, "%.1f", v)
-    return if (s.endsWith(".0")) s.dropLast(2) else s
-}
+fun formatCompact(n: Long): String = LocaleFormat.compact(n.coerceAtLeast(0))
 
 private fun parseInstant(iso: String?): Instant? {
     if (iso.isNullOrBlank()) return null
@@ -34,9 +29,9 @@ fun accountAgeLabel(createdAtIso: String, now: Instant = Instant.now()): String 
     val days = ChronoUnit.DAYS.between(created, now)
     return when {
         days < 0 -> ""
-        days < 30 -> "New"
-        days < 365 -> { val m = (days / 30).toInt().coerceAtMost(11); "" + m + if (m == 1) " month" else " months" }
-        else -> { val y = (days / 365).toInt(); "" + y + if (y == 1) " year" else " years" }
+        days < 30 -> tr(Str.AccountAgeNew)
+        days < 365 -> trn(Str.CountMonths, (days / 30).toInt().coerceAtMost(11))
+        else -> trn(Str.CountYears, (days / 365).toInt())
     }
 }
 
@@ -53,7 +48,7 @@ fun uptimeLabel(startedAtIso: String?, now: Instant = Instant.now()): String? {
     if (secs < 0) return null
     val h = secs / 3600
     val m = (secs % 3600) / 60
-    return if (h > 0) "" + h + "h " + m + "m" else "" + m + "m"
+    return if (h > 0) tr(Str.UptimeHoursMinutes, "h" to h.toString(), "m" to m.toString()) else tr(Str.UptimeMinutes, "m" to m.toString())
 }
 
 /**
@@ -65,17 +60,18 @@ fun dateWithAgeLabel(
     iso: String,
     zone: ZoneId = ZoneId.systemDefault(),
     today: LocalDate = LocalDate.now(zone),
-    locale: Locale = Locale.getDefault(),
+    // The UI language, not the JVM's: the date sits in a sentence in that language.
+    locale: Locale = Locale.forLanguageTag(L10n.language.tag),
 ): String? {
     val date = parseInstant(iso)?.atZone(zone)?.toLocalDate() ?: return null
     val formatted = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
     val age = Period.between(date, today)
     val ageText = when {
-        age.isNegative -> "today"
-        age.years >= 1 -> if (age.years == 1) "1 year" else "${age.years} years"
-        age.months >= 1 -> if (age.months == 1) "1 month" else "${age.months} months"
-        age.days >= 1 -> if (age.days == 1) "1 day" else "${age.days} days"
-        else -> "today"
+        age.isNegative -> tr(Str.TodayLower)
+        age.years >= 1 -> trn(Str.CountYears, age.years)
+        age.months >= 1 -> trn(Str.CountMonths, age.months)
+        age.days >= 1 -> trn(Str.DurationDays, age.days)
+        else -> tr(Str.TodayLower)
     }
     return "$formatted · $ageText"
 }

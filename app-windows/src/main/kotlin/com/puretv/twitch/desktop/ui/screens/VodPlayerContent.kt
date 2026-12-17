@@ -1,7 +1,5 @@
 package com.puretv.twitch.desktop.ui.screens
 
-import com.puretv.twitch.desktop.platform.AppRestart
-import com.puretv.twitch.desktop.player.DesktopPlayerProvider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -10,6 +8,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,77 +38,80 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
-import com.puretv.twitch.desktop.ui.components.ChatSidePanel
-import com.puretv.twitch.desktop.ui.components.rememberChatWidth
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.puretv.twitch.desktop.data.DesktopSettingsStore
-import com.puretv.twitch.core.vod.VodSpeed
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.model.ClipInfo
 import com.puretv.twitch.core.vod.MutedStretches
+import com.puretv.twitch.core.vod.VodSpeed
+import com.puretv.twitch.desktop.data.DesktopSettingsStore
+import com.puretv.twitch.desktop.platform.AppRestart
+import com.puretv.twitch.desktop.player.DesktopPlayerProvider
 import com.puretv.twitch.desktop.player.VlcPlayerView
+import com.puretv.twitch.desktop.player.WindowPlayback
 import com.puretv.twitch.desktop.player.formatTimecode
 import com.puretv.twitch.desktop.ui.AddOutcome
-import com.puretv.twitch.desktop.ui.LocalAppShell
-import com.puretv.twitch.desktop.ui.MultiSession
-import com.puretv.twitch.desktop.ui.note
-import com.puretv.twitch.desktop.ui.toTileSource
-import com.puretv.twitch.desktop.ui.PlayerMode
+import com.puretv.twitch.desktop.ui.AppWindows
 import com.puretv.twitch.desktop.ui.HeldKey
+import com.puretv.twitch.desktop.ui.LocalAppShell
+import com.puretv.twitch.desktop.ui.LocalAwtWindow
+import com.puretv.twitch.desktop.ui.LocalWindowPlayback
+import com.puretv.twitch.desktop.ui.MultiSession
+import com.puretv.twitch.desktop.ui.NativePointerActivity
+import com.puretv.twitch.desktop.ui.PlayerMode
 import com.puretv.twitch.desktop.ui.PlayerShortcuts
 import com.puretv.twitch.desktop.ui.ShortcutAction
-import com.puretv.twitch.desktop.ui.AppWindows
-import com.puretv.twitch.desktop.ui.LocalAwtWindow
-import com.puretv.twitch.desktop.ui.NativePointerActivity
-import com.puretv.twitch.desktop.ui.LocalWindowPlayback
-import com.puretv.twitch.desktop.player.WindowPlayback
 import com.puretv.twitch.desktop.ui.VodChatViewModel
 import com.puretv.twitch.desktop.ui.VodLaunch
-import com.puretv.twitch.desktop.ui.clipByline
-import com.puretv.twitch.desktop.ui.fullVideoLaunch
-import com.puretv.twitch.core.model.ClipInfo
-import com.puretv.twitch.desktop.ui.components.CoverImage
-import com.puretv.twitch.desktop.ui.theme.fadeInOnEnter
 import com.puretv.twitch.desktop.ui.VodPlayerViewModel
-import com.puretv.twitch.desktop.ui.components.PlayerGate
-import com.puretv.twitch.desktop.ui.components.PlayerOverlayContent
-import com.puretv.twitch.desktop.ui.components.VideoOverlay
-import com.puretv.twitch.desktop.ui.components.VideoOverlayWindow
-import com.puretv.twitch.desktop.ui.components.anchoredBy
-import com.puretv.twitch.desktop.ui.components.rememberScreenAnchor
+import com.puretv.twitch.desktop.ui.clipByline
+import com.puretv.twitch.desktop.ui.components.ChatSidePanel
+import com.puretv.twitch.desktop.ui.components.CoverImage
 import com.puretv.twitch.desktop.ui.components.ExpressiveButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.desktop.ui.components.ExpressiveIconButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.ExpressiveSlider
+import com.puretv.twitch.desktop.ui.components.PlayerGate
+import com.puretv.twitch.desktop.ui.components.PlayerOverlayContent
 import com.puretv.twitch.desktop.ui.components.PlayerSettingsMenu
 import com.puretv.twitch.desktop.ui.components.RtxMenuState
-import com.puretv.twitch.desktop.ui.components.topBarChannelLink
 import com.puretv.twitch.desktop.ui.components.SeekPreview
+import com.puretv.twitch.desktop.ui.components.VideoOverlay
+import com.puretv.twitch.desktop.ui.components.VideoOverlayWindow
+import com.puretv.twitch.desktop.ui.components.anchoredBy
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
+import com.puretv.twitch.desktop.ui.components.rememberChatWidth
+import com.puretv.twitch.desktop.ui.components.rememberScreenAnchor
+import com.puretv.twitch.desktop.ui.components.topBarChannelLink
+import com.puretv.twitch.desktop.ui.fullVideoLaunch
+import com.puretv.twitch.desktop.ui.note
 import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
+import com.puretv.twitch.desktop.ui.theme.fadeInOnEnter
+import com.puretv.twitch.desktop.ui.toTileSource
+import java.awt.KeyEventDispatcher
+import java.awt.KeyboardFocusManager
+import java.awt.event.KeyEvent
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
-import kotlin.math.roundToInt
 import org.koin.core.parameter.parametersOf
-import java.awt.KeyEventDispatcher
-import java.awt.KeyboardFocusManager
-import java.awt.event.KeyEvent
 
 /** The player-chrome card radius. Fixed rather than [PureTvTheme.shapes] because the
  *  live and VOD players share this exact silhouette regardless of the user's shape
@@ -302,8 +304,8 @@ private fun VodPlayerScreen(
         VodTopBar(
             mode = mode,
             title = when {
-                clip != null -> clip.title.ifBlank { "Clip" }
-                else -> launch.title.ifBlank { state.videoTitle ?: "Past broadcast" }
+                clip != null -> clip.title.ifBlank { tr(Str.Clip) }
+                else -> launch.title.ifBlank { state.videoTitle ?: tr(Str.HistoryUntitledVideo) }
             },
             channelLogin = note ?: clip?.let(::clipByline) ?: launch.channelLogin,
             // While a note stands in for the channel line it is a message, not a link.
@@ -473,7 +475,7 @@ private fun VodPlayerScreen(
                         )
                     }
                     if (state.loading && state.error == null) {
-                        Text("Loading…", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr(Str.LoadingShort), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
 
@@ -532,7 +534,7 @@ private fun VodTopBar(
         if (mode == PlayerMode.DEFAULT) {
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Back,
-                contentDescription = "Back",
+                contentDescription = tr(Str.Back),
                 onClick = onBack,
                 boxSize = 48.dp,
             )
@@ -564,19 +566,19 @@ private fun VodTopBar(
         if (broadcastActions) {
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Grid,
-                contentDescription = "Add to multi-stream",
+                contentDescription = tr(Str.AddToMulti),
                 onClick = onAddToMulti,
                 boxSize = 48.dp,
             )
             ExpressiveIconButton(
                 icon = ExpressiveIcons.OpenInNew,
-                contentDescription = "Pop out into its own window",
+                contentDescription = tr(Str.PopOutOwnWindow),
                 onClick = onPopOut,
                 boxSize = 48.dp,
             )
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Chat,
-                contentDescription = "Toggle chat",
+                contentDescription = tr(Str.ToggleChat),
                 onClick = onToggleChat,
                 style = if (isChatOpen) ExpressiveButtonStyle.Tonal else ExpressiveButtonStyle.Text,
                 boxSize = 48.dp,
@@ -584,14 +586,14 @@ private fun VodTopBar(
         }
         ExpressiveIconButton(
             icon = ExpressiveIcons.AspectRatio,
-            contentDescription = "Theater mode",
+            contentDescription = tr(Str.TheaterMode),
             onClick = onToggleTheater,
             style = if (mode == PlayerMode.THEATER) ExpressiveButtonStyle.Tonal else ExpressiveButtonStyle.Text,
             boxSize = 48.dp,
         )
         ExpressiveIconButton(
             icon = if (mode == PlayerMode.FULLSCREEN) ExpressiveIcons.FullscreenExit else ExpressiveIcons.Fullscreen,
-            contentDescription = "Fullscreen",
+            contentDescription = tr(Str.Fullscreen),
             onClick = onToggleFullscreen,
             style = if (mode == PlayerMode.FULLSCREEN) ExpressiveButtonStyle.Tonal else ExpressiveButtonStyle.Text,
             boxSize = 48.dp,
@@ -624,10 +626,10 @@ private fun VodControls(
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Resume from ${formatTimecode(at)}?", style = PureTvType.data, color = c.onSurface, modifier = Modifier.weight(1f))
-                ExpressiveButton(text = "Resume", onClick = viewModel::resume, style = ExpressiveButtonStyle.Filled, size = ExpressiveButtonSize.Small)
+                Text(tr(Str.ResumeFrom, "time" to formatTimecode(at)), style = PureTvType.data, color = c.onSurface, modifier = Modifier.weight(1f))
+                ExpressiveButton(text = tr(Str.Resume), onClick = viewModel::resume, style = ExpressiveButtonStyle.Filled, size = ExpressiveButtonSize.Small)
                 Spacer(Modifier.width(8.dp))
-                ExpressiveButton(text = "Start over", onClick = viewModel::startOver, style = ExpressiveButtonStyle.Outlined, size = ExpressiveButtonSize.Small)
+                ExpressiveButton(text = tr(Str.StartOver), onClick = viewModel::startOver, style = ExpressiveButtonStyle.Outlined, size = ExpressiveButtonSize.Small)
             }
         }
 
@@ -667,7 +669,7 @@ private fun VodControls(
             ) {
                 Icon(
                     if (status.isPlaying) ExpressiveIcons.Pause else ExpressiveIcons.Play,
-                    contentDescription = if (status.isPlaying) "Pause" else "Play",
+                    contentDescription = tr(if (status.isPlaying) Str.Pause else Str.Play),
                     tint = c.onPrimary,
                     modifier = Modifier.size(26.dp),
                 )
@@ -675,7 +677,7 @@ private fun VodControls(
 
             ExpressiveIconButton(
                 icon = if (status.isMuted || status.volume == 0) ExpressiveIcons.VolumeOff else ExpressiveIcons.VolumeUp,
-                contentDescription = if (status.isMuted) "Unmute" else "Mute",
+                contentDescription = tr(if (status.isMuted) Str.Unmute else Str.Mute),
                 onClick = viewModel::toggleMute,
                 style = ExpressiveButtonStyle.Tonal,
                 boxSize = 52.dp,
@@ -743,7 +745,7 @@ private fun VodControls(
                 ) {
                     Icon(
                         ExpressiveIcons.Settings,
-                        contentDescription = "Playback settings",
+                        contentDescription = tr(Str.PlaybackSettings),
                         tint = if (settingsOpen) c.primary else c.onSurfaceVariant,
                         modifier = Modifier.size(24.dp),
                     )
@@ -770,7 +772,7 @@ private fun ClipEndCard(clip: ClipInfo, onReplay: () -> Unit, onWatchVod: (() ->
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                clip.title.ifBlank { "Clip" },
+                clip.title.ifBlank { tr(Str.Clip) },
                 style = MaterialTheme.typography.headlineSmall,
                 color = Color.White,
                 maxLines = 2,
@@ -778,14 +780,14 @@ private fun ClipEndCard(clip: ClipInfo, onReplay: () -> Unit, onWatchVod: (() ->
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExpressiveButton(
-                    text = "Replay",
+                    text = tr(Str.Replay),
                     onClick = onReplay,
                     style = ExpressiveButtonStyle.Filled,
                     icon = ExpressiveIcons.Play,
                 )
                 if (onWatchVod != null) {
                     ExpressiveButton(
-                        text = "Watch full video at this moment",
+                        text = tr(Str.WatchFullVideo),
                         onClick = onWatchVod,
                         style = ExpressiveButtonStyle.Tonal,
                         icon = ExpressiveIcons.OpenInNew,
@@ -793,7 +795,7 @@ private fun ClipEndCard(clip: ClipInfo, onReplay: () -> Unit, onWatchVod: (() ->
                 }
             }
             if (onWatchVod == null) {
-                Text("The full broadcast isn't available any more.", style = PureTvType.data, color = c.onSurfaceVariant)
+                Text(tr(Str.FullBroadcastGone), style = PureTvType.data, color = c.onSurfaceVariant)
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.puretv.twitch.desktop.ui.chat
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.ui.PlayerMode
 import java.awt.Rectangle
 import kotlin.math.abs
@@ -11,12 +13,13 @@ import kotlin.math.min
  * beside the video in the normal window and floats it over the picture in theater and
  * fullscreen.
  */
-enum class ChatPlacement(val key: String, val label: String) {
-    SIDE("side", "Beside"),
-    OVER_VIDEO("overlay", "Over the video"),
-    OVER_VIDEO_IMMERSIVE("overlay_immersive", "Over in theater"),
+enum class ChatPlacement(val key: String, private val labelKey: Str) {
+    SIDE("side", Str.ChatPlacementSide),
+    OVER_VIDEO("overlay", Str.ChatPlacementOver),
+    OVER_VIDEO_IMMERSIVE("overlay_immersive", Str.ChatPlacementOverTheater),
     ;
 
+    val label: String get() = tr(labelKey)
     companion object {
         /** Anything unknown (or missing) is [SIDE]. */
         fun parse(raw: String?): ChatPlacement = entries.firstOrNull { it.key == raw } ?: SIDE

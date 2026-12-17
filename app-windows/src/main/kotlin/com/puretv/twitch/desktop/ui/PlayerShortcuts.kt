@@ -1,5 +1,7 @@
 package com.puretv.twitch.desktop.ui
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.vod.VodSpeed
 import com.puretv.twitch.desktop.platform.ShortcutKey
 import java.awt.event.KeyEvent
@@ -179,23 +181,25 @@ object PlayerShortcuts {
     /** One row of the shortcuts sheet. */
     data class Help(val keys: String, val what: String)
 
-    val help: List<Help> = listOf(
-        Help("Space", "Play or pause"),
-        Help("F or F11", "Fullscreen"),
-        Help("T", "Theater mode"),
-        Help("C", "Show or hide chat"),
-        Help("O", "Chat over the video or beside it"),
-        Help("I", "Mini player"),
-        Help("Esc", "Close the menu, or leave fullscreen, theater or the mini player"),
-        Help("Page Up / Page Down", "Next or previous channel"),
-        Help("Up / Down", "Volume"),
-        Help("M", "Mute"),
-        Help("A", "Even out loud and quiet audio"),
-        Help("Z", "Sleep timer"),
-        Help("< / >", "Slower or faster (past broadcasts)"),
-        Help("Hold X", "Compare with upscaling off (mpv)"),
-        Help("F3", "Upscaling stats (mpv)"),
-        Help("?", "This list"),
+    // Key names stay as printed on the keyboard; only the words around them are
+    // translated. Built on each read so the sheet follows the UI language.
+    val help: List<Help> get() = listOf(
+        Help("Space", tr(Str.KeyPlayPause)),
+        Help(tr(Str.KeyOr, "a" to "F", "b" to "F11"), tr(Str.Fullscreen)),
+        Help("T", tr(Str.TheaterMode)),
+        Help("C", tr(Str.KeyShowHideChat)),
+        Help("O", tr(Str.KeyChatPlacement)),
+        Help("I", tr(Str.MiniPlayer)),
+        Help("Esc", tr(Str.KeyEsc)),
+        Help("Page Up / Page Down", tr(Str.KeyNextPrevChannel)),
+        Help("Up / Down", tr(Str.KeyVolume)),
+        Help("M", tr(Str.Mute)),
+        Help("A", tr(Str.SetEvenAudio)),
+        Help("Z", tr(Str.MenuSleepTimer)),
+        Help("< / >", tr(Str.KeySlowerFaster)),
+        Help(tr(Str.KeyHold, "key" to "X"), tr(Str.KeyCompareUpscaling)),
+        Help("F3", tr(Str.KeyUpscalingStats)),
+        Help("?", tr(Str.KeyThisList)),
     )
 }
 
@@ -296,10 +300,10 @@ object MultiShortcuts {
     }
 
     /** The one-line hint under the grid, from the same table the keys use. */
-    val HINT = "Up / Down volume and M mute (selected channel)   Z sleep timer   ${ShortcutKey.label()} + Left / Right move the selected channel"
+    val HINT: String get() = tr(Str.MultiHint, "mod" to ShortcutKey.label())
 
     /** The hint when the selected tile is a past video. */
-    val VOD_HINT = "Space play or pause   Left / Right skip 5 s (Shift 30 s)   J / L skip 10 s   Up / Down volume   M mute   Z sleep timer   ${ShortcutKey.label()} + Left / Right move"
+    val VOD_HINT: String get() = tr(Str.MultiVodHint, "mod" to ShortcutKey.label())
 }
 
 /** What a keyboard shortcut does in a popped-out stream window. */
@@ -365,10 +369,10 @@ object PopoutShortcuts {
     }
 
     /** The one-line hint in a popped-out window, from the same table the keys use. */
-    val HINT = "Up / Down volume   M mute   F or F11 fullscreen   Esc leave fullscreen   D dock back   ${ShortcutKey.label()} + W close"
+    val HINT: String get() = tr(Str.PopoutHint, "mod" to ShortcutKey.label())
 
     /** The hint in the window of a past video. */
-    val VOD_HINT = "Space play or pause   Left / Right skip 5 s (Shift 30 s)   J / L skip 10 s   Up / Down volume   M mute   F or F11 fullscreen   D dock back   ${ShortcutKey.label()} + W close"
+    val VOD_HINT: String get() = tr(Str.PopoutVodHint, "mod" to ShortcutKey.label())
 }
 
 /**

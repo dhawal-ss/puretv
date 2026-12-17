@@ -212,7 +212,6 @@ class FollowStatus(
         fun twitchExplanation(displayName: String): String =
             tr(Str.FollowTwitchExplanation, "name" to displayName)
 
-
         /** Where a channel's follow button sends the viewer. Logins are [a-z0-9_]; anything else is dropped. */
         fun channelUrl(login: String): String =
             "https://www.twitch.tv/" + login.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }

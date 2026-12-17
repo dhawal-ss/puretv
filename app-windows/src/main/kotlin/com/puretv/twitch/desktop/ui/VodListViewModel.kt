@@ -1,5 +1,7 @@
 package com.puretv.twitch.desktop.ui
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.VideoInfo
 import com.puretv.twitch.core.model.VideoType
 import com.puretv.twitch.core.repository.VodRepository
@@ -58,7 +60,7 @@ class VodListViewModel(
                     loading = false,
                 )
             }.onFailure { e ->
-                _state.value = _state.value.copy(loading = false, error = e.message ?: "Failed to load videos")
+                _state.value = _state.value.copy(loading = false, error = e.message ?: tr(Str.VideosLoadFailed))
             }
         }
     }

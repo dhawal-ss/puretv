@@ -150,7 +150,6 @@ fun parseChatInput(input: String): ParsedChatInput {
 /** The local line `/help` shows, in the current UI language. */
 fun chatCommandsHelp(): String = tr(Str.ChatCommandsHelp)
 
-
 /** "@Bob" -> "bob"; null when it cannot be a Twitch login (letters, digits and _, up to 25). */
 internal fun normalizeLogin(raw: String): String? {
     val login = raw.removePrefix("@").trimEnd(',', ':').lowercase()

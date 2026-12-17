@@ -1,19 +1,21 @@
 package com.puretv.twitch.desktop.ui
 
-import com.puretv.twitch.core.playback.SleepStatus
-import com.puretv.twitch.core.playback.SleepTimer
-import com.puretv.twitch.core.playback.SleepTimerText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.playback.SleepStatus
+import com.puretv.twitch.core.playback.SleepTimer
+import com.puretv.twitch.core.playback.SleepTimerText
 
 /** What the player screen shows for the sleep timer. */
 data class SleepUi(
     /** The preset in force, 0 for Off. */
     val minutes: Int = 0,
     /** For example "Sleep: 24 min left", or "Sleep: Off". */
-    val label: String = "Sleep: Off",
+    val label: String = tr(Str.SleepOff),
     /** The last-minute banner text, or null when it is not showing. */
     val warning: String? = null,
     /** The time ran out. */

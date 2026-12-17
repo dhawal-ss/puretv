@@ -2,6 +2,8 @@ package com.puretv.twitch.desktop.player
 
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.audio.AudioNormalizerProfile
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.UpscalingMode
 import com.puretv.twitch.core.perf.TimingLog
 import com.puretv.twitch.core.vod.VodSpeed
@@ -10,16 +12,16 @@ import com.puretv.twitch.desktop.platform.RtxGpu
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import java.awt.Component
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import javax.swing.SwingUtilities
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * libmpv-backed [DesktopPlayer] (opt-in; VLC remains default).
@@ -71,7 +73,7 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
     @Volatile private var ctx: Pointer? = null
 
     private val _status = MutableStateFlow(
-        if (!available) PlayerStatus(error = "mpv engine unavailable — switch back to VLC in Settings.")
+        if (!available) PlayerStatus(error = tr(Str.MpvUnavailable))
         else PlayerStatus(),
     )
     override val status: StateFlow<PlayerStatus> = _status.asStateFlow()
@@ -422,7 +424,7 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
                         }
                     }
                     MpvConst.MPV_EVENT_END_FILE ->
-                        if (evPtr.getInt(4) != 0) _status.update { it.copy(error = "Playback error", isPlaying = false, isBuffering = false) }
+                        if (evPtr.getInt(4) != 0) _status.update { it.copy(error = tr(Str.PlaybackError), isPlaying = false, isBuffering = false) }
                     MpvConst.MPV_EVENT_PROPERTY_CHANGE -> synchronized(nativeLock) {
                         // Re-check under the lock: a detach may have freed c while we
                         // were dispatching this event outside the lock.

@@ -1,6 +1,5 @@
 package com.puretv.twitch.desktop.ui.screens
 
-import com.puretv.twitch.desktop.platform.ShortcutKey
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -9,12 +8,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.runtime.key
-import com.puretv.twitch.desktop.ui.components.AnimatedReveal
-import com.puretv.twitch.desktop.ui.components.Skeleton
-import com.puretv.twitch.desktop.ui.components.SoftImage
-import com.puretv.twitch.desktop.ui.theme.PureTvMotion
-import com.puretv.twitch.desktop.ui.theme.fadeInOnEnter
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +16,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,48 +28,52 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.rememberUpdatedState
-import com.puretv.twitch.desktop.ui.VodListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.puretv.twitch.core.clips.ClipListState
+import com.puretv.twitch.core.i18n.LocaleFormat
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.ChannelInfo
 import com.puretv.twitch.core.model.ClipInfo
 import com.puretv.twitch.core.model.ClipPeriod
-import com.puretv.twitch.core.model.formatClipDuration
-import com.puretv.twitch.core.clips.ClipListState
-import com.puretv.twitch.desktop.ui.ClipListViewModel
-import com.puretv.twitch.desktop.ui.components.SegmentedToggle
-import androidx.compose.foundation.layout.aspectRatio
 import com.puretv.twitch.core.model.VideoInfo
 import com.puretv.twitch.core.model.VideoType
+import com.puretv.twitch.core.model.formatClipDuration
 import com.puretv.twitch.core.vod.VodFormat
+import com.puretv.twitch.desktop.data.DesktopSettingsStore
+import com.puretv.twitch.desktop.platform.ShortcutKey
 import com.puretv.twitch.desktop.player.formatTimecode
-import com.puretv.twitch.desktop.ui.ChannelViewModel
 import com.puretv.twitch.desktop.ui.AddOutcome
+import com.puretv.twitch.desktop.ui.ChannelViewModel
+import com.puretv.twitch.desktop.ui.ClipListViewModel
 import com.puretv.twitch.desktop.ui.MultiSession
 import com.puretv.twitch.desktop.ui.VodLaunch
-import com.puretv.twitch.desktop.ui.note
-import com.puretv.twitch.desktop.ui.toTileSource
-import kotlinx.coroutines.delay
+import com.puretv.twitch.desktop.ui.VodListState
 import com.puretv.twitch.desktop.ui.VodListViewModel
-import com.puretv.twitch.desktop.data.DesktopSettingsStore
+import com.puretv.twitch.desktop.ui.WindowDestination
 import com.puretv.twitch.desktop.ui.components.AlertBell
+import com.puretv.twitch.desktop.ui.components.AnimatedReveal
 import com.puretv.twitch.desktop.ui.components.CoverImage
 import com.puretv.twitch.desktop.ui.components.ExpressiveButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
@@ -89,18 +87,24 @@ import com.puretv.twitch.desktop.ui.components.FollowButton
 import com.puretv.twitch.desktop.ui.components.FollowControl
 import com.puretv.twitch.desktop.ui.components.LivePill
 import com.puretv.twitch.desktop.ui.components.LocalStreamPrewarm
+import com.puretv.twitch.desktop.ui.components.MenuAction
+import com.puretv.twitch.desktop.ui.components.SegmentedToggle
+import com.puretv.twitch.desktop.ui.components.Skeleton
+import com.puretv.twitch.desktop.ui.components.SoftImage
+import com.puretv.twitch.desktop.ui.components.contextMenu
 import com.puretv.twitch.desktop.ui.components.expressiveSurface
 import com.puretv.twitch.desktop.ui.components.formatViewerCount
 import com.puretv.twitch.desktop.ui.components.rememberAlertBell
 import com.puretv.twitch.desktop.ui.components.rememberFollowControl
-import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
-import com.puretv.twitch.desktop.ui.WindowDestination
-import androidx.compose.ui.platform.LocalWindowInfo
-import com.puretv.twitch.desktop.ui.components.MenuAction
-import com.puretv.twitch.desktop.ui.components.contextMenu
+import com.puretv.twitch.desktop.ui.note
 import com.puretv.twitch.desktop.ui.openInNewWindow
+import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
+import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
+import com.puretv.twitch.desktop.ui.theme.fadeInOnEnter
+import com.puretv.twitch.desktop.ui.toTileSource
+import kotlinx.coroutines.delay
 import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
 
@@ -212,7 +216,7 @@ fun ChannelContent(
                     )
                     ExpressiveIconButton(
                         icon = ExpressiveIcons.Back,
-                        contentDescription = "Back",
+                        contentDescription = tr(Str.Back),
                         onClick = onBack,
                         style = ExpressiveButtonStyle.Tonal,
                         modifier = Modifier.align(Alignment.TopStart).padding(20.dp),
@@ -270,7 +274,7 @@ fun ChannelContent(
                     if (section == ChannelSection.VIDEOS && vodState?.cursor != null && vods != null) {
                         Spacer(Modifier.height(12.dp))
                         ExpressiveButton(
-                            text = if (vodState.loading) "Loading…" else "Load more",
+                            text = tr(if (vodState.loading) Str.LoadingShort else Str.LoadMore),
                             onClick = vods.vm::loadMore,
                             style = ExpressiveButtonStyle.Outlined,
                             enabled = !vodState.loading,
@@ -281,12 +285,12 @@ fun ChannelContent(
                             // A later page failed: the clips shown stay, with a way to ask again.
                             clipState.failed -> {
                                 Spacer(Modifier.height(16.dp))
-                                ExpressiveButton(text = "Couldn't load more clips. Try again", onClick = clips.vm.list::retry, style = ExpressiveButtonStyle.Outlined)
+                                ExpressiveButton(text = tr(Str.ClipsLoadMoreFailed), onClick = clips.vm.list::retry, style = ExpressiveButtonStyle.Outlined)
                             }
                             clipState.cursor != null -> {
                                 Spacer(Modifier.height(16.dp))
                                 ExpressiveButton(
-                                    text = if (clipState.loading) "Loading…" else "Load more",
+                                    text = tr(if (clipState.loading) Str.LoadingShort else Str.LoadMore),
                                     onClick = clips.vm.list::loadMore,
                                     style = ExpressiveButtonStyle.Outlined,
                                     enabled = !clipState.loading,
@@ -332,7 +336,7 @@ private fun IdentityRow(
         val actions: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ExpressiveButton(
-                    text = if (isLive) "Watch now" else "Channel is offline",
+                    text = tr(if (isLive) Str.WatchNow else Str.ChannelIsOfflineButton),
                     onClick = onWatch,
                     style = ExpressiveButtonStyle.Filled,
                     size = ExpressiveButtonSize.Large,
@@ -341,14 +345,14 @@ private fun IdentityRow(
                 )
                 FollowButton(follow, size = ExpressiveButtonSize.Large)
                 ExpressiveButton(
-                    text = if (bell.on) "Alerts on" else "Notify me",
+                    text = tr(if (bell.on) Str.SetAlertsOn else Str.NotifyMe),
                     onClick = bell.toggle,
                     style = if (bell.on) ExpressiveButtonStyle.Tonal else ExpressiveButtonStyle.Outlined,
                     size = ExpressiveButtonSize.Large,
                     icon = if (bell.on) ExpressiveIcons.NotifyOn else ExpressiveIcons.Notify,
                 )
                 ExpressiveButton(
-                    text = "Watch in new window",
+                    text = tr(Str.WatchInNewWindow),
                     onClick = onWatchInNewWindow,
                     style = ExpressiveButtonStyle.Outlined,
                     size = ExpressiveButtonSize.Large,
@@ -385,9 +389,9 @@ private fun IdentityRow(
                     // Metadata line: mono, real ChannelInfo fields only, separated by " · ".
                     val meta = buildList {
                         channel?.broadcasterType?.takeIf { it.isNotBlank() }
-                            ?.let { add(it.replaceFirstChar(Char::uppercase)) }
+                            ?.let { add(LocaleFormat.broadcasterType(it)) }
                         channel?.viewCount?.takeIf { it > 0 }
-                            ?.let { add("${formatViewerCount(it)} views") }
+                            ?.let { add(trn(Str.ViewsCount, it, "count" to formatViewerCount(it))) }
                     }
                     // Both lines arrive after the page opens (the channel loads, a follow is
                     // confirmed); they ease in under the name instead of jolting it upward.
@@ -462,7 +466,7 @@ private fun AboutPanel(description: String?, loading: Boolean) {
     val c = PureTvTheme.colors
     ExpressivePanel(modifier = Modifier.fillMaxWidth()) {
         Column {
-            Text("About", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.About), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(12.dp))
             // While the channel loads, placeholder lines rather than "hasn't written a bio
             // yet" (which was a false statement for the first half second); the bio then
@@ -480,7 +484,7 @@ private fun AboutPanel(description: String?, loading: Boolean) {
                 } else {
                     val text = description?.takeIf { it.isNotBlank() }
                     Text(
-                        text ?: "This channel hasn't written a bio yet.",
+                        text ?: tr(Str.NoBio),
                         style = MaterialTheme.typography.bodyLarge,
                         color = if (text != null) c.onSurfaceVariant else c.outline,
                     )
@@ -554,7 +558,7 @@ private fun PastBroadcastsHead(
 ) {
     val c = PureTvTheme.colors
     Column(modifier = Modifier.fillMaxWidth()) {
-        SectionHeadingRow("Past broadcasts", sectionSwitch)
+        SectionHeadingRow(tr(Str.PastBroadcasts), sectionSwitch)
         AnimatedReveal(list.note) { Text(it, style = PureTvType.data, color = c.primary) }
         Spacer(Modifier.height(14.dp))
         ExpressiveChipRow(
@@ -568,8 +572,8 @@ private fun PastBroadcastsHead(
         // so the rows below (and the scroll position) never jump by a whole list at once.
         Column(modifier = Modifier.fillMaxWidth().animateContentSize(PureTvMotion.resize())) {
             when {
-                state.error != null -> Text("Couldn't load videos.", style = PureTvType.data, color = c.outline, modifier = Modifier.fadeInOnEnter())
-                state.videos.isEmpty() && !state.loading -> Text("No saved videos.", style = PureTvType.data, color = c.outline, modifier = Modifier.fadeInOnEnter())
+                state.error != null -> Text(tr(Str.VideosLoadFailed), style = PureTvType.data, color = c.outline, modifier = Modifier.fadeInOnEnter())
+                state.videos.isEmpty() && !state.loading -> Text(tr(Str.NoSavedVideos), style = PureTvType.data, color = c.outline, modifier = Modifier.fadeInOnEnter())
                 // First page (or a new filter) on its way: rows shaped like the real ones.
                 state.videos.isEmpty() -> VodRowSkeletons()
             }
@@ -602,9 +606,9 @@ private fun VodRow(
         modifier = modifier.fillMaxWidth().contextMenu(
             actions = {
                 listOf(
-                    MenuAction("Open in new window") { openInNewWindow(inNewWindow) },
-                    MenuAction("Add to multi-stream", onAddToMulti),
-                    MenuAction("Pop out into its own window", onPopOut),
+                    MenuAction(tr(Str.OpenInNewWindow)) { openInNewWindow(inNewWindow) },
+                    MenuAction(tr(Str.AddToMulti), onAddToMulti),
+                    MenuAction(tr(Str.PopOutOwnWindow), onPopOut),
                 )
             },
             onMiddleClick = { openInNewWindow(inNewWindow) },
@@ -628,7 +632,7 @@ private fun VodRow(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    v.title.ifBlank { "Untitled" },
+                    v.title.ifBlank { tr(Str.Untitled) },
                     style = MaterialTheme.typography.titleMedium,
                     color = c.onSurface,
                     maxLines = 1,
@@ -636,26 +640,26 @@ private fun VodRow(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "${formatViewerCount(v.viewCount)} views  ·  ${v.createdAt.take(10)}",
+                    trn(Str.ViewsCount, v.viewCount, "count" to formatViewerCount(v.viewCount)) + "  ·  " + LocaleFormat.isoDate(v.createdAt),
                     style = PureTvType.data,
                     color = c.onSurfaceVariant,
                 )
             }
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Add,
-                contentDescription = "Add ${v.title} to multi-stream",
+                contentDescription = tr(Str.AddNameToMulti, "name" to v.title),
                 onClick = onAddToMulti,
                 boxSize = 40.dp,
             )
             ExpressiveIconButton(
                 icon = ExpressiveIcons.OpenInNew,
-                contentDescription = "Pop out ${v.title} into its own window",
+                contentDescription = tr(Str.PopOutName, "name" to v.title),
                 onClick = onPopOut,
                 boxSize = 40.dp,
             )
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Play,
-                contentDescription = "Play ${v.title}",
+                contentDescription = tr(Str.PlayName, "name" to v.title),
                 onClick = onClick,
                 style = ExpressiveButtonStyle.Tonal,
                 boxSize = 48.dp,
@@ -693,16 +697,20 @@ private const val CHANNEL_PLACEHOLDER_MS = 4_000L
 private val VOD_FILTERS: List<VideoType?> = listOf(null, VideoType.ARCHIVE, VideoType.HIGHLIGHT, VideoType.UPLOAD)
 
 private fun vodFilterLabel(type: VideoType?): String = when (type) {
-    null -> "All"
-    VideoType.ARCHIVE -> "Broadcasts"
-    VideoType.HIGHLIGHT -> "Highlights"
-    VideoType.UPLOAD -> "Uploads"
+    null -> tr(Str.FilterAll)
+    VideoType.ARCHIVE -> tr(Str.VodFilterBroadcasts)
+    VideoType.HIGHLIGHT -> tr(Str.VodFilterHighlights)
+    VideoType.UPLOAD -> tr(Str.VodFilterUploads)
     // VOD_FILTERS never offers this, but the ViewModel's filter type includes it.
-    VideoType.UNKNOWN -> "All"
+    VideoType.UNKNOWN -> tr(Str.FilterAll)
 }
 
 /** The two lists under a channel's About panel. */
-private enum class ChannelSection(val label: String) { VIDEOS("Videos"), CLIPS("Clips") }
+private enum class ChannelSection(private val labelKey: Str) {
+    VIDEOS(Str.FilterVideos), CLIPS(Str.Clips);
+
+    val label: String get() = tr(labelKey)
+}
 
 /** The section's heading with the Videos / Clips switch at its end. */
 @Composable
@@ -747,7 +755,7 @@ private fun ClipsHead(
 ) {
     val c = PureTvTheme.colors
     Column(modifier = Modifier.fillMaxWidth()) {
-        SectionHeadingRow("Clips", sectionSwitch)
+        SectionHeadingRow(tr(Str.Clips), sectionSwitch)
         Spacer(Modifier.height(14.dp))
         ExpressiveChipRow(
             options = ClipPeriod.entries,
@@ -760,11 +768,17 @@ private fun ClipsHead(
         Column(modifier = Modifier.fillMaxWidth().animateContentSize(PureTvMotion.resize())) {
             when {
                 state.failed && state.clips.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Couldn't load clips.", style = PureTvType.data, color = c.outline, modifier = Modifier.fadeInOnEnter())
-                    ExpressiveButton(text = "Try again", onClick = clips.vm.list::retry, style = ExpressiveButtonStyle.Outlined, size = ExpressiveButtonSize.Small)
+                    Text(tr(Str.ClipsLoadFailed), style = PureTvType.data, color = c.outline, modifier = Modifier.fadeInOnEnter())
+                    ExpressiveButton(text = tr(Str.TryAgain), onClick = clips.vm.list::retry, style = ExpressiveButtonStyle.Outlined, size = ExpressiveButtonSize.Small)
                 }
                 state.isEmpty -> Text(
-                    if (state.period == ClipPeriod.ALL_TIME) "No clips yet." else "No clips in the ${state.period.label.lowercase()}.",
+                    tr(
+                        when (state.period) {
+                            ClipPeriod.ALL_TIME -> Str.NoClipsYet
+                            ClipPeriod.LAST_30_DAYS -> Str.NoClipsLast30Days
+                            ClipPeriod.LAST_7_DAYS -> Str.NoClipsLast7Days
+                        },
+                    ),
                     style = PureTvType.data,
                     color = c.outline,
                     modifier = Modifier.fadeInOnEnter(),
@@ -805,7 +819,7 @@ private fun ClipCard(clip: ClipInfo, onPlay: (ClipInfo) -> Unit, modifier: Modif
             if (ShortcutKey.isHeld(windowInfo.keyboardModifiers)) openInNewWindow(inNewWindow) else onPlay(clip)
         },
         modifier = modifier.contextMenu(
-            actions = { listOf(MenuAction("Open in new window") { openInNewWindow(inNewWindow) }) },
+            actions = { listOf(MenuAction(tr(Str.OpenInNewWindow)) { openInNewWindow(inNewWindow) }) },
             onMiddleClick = { openInNewWindow(inNewWindow) },
         ),
     ) {
@@ -826,7 +840,7 @@ private fun ClipCard(clip: ClipInfo, onPlay: (ClipInfo) -> Unit, modifier: Modif
             }
             Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 12.dp, bottom = 6.dp)) {
                 Text(
-                    clip.title.ifBlank { "Untitled clip" },
+                    clip.title.ifBlank { tr(Str.UntitledClip) },
                     style = MaterialTheme.typography.titleMedium,
                     color = c.onSurface,
                     maxLines = 1,
@@ -835,8 +849,8 @@ private fun ClipCard(clip: ClipInfo, onPlay: (ClipInfo) -> Unit, modifier: Modif
                 Spacer(Modifier.height(4.dp))
                 Text(
                     listOfNotNull(
-                        "${formatViewerCount(clip.viewCount)} views",
-                        clip.creatorName.takeIf { it.isNotBlank() }?.let { "by $it" },
+                        trn(Str.ViewsCount, clip.viewCount, "count" to formatViewerCount(clip.viewCount)),
+                        clip.creatorName.takeIf { it.isNotBlank() }?.let { tr(Str.ClipBy, "name" to it) },
                     ).joinToString("  ·  "),
                     style = PureTvType.data,
                     color = c.onSurfaceVariant,

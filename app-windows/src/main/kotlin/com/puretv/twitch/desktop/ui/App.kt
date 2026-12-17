@@ -1,8 +1,5 @@
 package com.puretv.twitch.desktop.ui
 
-import androidx.compose.runtime.snapshotFlow
-import com.puretv.twitch.desktop.platform.ShortcutKey
-import com.puretv.twitch.desktop.platform.WindowChrome
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateDpAsState
@@ -37,11 +34,15 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -58,46 +59,50 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowState
+import androidx.compose.ui.window.isTraySupported
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.ktor3.KtorNetworkFetcherFactory
-import com.puretv.twitch.desktop.di.IMAGE_HTTP_CLIENT
-import io.ktor.client.HttpClient
 import coil3.request.crossfade
 import com.puretv.twitch.core.follows.FOLLOWING_REFRESH_INTERVAL_MS
 import com.puretv.twitch.core.follows.FollowStatus
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.notify.GoLiveAlerts
+import com.puretv.twitch.core.perf.TimingLog
+import com.puretv.twitch.core.playback.FlipOrigin
+import com.puretv.twitch.core.playback.LeftFor
 import com.puretv.twitch.core.stream.PlayableStreamCache
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.data.WatchProgressStore
-import com.puretv.twitch.desktop.ui.components.LocalStreamPrewarm
-import com.puretv.twitch.desktop.ui.components.pureTvMark
-import com.puretv.twitch.desktop.ui.emotes.EmoteFrameCache
-import com.puretv.twitch.desktop.ui.emotes.LocalEmoteAnimation
-import com.puretv.twitch.desktop.ui.emotes.LocalEmoteFrameCache
-import com.puretv.twitch.desktop.ui.emotes.LocalEmoteClock
-import com.puretv.twitch.desktop.ui.emotes.rememberEmoteClock
+import com.puretv.twitch.desktop.di.IMAGE_HTTP_CLIENT
+import com.puretv.twitch.desktop.platform.ShortcutKey
+import com.puretv.twitch.desktop.platform.SystemAnimations
+import com.puretv.twitch.desktop.platform.TimingFileSink
+import com.puretv.twitch.desktop.platform.WindowChrome
 import com.puretv.twitch.desktop.platform.WindowsNative
 import com.puretv.twitch.desktop.platform.openInBrowser
-import com.puretv.twitch.desktop.platform.SystemAnimations
-import com.puretv.twitch.desktop.update.UpdateManager
-import com.puretv.twitch.desktop.update.UpdateState
+import com.puretv.twitch.desktop.player.WindowPlayback
 import com.puretv.twitch.desktop.ui.components.ContextMenuHost
 import com.puretv.twitch.desktop.ui.components.ContextMenuPopup
-import com.puretv.twitch.desktop.ui.components.LocalContextMenuHost
 import com.puretv.twitch.desktop.ui.components.CountBadge
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.FollowedRail
+import com.puretv.twitch.desktop.ui.components.LocalContextMenuHost
+import com.puretv.twitch.desktop.ui.components.LocalStreamPrewarm
 import com.puretv.twitch.desktop.ui.components.UpdateBanner
-import androidx.compose.ui.window.isTraySupported
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
+import com.puretv.twitch.desktop.ui.components.pureTvMark
+import com.puretv.twitch.desktop.ui.emotes.EmoteFrameCache
+import com.puretv.twitch.desktop.ui.emotes.LocalEmoteAnimation
+import com.puretv.twitch.desktop.ui.emotes.LocalEmoteClock
+import com.puretv.twitch.desktop.ui.emotes.LocalEmoteFrameCache
+import com.puretv.twitch.desktop.ui.emotes.rememberEmoteClock
 import com.puretv.twitch.desktop.ui.screens.BrowseContent
 import com.puretv.twitch.desktop.ui.screens.CategoryContent
 import com.puretv.twitch.desktop.ui.screens.ChannelContent
-import com.puretv.twitch.core.notify.GoLiveAlerts
-import com.puretv.twitch.core.playback.FlipOrigin
-import com.puretv.twitch.core.playback.LeftFor
 import com.puretv.twitch.desktop.ui.screens.FollowingContent
 import com.puretv.twitch.desktop.ui.screens.HistoryContent
 import com.puretv.twitch.desktop.ui.screens.HomeContent
@@ -107,34 +112,31 @@ import com.puretv.twitch.desktop.ui.screens.SearchContent
 import com.puretv.twitch.desktop.ui.screens.SettingsContent
 import com.puretv.twitch.desktop.ui.screens.StreamContent
 import com.puretv.twitch.desktop.ui.screens.VodPlayerContent
-import com.puretv.twitch.desktop.ui.theme.PureTvDesktopTheme
-import com.puretv.twitch.desktop.ui.theme.LocalQuietMotion
 import com.puretv.twitch.desktop.ui.theme.LocalAmbientClock
-import com.puretv.twitch.desktop.ui.theme.rememberAmbientClock
+import com.puretv.twitch.desktop.ui.theme.LocalQuietMotion
+import com.puretv.twitch.desktop.ui.theme.PureTvDesktopTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
+import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.RouteDepth
 import com.puretv.twitch.desktop.ui.theme.RouteTransition
-import com.puretv.twitch.desktop.ui.theme.routeDirection
-import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.ShapeIntensity
 import com.puretv.twitch.desktop.ui.theme.ThemeVariant
-import com.puretv.twitch.desktop.player.WindowPlayback
-import java.awt.Frame
+import com.puretv.twitch.desktop.ui.theme.rememberAmbientClock
+import com.puretv.twitch.desktop.ui.theme.routeDirection
+import com.puretv.twitch.desktop.update.UpdateManager
+import com.puretv.twitch.desktop.update.UpdateState
+import io.ktor.client.HttpClient
 import java.awt.AWTEvent
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.awt.ComposeWindow
-import com.puretv.twitch.core.perf.TimingLog
-import com.puretv.twitch.desktop.platform.TimingFileSink
+import java.awt.Frame
 import java.awt.KeyEventDispatcher
-import java.awt.Toolkit
-import java.awt.event.AWTEventListener
-import java.awt.event.MouseEvent
-import androidx.compose.runtime.mutableIntStateOf
 import java.awt.KeyboardFocusManager
 import java.awt.MouseInfo
-import java.awt.event.KeyEvent
-import javax.swing.SwingUtilities
+import java.awt.Toolkit
 import java.awt.Window as AwtWindow
+import java.awt.event.AWTEventListener
+import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
+import javax.swing.SwingUtilities
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -146,14 +148,17 @@ import org.koin.core.parameter.parametersOf
  * outlined glyph: Material 3 marks the selected destination by filling its icon,
  * so selection survives a greyscale reading of the rail.
  */
-enum class Destination(val label: String, val icon: ImageVector, val outlineIcon: ImageVector) {
-    HOME("Home", ExpressiveIcons.Home, ExpressiveIcons.HomeOutlined),
-    FOLLOWING("Following", ExpressiveIcons.Following, ExpressiveIcons.FollowingOutlined),
-    BROWSE("Browse", ExpressiveIcons.Browse, ExpressiveIcons.BrowseOutlined),
-    SEARCH("Search", ExpressiveIcons.Search, ExpressiveIcons.SearchOutlined),
-    HISTORY("History", ExpressiveIcons.History, ExpressiveIcons.HistoryOutlined),
-    SETTINGS("Settings", ExpressiveIcons.Settings, ExpressiveIcons.SettingsOutlined),
-    ACCOUNT("Account", ExpressiveIcons.Account, ExpressiveIcons.AccountOutlined),
+enum class Destination(private val labelKey: Str, val icon: ImageVector, val outlineIcon: ImageVector) {
+    HOME(Str.NavHome, ExpressiveIcons.Home, ExpressiveIcons.HomeOutlined),
+    FOLLOWING(Str.NavFollowing, ExpressiveIcons.Following, ExpressiveIcons.FollowingOutlined),
+    BROWSE(Str.NavBrowse, ExpressiveIcons.Browse, ExpressiveIcons.BrowseOutlined),
+    SEARCH(Str.NavSearch, ExpressiveIcons.Search, ExpressiveIcons.SearchOutlined),
+    HISTORY(Str.NavHistory, ExpressiveIcons.History, ExpressiveIcons.HistoryOutlined),
+    SETTINGS(Str.NavSettings, ExpressiveIcons.Settings, ExpressiveIcons.SettingsOutlined),
+    ACCOUNT(Str.NavAccount, ExpressiveIcons.Account, ExpressiveIcons.AccountOutlined),
+    ;
+
+    val label: String get() = tr(labelKey)
 }
 
 internal sealed class Route {
@@ -286,7 +291,7 @@ fun App(
         val r = history.current.route as? Route.Multi ?: return
         if (registry.claimMultiGrid(windowId)) return
         swap(if (r.login.isBlank()) Route.Top else Route.Channel(r.login))
-        registry.postNotice("Multi-stream is open in another window.")
+        registry.postNotice(tr(Str.MultiOpenElsewhere))
     }
     fun historyBack(): Boolean = history.back().also { if (it) claimLandedMulti() }
     fun historyForward(): Boolean = history.forward().also { if (it) claimLandedMulti() }
@@ -606,7 +611,7 @@ fun App(
                             },
                             onOpenReleasePage = { url -> openInBrowser(url) },
                             onDismiss = { updateDismissed = true },
-                            updateLabel = if (updateManager.canSelfInstall) "Update" else "Download",
+                            updateLabel = tr(if (updateManager.canSelfInstall) Str.Update else Str.Download),
                         )
                     }
 
@@ -697,7 +702,7 @@ fun App(
                                             go(Route.Multi(r.login))
                                         } else {
                                             // Multi-stream is one session: it is open in another window.
-                                            registry.postNotice("Multi-stream is open in another window.")
+                                            registry.postNotice(tr(Str.MultiOpenElsewhere))
                                             registry.showMultiGridHolder(except = windowId)
                                         }
                                     },
@@ -977,15 +982,15 @@ private fun CustomTitleBar(
         // Window control buttons, outside the drag zone so clicks are not swallowed.
         // Back and Forward (Alt+Left / Alt+Right, the mouse's side buttons) lead the group,
         // dimmed while there is nowhere to go.
-        WinButton(onClick = onBack, enabled = canGoBack) { NavArrow(ExpressiveIcons.Back, "Back") }
-        WinButton(onClick = onForward, enabled = canGoForward) { NavArrow(ExpressiveIcons.Forward, "Forward") }
+        WinButton(onClick = onBack, enabled = canGoBack) { NavArrow(ExpressiveIcons.Back, tr(Str.Back)) }
+        WinButton(onClick = onForward, enabled = canGoForward) { NavArrow(ExpressiveIcons.Forward, tr(Str.Forward)) }
         WinButton(onClick = onNewWindow) { NewWindowIcon() }
         // macOS and Linux keep the system's own window buttons (see WindowChrome).
         if (WindowChrome.customFrame()) {
             WinButton(onClick = { shell.minimize() }) { MinimizeIcon() }
             WinButton(onClick = { shell.toggleMaximize() }) { MaximizeIcon(shell.isMaximized) }
             WinButton(onClick = onClose, isClose = true) {
-                Icon(ExpressiveIcons.Close, "Close", tint = PureTvTheme.colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Icon(ExpressiveIcons.Close, tr(Str.Close), tint = PureTvTheme.colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -1176,7 +1181,7 @@ private fun NavigationRail(
             hoverColor = c.surfaceHigh,
             icon = ExpressiveIcons.Menu,
             iconTint = c.onSurface,
-            contentDescription = if (expanded) "Collapse navigation" else "Expand navigation",
+            contentDescription = tr(if (expanded) Str.RailCollapse else Str.RailExpand),
         ) {
             Text(
                 "PureTV",
@@ -1200,10 +1205,10 @@ private fun NavigationRail(
                 hoverColor = c.primary,
                 icon = ExpressiveIcons.Resume,
                 iconTint = c.onPrimaryContainer,
-                contentDescription = "Resume watching",
+                contentDescription = tr(Str.ResumeWatching),
             ) {
                 Text(
-                    "Resume",
+                    tr(Str.Resume),
                     style = MaterialTheme.typography.labelLarge,
                     color = c.onPrimaryContainer,
                     maxLines = 1,
@@ -1240,7 +1245,8 @@ private fun NavigationRail(
                     color = if (isSelected) c.onSecondaryContainer else c.onSurfaceVariant,
                     maxLines = 1,
                     softWrap = false,
-                    overflow = TextOverflow.Clip,
+                    // Ellipsis, not a hard clip: "Einstellungen" or "Paramètres" may not fit the rail.
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
             }

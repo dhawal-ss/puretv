@@ -4,9 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
-import com.puretv.twitch.desktop.ui.components.AnimatedCountText
-import com.puretv.twitch.desktop.ui.components.AnimatedReveal
-import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,16 +30,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.unit.dp
+import com.puretv.twitch.core.i18n.LocaleFormat
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.ChannelStatsSnapshot
 import com.puretv.twitch.desktop.data.ChannelHistory
 import com.puretv.twitch.desktop.data.ViewerHistoryAggregator
 import com.puretv.twitch.desktop.ui.ChannelStatsViewModel
 import com.puretv.twitch.desktop.ui.accountAgeLabel
+import com.puretv.twitch.desktop.ui.components.AnimatedCountText
+import com.puretv.twitch.desktop.ui.components.AnimatedReveal
 import com.puretv.twitch.desktop.ui.components.ExpressiveDivider
 import com.puretv.twitch.desktop.ui.components.ExpressivePanel
 import com.puretv.twitch.desktop.ui.components.LiveDot
 import com.puretv.twitch.desktop.ui.formatCompact
 import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
+import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
 import com.puretv.twitch.desktop.ui.uptimeLabel
@@ -97,14 +100,14 @@ private fun LiveViewersTile(isLoading: Boolean, snap: ChannelStatsSnapshot?, isL
                 Column {
                     when (shown) {
                         ViewersTileMode.Loading -> {
-                            Text("LOADING", style = PureTvType.kicker, color = c.onPrimaryContainer.copy(alpha = 0.86f))
+                            Text(tr(Str.StatsLoading), style = PureTvType.kicker, color = c.onPrimaryContainer.copy(alpha = 0.86f))
                             Text("…", style = MaterialTheme.typography.displayMedium, color = c.onPrimaryContainer)
                         }
                         ViewersTileMode.Live -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 LiveDot(size = 7.dp, color = c.onPrimaryContainer)
                                 Spacer(Modifier.width(6.dp))
-                                Text("LIVE VIEWERS", style = PureTvType.kicker, color = c.onPrimaryContainer.copy(alpha = 0.86f))
+                                Text(tr(Str.StatsLiveViewers), style = PureTvType.kicker, color = c.onPrimaryContainer.copy(alpha = 0.86f))
                             }
                             Spacer(Modifier.height(8.dp))
                             // The poll updates the count in place: it rolls up or down rather than snapping.
@@ -123,9 +126,9 @@ private fun LiveViewersTile(isLoading: Boolean, snap: ChannelStatsSnapshot?, isL
                             }
                         }
                         ViewersTileMode.Offline -> {
-                            Text("OFFLINE", style = PureTvType.kicker, color = c.onPrimaryContainer.copy(alpha = 0.86f))
+                            Text(tr(Str.Offline).uppercase(), style = PureTvType.kicker, color = c.onPrimaryContainer.copy(alpha = 0.86f))
                             Spacer(Modifier.height(8.dp))
-                            Text("Not live right now", style = MaterialTheme.typography.headlineMedium, color = c.onPrimaryContainer)
+                            Text(tr(Str.StatsNotLive), style = MaterialTheme.typography.headlineMedium, color = c.onPrimaryContainer)
                         }
                     }
                 }
@@ -143,7 +146,7 @@ private fun LiveViewersTile(isLoading: Boolean, snap: ChannelStatsSnapshot?, isL
                     BarSparkline(points, tint = c.onPrimaryContainer, modifier = Modifier.fillMaxWidth().height(44.dp))
                 } else {
                     Text(
-                        "We'll chart viewers here as you watch this channel.",
+                        tr(Str.StatsChartHint),
                         style = PureTvType.dataSmall,
                         color = c.onPrimaryContainer.copy(alpha = 0.7f),
                     )
@@ -212,17 +215,17 @@ private fun SecondaryStatsTile(snap: ChannelStatsSnapshot?, history: ChannelHist
 
     val minorStats = buildList {
         if (history != null && history.samples.isNotEmpty()) {
-            add("Peak tracked" to formatCompact(history.peakViewers.toLong()))
-            add("Average tracked" to formatCompact(ViewerHistoryAggregator.averageViewers(history).toLong()))
-            add("Sessions tracked" to history.sessionsTracked.toString())
+            add(tr(Str.StatsPeak) to formatCompact(history.peakViewers.toLong()))
+            add(tr(Str.StatsAverage) to formatCompact(ViewerHistoryAggregator.averageViewers(history).toLong()))
+            add(tr(Str.StatsSessions) to LocaleFormat.integer(history.sessionsTracked.toLong()))
         }
-        if (isLive) uptimeLabel(snap?.startedAtIso)?.let { add("Uptime" to it) }
+        if (isLive) uptimeLabel(snap?.startedAtIso)?.let { add(tr(Str.StatsUptime) to it) }
         snap?.createdAtIso?.takeIf { it.isNotBlank() }?.let { iso ->
             val age = accountAgeLabel(iso)
-            if (age.isNotEmpty()) add("On Twitch" to age)
+            if (age.isNotEmpty()) add(tr(Str.StatsOnTwitch) to age)
         }
         snap?.broadcasterType?.takeIf { it.isNotBlank() }?.let {
-            add("Type" to it.replaceFirstChar(Char::uppercase))
+            add(tr(Str.StatsType) to LocaleFormat.broadcasterType(it))
         }
     }
 
@@ -237,7 +240,7 @@ private fun SecondaryStatsTile(snap: ChannelStatsSnapshot?, history: ChannelHist
     ExpressivePanel(modifier = Modifier.fillMaxWidth(), color = c.surfaceLow, padding = 24.dp) {
         Column(Modifier.animateContentSize(PureTvMotion.resize())) {
             if (followers != null) {
-                Text("FOLLOWERS", style = PureTvType.kicker, color = c.onSurfaceVariant)
+                Text(tr(Str.StatsFollowers), style = PureTvType.kicker, color = c.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 AnimatedCountText(formatCompact(followers), style = MaterialTheme.typography.displayMedium, color = c.onSurface, rank = followers)
                 if (minorStats.isNotEmpty()) {

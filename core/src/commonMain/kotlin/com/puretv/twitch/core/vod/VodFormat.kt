@@ -37,7 +37,6 @@ object VodFormat {
             days < 60 -> trn(Str.AgeWeeksAgo, days / 7)
             days < 365 -> trn(Str.AgeMonthsAgo, days / 30)
             else -> trn(Str.AgeYearsAgo, days / 365)
-
         }
     }
 

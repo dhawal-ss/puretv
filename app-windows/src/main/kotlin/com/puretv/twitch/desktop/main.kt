@@ -1,14 +1,6 @@
 package com.puretv.twitch.desktop
 
-import com.puretv.twitch.desktop.player.audioLevellingInUse
-import com.puretv.twitch.desktop.platform.NativePreload
-import com.puretv.twitch.desktop.platform.MacAppEvents
-import com.puretv.twitch.desktop.platform.LaunchArgs
-import com.puretv.twitch.desktop.platform.LaunchOpen
-import com.puretv.twitch.core.link.OpenTargetResolver
-import com.puretv.twitch.desktop.ui.toWindowDestination
-import com.puretv.twitch.desktop.platform.WindowChrome
-import com.puretv.twitch.desktop.platform.AppDirs
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -17,72 +9,84 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Tray
-import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.Notification
-import com.puretv.twitch.desktop.ui.MiniPlayerGeometry
-import com.puretv.twitch.desktop.ui.MiniRect
-import com.puretv.twitch.desktop.ui.MinimizeAction
-import com.puretv.twitch.desktop.ui.PopoutLayout
-import com.puretv.twitch.desktop.update.UpdateManager
-import com.puretv.twitch.desktop.update.UpdateState
-import java.awt.SystemTray
-import com.puretv.twitch.desktop.ui.WindowBoundsGate
-import java.awt.event.ComponentAdapter
-import java.awt.event.ComponentEvent
+import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.TrayState
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.isTraySupported
 import androidx.compose.ui.window.rememberWindowState
 import com.puretv.twitch.core.di.coreModule
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.link.OpenTargetResolver
 import com.puretv.twitch.core.notify.LiveFollowsMonitor
+import com.puretv.twitch.core.perf.TimingLog
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.data.FollowStore
 import com.puretv.twitch.desktop.data.LiveNotifyFileStore
 import com.puretv.twitch.desktop.data.ViewerHistoryStore
 import com.puretv.twitch.desktop.data.WatchProgressStore
 import com.puretv.twitch.desktop.di.desktopModule
-import com.puretv.twitch.core.perf.TimingLog
 import com.puretv.twitch.desktop.notify.DesktopLiveNotifier
+import com.puretv.twitch.desktop.platform.AppDirs
+import com.puretv.twitch.desktop.platform.AppRestart
 import com.puretv.twitch.desktop.platform.Diagnostics
+import com.puretv.twitch.desktop.platform.HostOs
+import com.puretv.twitch.desktop.platform.LaunchArgs
+import com.puretv.twitch.desktop.platform.LaunchOpen
+import com.puretv.twitch.desktop.platform.LoginStartup
+import com.puretv.twitch.desktop.platform.MacAppEvents
+import com.puretv.twitch.desktop.platform.NativePreload
+import com.puretv.twitch.desktop.platform.RtxGpu
 import com.puretv.twitch.desktop.platform.SingleInstance
 import com.puretv.twitch.desktop.platform.TimingFileSink
-import com.puretv.twitch.desktop.platform.WindowsNative
+import com.puretv.twitch.desktop.platform.UiStallWatch
+import com.puretv.twitch.desktop.platform.WindowChrome
 import com.puretv.twitch.desktop.platform.WindowTransitions
-import com.puretv.twitch.desktop.platform.HostOs
-import com.puretv.twitch.desktop.player.RtxCrashSentinel
-import com.puretv.twitch.desktop.ui.MainWindowPlacement
-import com.puretv.twitch.desktop.ui.MainWindowState
-import com.puretv.twitch.desktop.ui.MainWindowStore
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.window.WindowPlacement
-import com.puretv.twitch.desktop.platform.LoginStartup
-import com.puretv.twitch.desktop.player.LocalStreamProxy
+import com.puretv.twitch.desktop.platform.WindowsNative
 import com.puretv.twitch.desktop.player.DesktopPlayerProvider
+import com.puretv.twitch.desktop.player.LocalStreamProxy
+import com.puretv.twitch.desktop.player.RtxCrashSentinel
 import com.puretv.twitch.desktop.player.VlcEngines
 import com.puretv.twitch.desktop.player.VlcPlayer
-import com.puretv.twitch.desktop.platform.RtxGpu
-import com.puretv.twitch.desktop.platform.UiStallWatch
-import com.puretv.twitch.desktop.platform.AppRestart
-import androidx.compose.runtime.DisposableEffect
+import com.puretv.twitch.desktop.player.audioLevellingInUse
 import com.puretv.twitch.desktop.ui.App
 import com.puretv.twitch.desktop.ui.AppWindows
 import com.puretv.twitch.desktop.ui.CloseAction
+import com.puretv.twitch.desktop.ui.MainWindowPlacement
+import com.puretv.twitch.desktop.ui.MainWindowState
+import com.puretv.twitch.desktop.ui.MainWindowStore
+import com.puretv.twitch.desktop.ui.MiniPlayerGeometry
+import com.puretv.twitch.desktop.ui.MiniRect
+import com.puretv.twitch.desktop.ui.MinimizeAction
+import com.puretv.twitch.desktop.ui.MultiSession
+import com.puretv.twitch.desktop.ui.NavigationRequests
 import com.puretv.twitch.desktop.ui.PRIMARY_WINDOW_TITLE
+import com.puretv.twitch.desktop.ui.PopoutLayout
+import com.puretv.twitch.desktop.ui.PoppedStreamWindows
 import com.puretv.twitch.desktop.ui.SecondaryWindows
+import com.puretv.twitch.desktop.ui.UiLanguage
+import com.puretv.twitch.desktop.ui.WindowBoundsGate
 import com.puretv.twitch.desktop.ui.WindowDestination
 import com.puretv.twitch.desktop.ui.WindowRegistry
 import com.puretv.twitch.desktop.ui.openInNewWindow
-import com.puretv.twitch.desktop.ui.MultiSession
-import com.puretv.twitch.desktop.ui.NavigationRequests
-import com.puretv.twitch.desktop.ui.PoppedStreamWindows
+import com.puretv.twitch.desktop.ui.toWindowDestination
+import com.puretv.twitch.desktop.update.UpdateManager
+import com.puretv.twitch.desktop.update.UpdateState
 import io.ktor.client.HttpClient
 import java.awt.Frame
+import java.awt.SystemTray
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.io.File
 import javax.swing.SwingUtilities
+import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -93,7 +97,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.system.exitProcess
 import org.koin.core.context.GlobalContext.startKoin
 import org.koin.dsl.koinApplication
 
@@ -147,6 +150,8 @@ fun main(args: Array<String>) {
     }
 
     val settingsStore = koinApp.koin.get<DesktopSettingsStore>()
+    // Before any text is built: the tray, notices and first window all read it.
+    UiLanguage.install(settingsStore.settings.value.language)
     val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // Keep the session fresh for the life of the process: refresh a near-expired
     // access token at startup (audit F2), then check again every minute, so a window
@@ -278,6 +283,8 @@ fun main(args: Array<String>) {
             size = DpSize(launch.bounds.width.dp, launch.bounds.height.dp),
         )
         val settings by settingsStore.settings.collectAsState()
+        // A new choice in Settings applies to every window straight away.
+        LaunchedEffect(settings.language) { UiLanguage.apply(settings.language) }
         var windowVisible by remember { mutableStateOf(!startHidden) }
         var frontRequests by remember { mutableIntStateOf(0) }
 
@@ -333,7 +340,7 @@ fun main(args: Array<String>) {
                 // Windows 11 may keep the icon in the tray's overflow flyout, so say once where PureTV went.
                 if (!settings.trayNoticeShown) {
                     settingsStore.updateSettings { it.copy(trayNoticeShown = true) }
-                    trayState.sendNotification(Notification(WINDOW_TITLE, "PureTV is still running in the tray."))
+                    trayState.sendNotification(Notification(WINDOW_TITLE, tr(Str.TrayStillRunning)))
                 }
             }
         }
@@ -389,7 +396,7 @@ fun main(args: Array<String>) {
             // right after, so a go-live toast that had nowhere to go yet appears now.
             LaunchedEffect(Unit) {
                 notifier.flushPending()
-                rtxNotice?.let { trayState.sendNotification(Notification("RTX Video turned off", it)) }
+                rtxNotice?.let { trayState.sendNotification(Notification(tr(Str.RtxTurnedOffTitle), it)) }
             }
             Tray(
                 icon = trayIcon,
@@ -401,15 +408,15 @@ fun main(args: Array<String>) {
                     if (login != null) navRequests.requestStream(login) else navRequests.requestShow()
                 },
                 menu = {
-                    Item("Open PureTV", onClick = { navRequests.requestShow() })
-                    Item("New window", onClick = { navRequests.requestShow(); openInNewWindow(WindowDestination.Home) })
+                    Item(tr(Str.TrayOpen), onClick = { navRequests.requestShow() })
+                    Item(tr(Str.TrayNewWindow), onClick = { navRequests.requestShow(); openInNewWindow(WindowDestination.Home) })
                     CheckboxItem(
-                        "Go-live alerts",
+                        tr(Str.TrayGoLiveAlerts),
                         checked = settings.liveNotifications,
                         onCheckedChange = { on -> settingsStore.updateSettings { it.copy(liveNotifications = on) } },
                     )
                     Separator()
-                    Item("Quit PureTV", onClick = quit)
+                    Item(tr(Str.TrayQuit), onClick = quit)
                 },
             )
         }
@@ -435,7 +442,7 @@ fun main(args: Array<String>) {
             }
             // Without a tray there is nowhere for a toast: the title bar says it instead.
             LaunchedEffect(windowVisible) {
-                if (windowVisible && rtxNotice != null && !isTraySupported) registry.postNotice("RTX Video was turned off after an unexpected shutdown")
+                if (windowVisible && rtxNotice != null && !isTraySupported) registry.postNotice(tr(Str.RtxTurnedOffBanner))
             }
             DisposableEffect(window) {
                 var current = MainWindowState.of(launch.normal, launch.maximized)
@@ -592,15 +599,14 @@ private const val MAIN_WINDOW_SAVE_DELAY_MS = 500
 
 /** The toast after the RTX Video sentinel turned something off (see main). */
 private fun rtxOffNotice(superResolution: Boolean, hdr: Boolean): String {
-    val both = superResolution && hdr
-    val what = when {
-        both -> "RTX Video Super Resolution and HDR were"
-        superResolution -> "RTX Video Super Resolution was"
-        else -> "RTX Video HDR was"
-    }
-    val it = if (both) "they are" else "it is"
-    val them = if (both) "them" else "it"
-    return "PureTV did not close normally last time while $what on, so $it off for now. You can turn $them back on in Settings."
+    // Whole sentences per case: the pronouns and verb agreement differ by language.
+    return tr(
+        when {
+            superResolution && hdr -> Str.RtxOffBoth
+            superResolution -> Str.RtxOffSuperResolution
+            else -> Str.RtxOffHdr
+        },
+    )
 }
 
 /** Windows reports a minimized window at about -32000; anything at or below this is parked, not a place. */

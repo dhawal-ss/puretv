@@ -7,34 +7,36 @@ import com.puretv.twitch.core.chat.BadgeRepository
 import com.puretv.twitch.core.chat.ChatUserCardLoader
 import com.puretv.twitch.core.chat.TwitchChatClient
 import com.puretv.twitch.core.emotes.EmoteRepository
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.repository.ChannelRepository
-import com.puretv.twitch.core.stream.PlayableStreamCache
+import com.puretv.twitch.core.repository.VodRepository
 import com.puretv.twitch.core.stream.Failure
 import com.puretv.twitch.core.stream.FailureKind
+import com.puretv.twitch.core.stream.MasterPlaylistResult
+import com.puretv.twitch.core.stream.PlayableStreamCache
+import com.puretv.twitch.core.vod.VodChatReplayController
+import com.puretv.twitch.core.vod.VodFailures
+import com.puretv.twitch.core.vod.WatchProgress
+import com.puretv.twitch.core.vod.loadVodEmoteIndex
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
+import com.puretv.twitch.desktop.data.WatchProgressStore
 import com.puretv.twitch.desktop.notify.DesktopLiveNotifier
 import com.puretv.twitch.desktop.player.ChannelClaims
 import com.puretv.twitch.desktop.player.DEFAULT_VOLUME
 import com.puretv.twitch.desktop.player.DesktopPlayerProvider
 import com.puretv.twitch.desktop.player.LocalStreamProxy
-import com.puretv.twitch.desktop.player.PlaybackStallWatchdog
 import com.puretv.twitch.desktop.player.NETWORK_TROUBLE_GRACE_MS
 import com.puretv.twitch.desktop.player.NetworkReturnDetector
-import com.puretv.twitch.desktop.player.liveStreamTroubled
+import com.puretv.twitch.desktop.player.PlaybackStallWatchdog
 import com.puretv.twitch.desktop.player.ProxyUnavailableException
 import com.puretv.twitch.desktop.player.TILE_AUDIO_OUTPUT
 import com.puretv.twitch.desktop.player.TileQuality
 import com.puretv.twitch.desktop.player.VlcEngines
 import com.puretv.twitch.desktop.player.VlcPlayer
-import com.puretv.twitch.core.repository.VodRepository
-import com.puretv.twitch.core.stream.MasterPlaylistResult
-import com.puretv.twitch.core.vod.VodChatReplayController
-import com.puretv.twitch.core.vod.VodFailures
-import com.puretv.twitch.core.vod.WatchProgress
-import com.puretv.twitch.core.vod.loadVodEmoteIndex
-import com.puretv.twitch.desktop.data.WatchProgressStore
+import com.puretv.twitch.desktop.player.liveStreamTroubled
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,12 +44,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -286,7 +288,7 @@ class MultiViewViewModel(
             _state.update {
                 it.copy(
                     fatalError = (started.exceptionOrNull() as? ProxyUnavailableException)?.message
-                        ?: "PureTV's local video proxy could not start. Try closing other PureTV windows and reopening multi-stream.",
+                        ?: tr(Str.MultiProxyFailed),
                 )
             }
         }
@@ -443,7 +445,7 @@ class MultiViewViewModel(
         val rt = Runtime(tile.id, tile.login, tile.vod)
         synchronized(lock) { runtimes[tile.id] = rt }
         if (rt.vod == null) claims.acquire(rt.login)
-        _state.update { it.copy(info = it.info + (tile.id to TileInfo(displayName = tile.login.ifBlank { "Past video" }))) }
+        _state.update { it.copy(info = it.info + (tile.id to TileInfo(displayName = tile.login.ifBlank { tr(Str.PastVideo) }))) }
         val setup = scope.launch {
             // libVLC is built on first use and its plugin scan is slow: not on the UI thread.
             // On the instance the audio normalizer setting asks for, and it follows later changes.

@@ -9,6 +9,8 @@ internal expect fun platformFormatDecimal(value: Double, fractionDigits: Int, la
 
 internal expect fun platformFormatDate(epochMs: Long, withYear: Boolean, languageTag: String): String
 
+internal expect fun platformParseIsoMillis(iso: String): Long?
+
 /**
  * Numbers and dates in the current UI language, so "12.3K", "1,234" and "Mar 5"
  * become "12,3 mil", "1.234" and "5 mar" where that is how the language writes
@@ -45,4 +47,18 @@ object LocaleFormat {
     /** A calendar date such as "Mar 5, 2024" / "5 mar 2024"; [withYear] false drops the year. */
     fun date(epochMs: Long, withYear: Boolean = true, language: AppLanguage = L10n.language): String =
         platformFormatDate(epochMs, withYear, language.tag)
+
+    /** An ISO 8601 instant from Helix ("2024-03-05T18:00:00Z") as [date]; the raw day if it won't parse. */
+    fun isoDate(iso: String, language: AppLanguage = L10n.language): String =
+        platformParseIsoMillis(iso)?.let { date(it, language = language) } ?: iso.take(10)
+
+    /**
+     * Twitch's broadcaster type ("partner", "affiliate") as a word in the UI
+     * language; anything else is shown as Twitch sent it, capitalised.
+     */
+    fun broadcasterType(raw: String, language: AppLanguage = L10n.language): String = when (raw.trim().lowercase()) {
+        "partner" -> trIn(language, Str.BroadcasterPartner)
+        "affiliate" -> trIn(language, Str.BroadcasterAffiliate)
+        else -> raw.replaceFirstChar { it.uppercaseChar() }
+    }
 }

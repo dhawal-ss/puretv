@@ -10,6 +10,7 @@ import com.puretv.twitch.core.api.DevicePollResult
 import com.puretv.twitch.core.api.TokenResponse
 import com.puretv.twitch.core.api.TwitchApiClient
 import com.puretv.twitch.core.api.TwitchConfig
+import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.chat.BadgeIndex
 import com.puretv.twitch.core.chat.BadgeRepository
 import com.puretv.twitch.core.chat.ChatChange
@@ -17,82 +18,83 @@ import com.puretv.twitch.core.chat.ChatCommandHandler
 import com.puretv.twitch.core.chat.ChatCommandRoom
 import com.puretv.twitch.core.chat.ChatRoomModes
 import com.puretv.twitch.core.chat.ChatSendOutcome
-import com.puretv.twitch.core.chat.ChatUserCard
-import com.puretv.twitch.core.chat.ChatUserCardLoader
-import com.puretv.twitch.core.chat.canReplyTo
-import com.puretv.twitch.core.chat.updatedFor
-import com.puretv.twitch.core.chat.localNoticeRow
-import com.puretv.twitch.core.emotes.UserEmoteRepository
-import com.puretv.twitch.core.emotes.ownTwitchEmotes
 import com.puretv.twitch.core.chat.ChatTimeline
 import com.puretv.twitch.core.chat.ChatTimelineState
+import com.puretv.twitch.core.chat.ChatUserCard
+import com.puretv.twitch.core.chat.ChatUserCardLoader
 import com.puretv.twitch.core.chat.TwitchChatClient
 import com.puretv.twitch.core.chat.applying
 import com.puretv.twitch.core.chat.batchedEvery
+import com.puretv.twitch.core.chat.buildSelfEcho
+import com.puretv.twitch.core.chat.canReplyTo
+import com.puretv.twitch.core.chat.localNoticeRow
+import com.puretv.twitch.core.chat.outgoingChatBody
+import com.puretv.twitch.core.chat.updatedFor
 import com.puretv.twitch.core.di.TokenHolder
 import com.puretv.twitch.core.emotes.EmoteRepository
 import com.puretv.twitch.core.emotes.PickableEmote
 import com.puretv.twitch.core.emotes.ResolvedEmote
 import com.puretv.twitch.core.emotes.SevenTvEmoteDelta
-import com.puretv.twitch.core.chat.buildSelfEcho
-import com.puretv.twitch.core.chat.outgoingChatBody
 import com.puretv.twitch.core.emotes.SevenTvEventClient
-import com.puretv.twitch.desktop.ui.emotes.ChatEmotePrefetcher
-import com.puretv.twitch.desktop.ui.emotes.EmoteDownloader
 import com.puretv.twitch.core.emotes.SevenTvPaint
 import com.puretv.twitch.core.emotes.SevenTvPaintStore
+import com.puretv.twitch.core.emotes.UserEmoteRepository
 import com.puretv.twitch.core.emotes.applySevenTvDelta
-import com.puretv.twitch.core.emotes.buildEmoteIndex
 import com.puretv.twitch.core.emotes.applyThirdPartyEmotes
+import com.puretv.twitch.core.emotes.buildEmoteIndex
 import com.puretv.twitch.core.emotes.buildPickableEmotes
+import com.puretv.twitch.core.emotes.ownTwitchEmotes
 import com.puretv.twitch.core.emotes.prioritizeThirdParty
-import com.puretv.twitch.core.model.ChannelEmote
-import com.puretv.twitch.core.model.EmoteProvider
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.core.model.Badge
+import com.puretv.twitch.core.model.CategorySort
+import com.puretv.twitch.core.model.ChannelEmote
 import com.puretv.twitch.core.model.ChannelInfo
 import com.puretv.twitch.core.model.ChatMessage
+import com.puretv.twitch.core.model.EmoteProvider
 import com.puretv.twitch.core.model.GameInfo
-import com.puretv.twitch.core.model.sortedCategories
-import com.puretv.twitch.core.model.CategorySort
+import com.puretv.twitch.core.model.PlaybackBackend
 import com.puretv.twitch.core.model.StreamInfo
 import com.puretv.twitch.core.model.StreamQuality
-import com.puretv.twitch.core.model.PlaybackBackend
 import com.puretv.twitch.core.model.UpscalingMode
+import com.puretv.twitch.core.model.sortedCategories
 import com.puretv.twitch.core.perf.StreamOpenTiming
 import com.puretv.twitch.core.perf.TimingLog
-import com.puretv.twitch.core.stream.PlayableStreamCache
-import com.puretv.twitch.core.stream.LiveLatency
-import com.puretv.twitch.desktop.data.HistoryWriter
-import com.puretv.twitch.core.stream.Failure
-import com.puretv.twitch.core.stream.FailureKind
-import com.puretv.twitch.core.stream.StreamFailures
 import com.puretv.twitch.core.repository.ChannelRepository
 import com.puretv.twitch.core.repository.StreamRepository
+import com.puretv.twitch.core.stream.Failure
+import com.puretv.twitch.core.stream.FailureKind
+import com.puretv.twitch.core.stream.LiveLatency
+import com.puretv.twitch.core.stream.PlayableStreamCache
+import com.puretv.twitch.core.stream.StreamFailures
 import com.puretv.twitch.desktop.auth.DesktopOAuthManager
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.data.FollowStore
 import com.puretv.twitch.desktop.data.FollowedChannel
-import com.puretv.twitch.desktop.player.LocalStreamProxy
-import com.puretv.twitch.desktop.player.PlaybackStallWatchdog
-import com.puretv.twitch.desktop.player.NetworkReturnDetector
-import com.puretv.twitch.desktop.player.NETWORK_TROUBLE_GRACE_MS
-import com.puretv.twitch.desktop.player.liveStreamTroubled
+import com.puretv.twitch.desktop.data.HistoryWriter
 import com.puretv.twitch.desktop.player.ChannelClaims
-import com.puretv.twitch.desktop.player.PlayTicket
-import com.puretv.twitch.desktop.player.ProxyUnavailableException
 import com.puretv.twitch.desktop.player.DesktopPlayer
+import com.puretv.twitch.desktop.player.LocalStreamProxy
+import com.puretv.twitch.desktop.player.NETWORK_TROUBLE_GRACE_MS
+import com.puretv.twitch.desktop.player.NetworkReturnDetector
+import com.puretv.twitch.desktop.player.PlayTicket
+import com.puretv.twitch.desktop.player.PlaybackStallWatchdog
 import com.puretv.twitch.desktop.player.PlayerStatus
+import com.puretv.twitch.desktop.player.ProxyUnavailableException
 import com.puretv.twitch.desktop.player.audioLevellingInUse
-import com.puretv.twitch.core.audio.AudioLevelling
+import com.puretv.twitch.desktop.player.liveStreamTroubled
+import com.puretv.twitch.desktop.ui.emotes.ChatEmotePrefetcher
+import com.puretv.twitch.desktop.ui.emotes.EmoteDownloader
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -390,7 +392,7 @@ class BrowseViewModel(
                 }
                 .onFailure { e ->
                     if (e is CancellationException) throw e
-                    _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence("Couldn't load categories")) }
+                    _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence(tr(Str.CategoriesLoadFailed))) }
                 }
         }
     }
@@ -504,7 +506,7 @@ class CategoryViewModel(
             _state.update { it.copy(isLoading = true, error = null) }
             runCatching { streamRepository.streamsForGame(gameId) }
                 .onSuccess { streams -> _state.update { it.copy(streams = streams, isLoading = false, error = null) } }
-                .onFailure { e -> _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence("Couldn't load this category")) } }
+                .onFailure { e -> _state.update { it.copy(isLoading = false, error = StreamFailures.classify(e).sentence(tr(Str.CategoryLoadFailed))) } }
         }
     }
 }
@@ -558,7 +560,7 @@ class SearchViewModel(private val channelRepository: ChannelRepository) : Deskto
                             results = emptyList(),
                             categories = emptyList(),
                             isSearching = false,
-                            error = StreamFailures.classify(e).sentence("Search failed"),
+                            error = StreamFailures.classify(e).sentence(tr(Str.SearchFailed)),
                         )
                     }
                 }
@@ -754,7 +756,7 @@ class StreamViewModel(
                     it.copy(
                         isLoading = false,
                         fatalError = (proxyStart.exceptionOrNull() as? ProxyUnavailableException)?.message
-                            ?: "PureTV's local video proxy could not start. Try closing other PureTV windows and reopening this stream.",
+                            ?: tr(Str.StreamProxyFailed),
                     )
                 }
                 return@launch
@@ -1467,7 +1469,7 @@ class LoginViewModel(
         scope.launch {
             val device = runCatching { DeviceAuth.requestDeviceCode(httpClient) }.getOrNull()
             if (device == null) {
-                _state.update { it.copy(isAuthenticating = false, error = "Couldn't start sign-in — check your connection and try again.") }
+                _state.update { it.copy(isAuthenticating = false, error = tr(Str.SignInStartFailed)) }
                 return@launch
             }
             // The bare activate page, as on phone and TV (see TwitchConfig.ACTIVATE_URL).
@@ -1491,12 +1493,12 @@ class LoginViewModel(
                 is DevicePollResult.Pending -> {}
                 is DevicePollResult.SlowDown -> intervalMs += 5_000
                 is DevicePollResult.Expired -> {
-                    _state.update { it.copy(isAuthenticating = false, userCode = null, error = "Sign-in code expired — please try again.") }
+                    _state.update { it.copy(isAuthenticating = false, userCode = null, error = tr(Str.SignInCodeExpired)) }
                     return
                 }
             }
         }
-        _state.update { it.copy(isAuthenticating = false, userCode = null, error = "Sign-in timed out — please try again.") }
+        _state.update { it.copy(isAuthenticating = false, userCode = null, error = tr(Str.SignInTimedOut)) }
     }
 
     private suspend fun onAuthenticated(token: TokenResponse) {

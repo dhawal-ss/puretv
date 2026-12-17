@@ -31,6 +31,5 @@ object VodSpeed {
             else -> LocaleFormat.decimal(hundredths / 100.0, 2)
         }
         return "${text}x"
-
     }
 }

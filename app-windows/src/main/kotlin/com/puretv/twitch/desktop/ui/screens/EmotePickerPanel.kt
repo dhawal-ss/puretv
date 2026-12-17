@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,11 +27,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.core.emotes.EmoteSource
 import com.puretv.twitch.core.emotes.PickableEmote
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.ui.components.EmoteGlyph
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.desktop.ui.components.ExpressiveDivider
@@ -42,14 +44,14 @@ import com.puretv.twitch.desktop.ui.components.expressiveClickable
 import com.puretv.twitch.desktop.ui.components.expressiveSurface
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
-import com.puretv.twitch.desktop.ui.theme.fadeInOnEnter
 import com.puretv.twitch.desktop.ui.theme.PureTvType
+import com.puretv.twitch.desktop.ui.theme.fadeInOnEnter
 
 /** The section label shown above each provider's tiles, in encounter order. */
 private fun EmoteSource.categoryLabel(): String = when (this) {
-    EmoteSource.TWITCH_CHANNEL -> "Channel"
-    EmoteSource.TWITCH_USER -> "Your emotes"
-    EmoteSource.TWITCH_GLOBAL -> "Global"
+    EmoteSource.TWITCH_CHANNEL -> tr(Str.EmoteChannel)
+    EmoteSource.TWITCH_USER -> tr(Str.EmoteYours)
+    EmoteSource.TWITCH_GLOBAL -> tr(Str.EmoteGlobal)
     EmoteSource.BTTV -> "BetterTTV"
     EmoteSource.FFZ -> "FrankerFaceZ"
     EmoteSource.SEVENTV -> "7TV"
@@ -113,7 +115,7 @@ fun EmotePickerPanel(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (query.isEmpty()) {
-                    Text("Search emotes", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    Text(tr(Str.SearchEmotes), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
                 BasicTextField(
                     value = query,
@@ -128,7 +130,7 @@ fun EmotePickerPanel(
             }
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Close,
-                contentDescription = "Close emote picker",
+                contentDescription = tr(Str.CloseEmotePicker),
                 onClick = onDismiss,
                 style = ExpressiveButtonStyle.Text,
                 boxSize = 32.dp,
@@ -141,7 +143,7 @@ fun EmotePickerPanel(
         // sits in the chat column of a playing stream, so its height changes in one step).
         if (filtered.isEmpty()) {
             Text(
-                "No emotes",
+                tr(Str.NoEmotes),
                 color = c.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.fadeInOnEnter(PureTvMotion.Fast + 60).padding(horizontal = 12.dp, vertical = 18.dp),

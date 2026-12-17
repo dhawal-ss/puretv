@@ -32,28 +32,32 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -61,27 +65,25 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.puretv.twitch.core.adblock.AdBlockStatus
+import com.puretv.twitch.core.chat.BadgeIndex
+import com.puretv.twitch.core.chat.canReplyTo
+import com.puretv.twitch.core.chat.mentionNameFor
+import com.puretv.twitch.core.emotes.SevenTvPaint
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.EmoteLayer
 import com.puretv.twitch.core.model.MessagePart
 import com.puretv.twitch.desktop.ui.chat.LocalChatAppearance
+import com.puretv.twitch.desktop.ui.chat.rememberNamePaintBrush
 import com.puretv.twitch.desktop.ui.emotes.AnimatedEmote
-import com.puretv.twitch.core.chat.BadgeIndex
-import com.puretv.twitch.core.chat.canReplyTo
-import com.puretv.twitch.core.chat.mentionNameFor
 import com.puretv.twitch.desktop.ui.emotes.LocalEmoteAnimation
-import androidx.compose.runtime.staticCompositionLocalOf
-import com.puretv.twitch.desktop.ui.theme.LocalQuietMotion
 import com.puretv.twitch.desktop.ui.theme.AmbientClock
-import com.puretv.twitch.desktop.ui.theme.ambientTime
-import com.puretv.twitch.desktop.ui.theme.livePulseAlpha
+import com.puretv.twitch.desktop.ui.theme.LocalQuietMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
-import com.puretv.twitch.core.emotes.SevenTvPaint
-import com.puretv.twitch.desktop.ui.chat.rememberNamePaintBrush
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
+import com.puretv.twitch.desktop.ui.theme.ambientTime
+import com.puretv.twitch.desktop.ui.theme.livePulseAlpha
 import java.awt.Color as AwtColor
 
 /**
@@ -258,11 +260,11 @@ fun <T> SegmentedControl(
 fun AdBlockPill(status: AdBlockStatus, modifier: Modifier = Modifier) {
     val c = PureTvTheme.colors
     val label = when (status) {
-        AdBlockStatus.AD_BLOCKED -> "ADS BLOCKED"
-        AdBlockStatus.AD_FILTERED -> "SKIPPING AD"
-        AdBlockStatus.AD_BLOCK_OFF -> "AD BLOCK OFF"
-        AdBlockStatus.DISABLED -> "DISABLED"
-        AdBlockStatus.UNKNOWN -> "CHECKING"
+        AdBlockStatus.AD_BLOCKED -> tr(Str.AdsBlocked)
+        AdBlockStatus.AD_FILTERED -> tr(Str.AdSkipping)
+        AdBlockStatus.AD_BLOCK_OFF -> tr(Str.AdBlockOff)
+        AdBlockStatus.DISABLED -> tr(Str.AdDisabled)
+        AdBlockStatus.UNKNOWN -> tr(Str.AdChecking)
     }
     val active = status == AdBlockStatus.AD_BLOCKED || status == AdBlockStatus.AD_FILTERED
 
@@ -335,7 +337,7 @@ fun CinematicHero(
             Text(meta, style = PureTvType.data, color = Color.White.copy(alpha = 0.82f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(28.dp))
             ExpressiveButton(
-                text = "Watch now",
+                text = tr(Str.WatchNow),
                 onClick = onWatch,
                 icon = ExpressiveIcons.Play,
                 size = ExpressiveButtonSize.Large,
@@ -396,12 +398,12 @@ class ChatRowActions(
 ) {
     /** The right-click menu for [message]; [anchor] is read only if the card is picked. */
     fun menuFor(message: ChatMessage, anchor: () -> ChatRowAnchor?): List<MenuAction> = buildList {
-        if (onReply != null && message.canReplyTo()) add(MenuAction("Reply") { onReply.invoke(message) })
-        if (onMention != null) add(MenuAction("Mention @" + mentionNameFor(message.username, message.displayName)) { onMention.invoke(message) })
+        if (onReply != null && message.canReplyTo()) add(MenuAction(tr(Str.Reply)) { onReply.invoke(message) })
+        if (onMention != null) add(MenuAction(tr(Str.MentionName, "name" to mentionNameFor(message.username, message.displayName))) { onMention.invoke(message) })
         if (onOpenUserCard != null) {
-            add(MenuAction("Show user card") { anchor()?.let(onOpenUserCard) })
+            add(MenuAction(tr(Str.ShowUserCard)) { anchor()?.let(onOpenUserCard) })
         }
-        if (onCopyMessage != null && !message.deleted) add(MenuAction("Copy message") { onCopyMessage.invoke(message) })
+        if (onCopyMessage != null && !message.deleted) add(MenuAction(tr(Str.CopyMessage)) { onCopyMessage.invoke(message) })
     }
 }
 
@@ -490,7 +492,7 @@ fun ChatMessageRow(
         val parentName = message.replyParentDisplayName
         if (parentName != null && showAuthor) {
             Text(
-                "replying to @" + parentName,
+                tr(Str.ReplyingTo, "name" to parentName),
                 style = MaterialTheme.typography.labelSmall.copy(shadow = shadow),
                 color = c.onSurfaceVariant,
                 maxLines = 1,
@@ -543,7 +545,7 @@ fun ChatMessageRow(
         } else {
             Modifier
                 .pointerHoverIcon(PointerIcon.Hand)
-                .clickable(interactionSource = null, indication = null, onClickLabel = "Show user card") {
+                .clickable(interactionSource = null, indication = null, onClickLabel = tr(Str.ShowUserCard)) {
                     host.anchorOf(message)?.let(openCard)
                 }
         }
@@ -572,7 +574,7 @@ fun ChatMessageRow(
             // Moderator removed this message (timeout/ban/delete). Tombstone it
             // instead of dropping the row so the thread stays readable.
             Text(
-                "<message deleted>",
+                tr(Str.MessageDeleted),
                 color = c.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium.copy(shadow = shadow),
                 fontStyle = FontStyle.Italic,
@@ -622,10 +624,11 @@ private fun ReplyChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
             .clip(CircleShape)
             .background(c.surfaceHighest)
             .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(onClickLabel = "Reply", onClick = onClick),
+            .clickable(onClickLabel = tr(Str.Reply), onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = "Reply", tint = c.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = tr(Str.Reply), tint
+ = c.onSurfaceVariant, modifier = Modifier.size(16.dp))
     }
 }
 

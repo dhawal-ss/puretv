@@ -19,8 +19,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
-import com.puretv.twitch.desktop.ui.components.liveThumbnailUrl
-import com.puretv.twitch.desktop.ui.components.AnimatedCountText
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -38,12 +36,13 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.StreamInfo
 import com.puretv.twitch.core.playback.FlipOrigin
 import com.puretv.twitch.desktop.ui.CategoryViewModel
-import com.puretv.twitch.desktop.ui.components.prewarmStreamOnHover
-import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
-import com.puretv.twitch.desktop.ui.components.channelWindowMenu
+import com.puretv.twitch.desktop.ui.components.AnimatedCountText
 import com.puretv.twitch.desktop.ui.components.CoverImage
 import com.puretv.twitch.desktop.ui.components.EditorialEmptyState
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
@@ -52,8 +51,12 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveIconButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.LivePill
 import com.puretv.twitch.desktop.ui.components.Skeleton
+import com.puretv.twitch.desktop.ui.components.channelWindowMenu
 import com.puretv.twitch.desktop.ui.components.expressiveSurface
 import com.puretv.twitch.desktop.ui.components.formatViewerCount
+import com.puretv.twitch.desktop.ui.components.liveThumbnailUrl
+import com.puretv.twitch.desktop.ui.components.prewarmStreamOnHover
+import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
@@ -116,10 +119,10 @@ fun CategoryContent(
         when {
             state.error != null -> fullSpan(key = "error") {
                 EditorialEmptyState(
-                    kicker = "Category",
-                    title = "Couldn't load this category",
+                    kicker = tr(Str.Category),
+                    title = tr(Str.CategoryLoadFailed),
                     message = state.error!!,
-                    actionLabel = "Retry",
+                    actionLabel = tr(Str.Retry),
                     onAction = { viewModel.load() },
                     modifier = Modifier.animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut()),
                 )
@@ -131,9 +134,9 @@ fun CategoryContent(
 
             state.streams.isEmpty() -> fullSpan(key = "empty") {
                 EditorialEmptyState(
-                    kicker = "Category",
-                    title = "Nobody's live here",
-                    message = "No one is streaming this right now.",
+                    kicker = tr(Str.Category),
+                    title = tr(Str.NobodyLiveHere),
+                    message = tr(Str.NobodyStreamingThis),
                     modifier = Modifier.animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut()),
                 )
             }
@@ -186,7 +189,7 @@ private fun CategoryHeader(gameId: String, displayName: String, streams: List<St
         )
         ExpressiveIconButton(
             icon = ExpressiveIcons.Back,
-            contentDescription = "Back",
+            contentDescription = tr(Str.Back),
             onClick = onBack,
             style = ExpressiveButtonStyle.Tonal,
             modifier = Modifier.align(Alignment.TopStart).padding(20.dp),
@@ -206,14 +209,14 @@ private fun CategoryHeader(gameId: String, displayName: String, streams: List<St
                 // figures instead of snapping (and shoving the second half along).
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AnimatedCountText(
-                        "${formatViewerCount(totalViewers)} watching",
+                        trn(Str.WatchingCount, totalViewers, "count" to formatViewerCount(totalViewers)),
                         style = PureTvType.data,
                         color = c.onSurfaceVariant,
                         rank = totalViewers.toLong(),
                     )
                     Text(" · ", style = PureTvType.data, color = c.outline)
                     AnimatedCountText(
-                        "${streams.size} live channels",
+                        trn(Str.LiveChannelsCount, streams.size),
                         style = PureTvType.data,
                         color = c.onSurfaceVariant,
                         rank = streams.size.toLong(),

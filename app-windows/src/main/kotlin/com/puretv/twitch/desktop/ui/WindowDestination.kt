@@ -1,5 +1,7 @@
 package com.puretv.twitch.desktop.ui
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.ClipInfo
 
 /**
@@ -68,7 +70,7 @@ internal fun WindowDestination.toStartScreen(): StartScreen = when (this) {
         else StartScreen(Destination.HOME, Route.Vod(VodLaunch.forClip(clip)))
     is WindowDestination.Category ->
         if (id.isBlank()) StartScreen(Destination.BROWSE, Route.Top)
-        else StartScreen(Destination.BROWSE, Route.Category(id.trim(), name.ifBlank { "Category" }))
+        else StartScreen(Destination.BROWSE, Route.Category(id.trim(), name.ifBlank { tr(Str.Category) }))
     is WindowDestination.Search -> StartScreen(Destination.SEARCH, Route.Top, query.trim().ifEmpty { null })
 }
 
@@ -88,9 +90,9 @@ internal fun screenName(route: Route, tab: Destination): String? = when (route) 
     Route.Top -> if (tab == Destination.HOME) null else tab.label
     is Route.Category -> route.gameName
     is Route.Channel -> route.login
-    is Route.Stream -> "${route.login} (live)"
-    is Route.Multi -> "Multi-stream"
-    is Route.Vod -> route.launch.title.ifBlank { "Video" }
+    is Route.Stream -> tr(Str.WindowLiveSuffix, "name" to route.login)
+    is Route.Multi -> tr(Str.MultiStream)
+    is Route.Vod -> route.launch.title.ifBlank { tr(Str.HistoryVideo) }
 }
 
 /**

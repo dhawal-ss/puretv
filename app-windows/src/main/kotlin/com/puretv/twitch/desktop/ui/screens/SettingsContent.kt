@@ -1,19 +1,5 @@
 package com.puretv.twitch.desktop.ui.screens
 
-import com.puretv.twitch.desktop.ui.chat.ChatPlacement
-import com.puretv.twitch.desktop.ui.components.ExpressiveSlider
-import com.puretv.twitch.desktop.ui.components.VideoOverlay
-import com.puretv.twitch.desktop.ui.LocalAwtWindow
-import androidx.compose.runtime.mutableFloatStateOf
-import com.puretv.twitch.core.audio.AudioLevelling
-import androidx.compose.runtime.produceState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import com.puretv.twitch.desktop.platform.RtxGpu
-import com.puretv.twitch.desktop.player.RtxHdrState
-import com.puretv.twitch.desktop.player.RtxVideoStatus
-import com.puretv.twitch.desktop.player.SuperResolutionState
-import com.puretv.twitch.desktop.ui.components.RtxVideoText
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -24,9 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.graphicsLayer
-import com.puretv.twitch.desktop.ui.components.AnimatedReveal
-import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,43 +34,61 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import com.puretv.twitch.desktop.ui.chat.ChatLayout
-import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import com.puretv.twitch.core.notify.GoLiveAlerts
-import com.puretv.twitch.desktop.player.DesktopPlayerProvider
-import com.puretv.twitch.core.model.StreamQuality
+import androidx.compose.ui.window.isTraySupported
+import com.puretv.twitch.core.audio.AudioLevelling
+import com.puretv.twitch.core.i18n.LanguageSetting
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.ChatTextSize
+import com.puretv.twitch.core.model.StreamQuality
+import com.puretv.twitch.core.notify.GoLiveAlerts
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.platform.Diagnostics
 import com.puretv.twitch.desktop.platform.LoginStartup
+import com.puretv.twitch.desktop.platform.RtxGpu
 import com.puretv.twitch.desktop.platform.WindowChrome
 import com.puretv.twitch.desktop.platform.openInBrowser
-import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
-import androidx.compose.ui.window.isTraySupported
+import com.puretv.twitch.desktop.player.DesktopPlayerProvider
 import com.puretv.twitch.desktop.player.LocalStreamProxy
+import com.puretv.twitch.desktop.player.RtxHdrState
+import com.puretv.twitch.desktop.player.RtxVideoStatus
+import com.puretv.twitch.desktop.player.SuperResolutionState
+import com.puretv.twitch.desktop.ui.LocalAwtWindow
 import com.puretv.twitch.desktop.ui.SettingsViewModel
+import com.puretv.twitch.desktop.ui.chat.ChatLayout
+import com.puretv.twitch.desktop.ui.chat.ChatPlacement
+import com.puretv.twitch.desktop.ui.components.AnimatedReveal
 import com.puretv.twitch.desktop.ui.components.ExpressiveButton
+import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.desktop.ui.components.ExpressiveDivider
+import com.puretv.twitch.desktop.ui.components.ExpressiveFilterChip
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.ExpressivePanel
+import com.puretv.twitch.desktop.ui.components.ExpressiveSlider
 import com.puretv.twitch.desktop.ui.components.ExpressiveSwitch
 import com.puretv.twitch.desktop.ui.components.FollowsBackupPanel
 import com.puretv.twitch.desktop.ui.components.PageTitle
+import com.puretv.twitch.desktop.ui.components.RtxVideoText
 import com.puretv.twitch.desktop.ui.components.SegmentedToggle
+import com.puretv.twitch.desktop.ui.components.VideoOverlay
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
 import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
+import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
 import com.puretv.twitch.desktop.ui.theme.ShapeIntensity
@@ -97,6 +98,9 @@ import com.puretv.twitch.desktop.update.UpdateInfo
 import com.puretv.twitch.desktop.update.UpdateManager
 import com.puretv.twitch.desktop.update.UpdateState
 import com.puretv.twitch.desktop.update.resolveReleaseUrl
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.koin.core.Koin
 
 @Composable
@@ -116,8 +120,14 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
             .verticalScroll(rememberScrollState())
             .padding(top = 36.dp, start = 32.dp, end = 32.dp, bottom = 40.dp),
     ) {
-        PageTitle("Settings")
+        PageTitle(tr(Str.NavSettings))
         Spacer(Modifier.height(28.dp))
+
+        LanguagePanel(
+            current = state.settings.language,
+            onSelect = { choice -> settingsStore.updateSettings { it.copy(language = choice) } },
+        )
+        Spacer(Modifier.height(16.dp))
 
         ColourPanel(
             currentVariant = ThemeVariant.fromKey(state.settings.theme),
@@ -245,6 +255,41 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
     }
 }
 
+// ── Language ─────────────────────────────────────────────────────────────────────
+
+/**
+ * System default plus each language, named in its own language so someone who
+ * picked one they can't read can still find their way back. Chips rather than a
+ * segmented control: seven of them wrap instead of running off a narrow window.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LanguagePanel(current: String, onSelect: (String) -> Unit) {
+    val c = PureTvTheme.colors
+    val selected = if (current in LanguageSetting.choices) current else LanguageSetting.SYSTEM
+    ExpressivePanel {
+        Column {
+            Text(tr(Str.LanguageTitle), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Spacer(Modifier.height(4.dp))
+            Text(tr(Str.LanguageHint), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            Spacer(Modifier.height(20.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LanguageSetting.choices.forEach { choice ->
+                    ExpressiveFilterChip(
+                        label = LanguageSetting.label(choice),
+                        selected = choice == selected,
+                        onClick = { onSelect(choice) },
+                    )
+                }
+            }
+        }
+    }
+}
+
 // ── Colour ───────────────────────────────────────────────────────────────────────
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -253,11 +298,10 @@ private fun ColourPanel(currentVariant: ThemeVariant, onSelect: (ThemeVariant) -
     val c = PureTvTheme.colors
     ExpressivePanel {
         Column {
-            Text("Colour", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.SetColour), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(4.dp))
             Text(
-                "PureTV derives its whole scheme from one source colour, the way Material dynamic " +
-                    "colour does. Pick a palette and every surface, container and accent re-tones together.",
+                tr(Str.SetColourHint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )
@@ -354,11 +398,11 @@ private fun ShapeAndMotionPanel(currentIntensity: ShapeIntensity, onSelect: (Sha
     val c = PureTvTheme.colors
     ExpressivePanel {
         Column {
-            Text("Shape and motion", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.SetShapeMotion), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(20.dp))
             SettingsRow(
-                label = "Expressiveness",
-                description = "How far corners round, and how much they morph when you press them.",
+                label = tr(Str.SetExpressiveness),
+                description = tr(Str.SetExpressivenessHint),
             ) {
                 SegmentedToggle(
                     options = ShapeIntensity.entries,
@@ -393,11 +437,11 @@ private fun PlaybackPanel(
     val c = PureTvTheme.colors
     ExpressivePanel {
         Column {
-            Text("Playback", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.SetPlayback), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(20.dp))
             SettingsRow(
-                label = "Preferred quality",
-                description = "The variant PureTV reaches for first when a stream opens.",
+                label = tr(Str.SetPreferredQuality),
+                description = tr(Str.SetPreferredQualityHint),
             ) {
                 SegmentedToggle(
                     options = StreamQuality.entries,
@@ -408,26 +452,22 @@ private fun PlaybackPanel(
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(
-                label = "Low latency",
-                description = "Play a few seconds closer to live, so the stream keeps up with chat. If streams " +
-                    "pause to buffer on a weak connection, turn this off. Applies to the next stream you open.",
+                label = tr(Str.SetLowLatency),
+                description = tr(Str.SetLowLatencyHintDesk),
             ) {
                 ExpressiveSwitch(checked = lowLatency, onCheckedChange = onLowLatencyChange)
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(
-                label = "Keep playing in a mini player when you leave a stream",
-                description = "Going back or to another page keeps the stream playing in a small player in the " +
-                    "corner. Click it to return to the stream, or close it to stop. Off stops the stream when you leave it.",
+                label = tr(Str.SetMiniPlayer),
+                description = tr(Str.SetMiniPlayerHintDesk),
             ) {
                 ExpressiveSwitch(checked = miniPlayer, onCheckedChange = onMiniPlayerChange)
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(
-                label = "Even out loud and quiet audio",
-                description = "Turns down sudden loud moments and lifts quiet voices a little, so you can " +
-                    "leave the volume alone. Music can sound flatter with it on. Switches right away, " +
-                    "and you can also flip it from the player controls or with the A key while watching.",
+                label = tr(Str.SetEvenAudio),
+                description = tr(Str.SetEvenAudioHintDesk),
             ) {
                 ExpressiveSwitch(checked = audioNormalizer, onCheckedChange = onAudioNormalizerChange)
             }
@@ -455,7 +495,7 @@ private fun PlaybackPanel(
                         label = "levelInk",
                     )
                     Text(
-                        "${level.label}: ${level.description}",
+                        tr(Str.LabelColonValue, "label" to level.label, "value" to level.description),
                         style = MaterialTheme.typography.bodySmall,
                         color = ink,
                     )
@@ -463,16 +503,15 @@ private fun PlaybackPanel(
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(
-                label = "Animate emotes",
-                description = "Play animated emotes in chat. Off shows a still frame, which is lighter on the CPU.",
+                label = tr(Str.SetAnimateEmotes),
+                description = tr(Str.SetAnimateEmotesHint),
             ) {
                 ExpressiveSwitch(checked = animateEmotes, onCheckedChange = onAnimateEmotesChange)
             }
             Spacer(Modifier.height(16.dp))
             SettingsRow(
-                label = "Load recent chat history",
-                description = "Show the last messages from before you joined, from the recent-messages.robotty.de service. " +
-                    "Off means only messages sent while you watch.",
+                label = tr(Str.SetChatHistory),
+                description = tr(Str.SetChatHistoryHint),
             ) {
                 ExpressiveSwitch(checked = chatHistory, onCheckedChange = onChatHistoryChange)
             }
@@ -496,22 +535,20 @@ private fun RtxVideoPanel(
 ) {
     val c = PureTvTheme.colors
     // Say what it is doing only once a stream has told us; before that the descriptions do the work.
-    fun now(line: String, waiting: Boolean) = if (waiting) "" else " Now: $line"
+    fun now(line: String, waiting: Boolean) = if (waiting) "" else " " + tr(Str.RtxNow, "state" to line)
     ExpressivePanel {
         Column {
             Text("NVIDIA RTX Video", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(6.dp))
             Text(
-                "Uses your $gpuName to make streams look better in the main player. Multi-stream tiles " +
-                    "and extra windows stay as they are. You can also switch these from the player menu.",
+                tr(Str.RtxPanelHint, "gpu" to gpuName),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )
             Spacer(Modifier.height(20.dp))
             SettingsRow(
                 label = "Super Resolution",
-                description = "Sharpens streams shown bigger than they were sent, like 1080p on a 1440p or 4K " +
-                    "screen, or 720p in a big window. Uses more GPU power while it works. " +
+                description = tr(Str.RtxSuperResolutionHint) + " " +
                     RtxVideoText.DRIVER_HINT +
                     now(RtxVideoText.superResolution(status), status.superResolution in setOf(SuperResolutionState.OFF, SuperResolutionState.WAITING)),
             ) {
@@ -520,8 +557,7 @@ private fun RtxVideoPanel(
             if (hdr != null) ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             if (hdr != null) SettingsRow(
                 label = "HDR",
-                description = "Turns normal streams into HDR. It only does something when HDR is on for your " +
-                    "display in Windows." +
+                description = tr(Str.RtxHdrHint) +
                     now(RtxVideoText.hdr(status), status.hdr in setOf(RtxHdrState.OFF, RtxHdrState.WAITING)),
             ) {
                 ExpressiveSwitch(checked = hdr, onCheckedChange = onHdrChange)
@@ -556,11 +592,11 @@ private fun ChatPanel(
     val overlaySupported = remember(window) { window != null && VideoOverlay.supportedOn(window) }
     ExpressivePanel {
         Column {
-            Text("Chat", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.Chat), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(20.dp))
             SettingsRow(
-                label = "Text size",
-                description = "How big chat reads. Emotes and badges grow with the text.",
+                label = tr(Str.SetTextSize),
+                description = tr(Str.SetTextSizeHint),
             ) {
                 SegmentedToggle(
                     options = ChatTextSize.entries,
@@ -570,31 +606,31 @@ private fun ChatPanel(
                 )
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
-            SettingsRow(label = "Timestamps", description = "Show the time each message was sent.") {
+            SettingsRow(label = tr(Str.SetTimestamps), description = tr(Str.SetTimestampsHint)) {
                 ExpressiveSwitch(checked = showTimestamps, onCheckedChange = onShowTimestamps)
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
-            SettingsRow(label = "Badges", description = "Show subscriber, moderator and other badges next to names.") {
+            SettingsRow(label = tr(Str.SetBadges), description = tr(Str.SetBadgesHint)) {
                 ExpressiveSwitch(checked = showBadges, onCheckedChange = onShowBadges)
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
-            SettingsRow(label = "Compact chat", description = "Tighter rows, so more messages fit on screen.") {
+            SettingsRow(label = tr(Str.SetCompactChat), description = tr(Str.SetCompactChatHint)) {
                 ExpressiveSwitch(checked = compact, onCheckedChange = onCompact)
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(
-                label = "Show 7TV name paints",
-                description = "Show the gradient names 7TV users pick for themselves.",
+                label = tr(Str.SetNamePaints),
+                description = tr(Str.SetNamePaintsHint),
             ) {
                 ExpressiveSwitch(checked = showNamePaints, onCheckedChange = onShowNamePaints)
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(
-                label = "Where chat sits",
+                label = tr(Str.SetChatPlacement),
                 description = if (overlaySupported) {
-                    "Beside the video, floating over it, or over it only in theater and fullscreen. O switches while watching."
+                    tr(Str.SetChatPlacementHint)
                 } else {
-                    "Chat over the video needs a desktop that can blend windows (a compositor), so it stays beside the video here."
+                    tr(Str.SetChatPlacementUnsupported)
                 },
             ) {
                 if (overlaySupported) {
@@ -608,8 +644,8 @@ private fun ChatPanel(
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(
-                label = "Chat over the video",
-                description = "How solid it is. It turns more solid while the pointer is on it.",
+                label = tr(Str.SetChatOverlayOpacity),
+                description = tr(Str.SetChatOverlayOpacityHint),
             ) {
                 // Saved when the slider is let go: saving on every step would send new settings
                 // to every open screen, the player included, at pointer rate.
@@ -627,13 +663,13 @@ private fun ChatPanel(
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(
-                label = "Chat width",
-                description = "Drag the edge of chat beside the video to change it, or double-click the edge to go back.",
+                label = tr(Str.SetChatWidth),
+                description = tr(Str.SetChatWidthHint),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("${chatWidthDp.roundToInt()} dp", style = PureTvType.data, color = c.onSurfaceVariant)
                     ExpressiveButton(
-                        text = "Reset",
+                        text = tr(Str.Reset),
                         onClick = onResetChatWidth,
                         style = ExpressiveButtonStyle.Outlined,
                         size = ExpressiveButtonSize.Small,
@@ -673,13 +709,13 @@ private fun NotificationsPanel(
     ExpressivePanel {
         // Removing a channel (or turning them all off) closes the gap smoothly.
         Column(Modifier.animateContentSize(PureTvMotion.resize())) {
-            Text("Notifications", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.SetNotifications), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(20.dp))
             AnimatedReveal(Unit.takeIf { showNote }) {
                 Column {
-                    SettingsRow(label = "Alerts are now per channel", description = "Open a channel and tap the bell.") {
+                    SettingsRow(label = tr(Str.SetPerChannelNoteTitle), description = tr(Str.SetPerChannelNoteHint)) {
                         ExpressiveButton(
-                            text = "Got it",
+                            text = tr(Str.GotIt),
                             onClick = onDismissNote,
                             style = ExpressiveButtonStyle.Outlined,
                             size = ExpressiveButtonSize.Small,
@@ -690,23 +726,23 @@ private fun NotificationsPanel(
             }
             if (!trayAvailable) {
                 Text(
-                    "Go-live alerts need a system tray, which this desktop does not offer.",
+                    tr(Str.SetAlertsNeedTray),
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onSurfaceVariant,
                 )
                 return@Column
             }
             SettingsRow(
-                label = "Go-live alerts",
-                description = "Tell me when the channels I picked go live. Open a channel and tap the bell to pick it. Alerts appear from the tray icon while PureTV is open or minimized. Checks about every 90 seconds while PureTV is running.",
+                label = tr(Str.TrayGoLiveAlerts),
+                description = tr(Str.SetGoLiveAlertsHintDesk),
             ) {
                 ExpressiveSwitch(checked = liveAlerts, onCheckedChange = onLiveAlerts)
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             if (WindowChrome.minimizeToTray()) {
                 SettingsRow(
-                    label = "Minimize to tray",
-                    description = "Minimizing hides PureTV in the tray instead of the taskbar. The stream stops while hidden and picks up again when you open PureTV. Off: minimizing keeps the stream playing.",
+                    label = tr(Str.SetMinimizeToTray),
+                    description = tr(Str.SetMinimizeToTrayHint),
                 ) {
                     ExpressiveSwitch(checked = minimizeToTray, onCheckedChange = onMinimizeToTray)
                 }
@@ -715,9 +751,9 @@ private fun NotificationsPanel(
             SettingsRow(
                 label = LoginStartup.label(),
                 description = if (startupAvailable) {
-                    "Open PureTV in the tray when you sign in."
+                    tr(Str.SetStartupHint)
                 } else {
-                    "Available in the installed app."
+                    tr(Str.SetStartupUnavailable)
                 },
             ) {
                 if (startupAvailable) ExpressiveSwitch(checked = startWithWindows, onCheckedChange = onStartWithWindows)
@@ -725,16 +761,16 @@ private fun NotificationsPanel(
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             if (alertChannels.isEmpty()) {
                 SettingsRow(
-                    label = "Channels with alerts",
-                    description = "None yet. Alerts are per channel: open a channel and tap the bell.",
+                    label = tr(Str.SetAlertChannels),
+                    description = tr(Str.SetAlertChannelsNone),
                 ) {}
             } else {
                 SettingsRow(
-                    label = "Channels with alerts",
-                    description = "You are told when these go live.",
+                    label = tr(Str.SetAlertChannels),
+                    description = tr(Str.SetAlertChannelsHint),
                 ) {
                     ExpressiveButton(
-                        text = "Turn off all",
+                        text = tr(Str.SetTurnOffAll),
                         onClick = onTurnOffAll,
                         style = ExpressiveButtonStyle.Outlined,
                         size = ExpressiveButtonSize.Small,
@@ -742,9 +778,9 @@ private fun NotificationsPanel(
                 }
                 alertChannels.sorted().forEach { login ->
                     Spacer(Modifier.height(12.dp))
-                    SettingsRow(label = login, description = "Alerts on") {
+                    SettingsRow(label = login, description = tr(Str.SetAlertsOn)) {
                         ExpressiveButton(
-                            text = "Remove",
+                            text = tr(Str.Remove),
                             onClick = { onRemoveChannel(login) },
                             style = ExpressiveButtonStyle.Outlined,
                             size = ExpressiveButtonSize.Small,
@@ -784,12 +820,12 @@ private fun AdBlockPanel() {
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    "Ad blocking is always on",
+                    tr(Str.SetAdBlockAlwaysOn),
                     style = MaterialTheme.typography.titleLarge,
                     color = c.onTertiaryContainer,
                 )
                 Text(
-                    "Filtered on-device across live streams and past videos. Nothing to configure.",
+                    tr(Str.SetAdBlockAlwaysOnHint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.onTertiaryContainer,
                 )
@@ -805,7 +841,7 @@ private fun AccountPanel(isLoggedIn: Boolean, username: String?, onLogOut: () ->
     val c = PureTvTheme.colors
     ExpressivePanel {
         Column {
-            Text("Account", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.SetAccount), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(20.dp))
             // Logging out cross-fades to the signed-out line while the panel eases shorter.
             AnimatedContent(
@@ -814,12 +850,12 @@ private fun AccountPanel(isLoggedIn: Boolean, username: String?, onLogOut: () ->
                 label = "accountState",
             ) { signedIn ->
                 if (signedIn) {
-                    SettingsRow(label = "Signed in", description = username ?: "(unknown)") {
-                        ExpressiveButton(text = "Log out", onClick = onLogOut, style = ExpressiveButtonStyle.Outlined)
+                    SettingsRow(label = tr(Str.SetSignedIn), description = username ?: tr(Str.SetUnknownUser)) {
+                        ExpressiveButton(text = tr(Str.LogOut), onClick = onLogOut, style = ExpressiveButtonStyle.Outlined)
                     }
                 } else {
                     Text(
-                        "Not signed in. Open the Account tab to sign in with Twitch.",
+                        tr(Str.SetNotSignedInDesk),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant,
                     )
@@ -856,7 +892,7 @@ private fun AboutPanel(
                 }
                 if (updateState is UpdateState.Idle) {
                     ExpressiveButton(
-                        text = "Check for updates",
+                        text = tr(Str.SetCheckForUpdates),
                         onClick = onCheckForUpdates,
                         style = ExpressiveButtonStyle.Outlined,
                     )
@@ -867,16 +903,15 @@ private fun AboutPanel(
             Spacer(Modifier.height(20.dp))
             var copied by remember { mutableStateOf(false) }
             SettingsRow(
-                label = "Diagnostics",
+                label = tr(Str.SetDiagnostics),
                 description = if (copied) {
-                    "Copied. Paste it into your bug report. It stays on this PC until you do."
+                    tr(Str.SetDiagnosticsCopied)
                 } else {
-                    "Copies versions, recent errors and logs for a bug report. Sign-in details are left out " +
-                        "and nothing is sent anywhere."
+                    tr(Str.SetDiagnosticsHint)
                 },
             ) {
                 ExpressiveButton(
-                    text = "Copy diagnostics",
+                    text = tr(Str.SetCopyDiagnostics),
                     onClick = {
                         onCopyDiagnostics()
                         copied = true
@@ -891,13 +926,16 @@ private fun AboutPanel(
                     ExpressiveDivider()
                     Spacer(Modifier.height(20.dp))
                     Text(
-                        "Update available: ${updateState.info.version}",
+                        tr(Str.UpdateAvailable, "version" to updateState.info.version),
                         style = PureTvType.data,
                         color = c.primary,
                     )
                     Spacer(Modifier.height(12.dp))
                     ExpressiveButton(
-                        text = if (canSelfInstall) "Download and install ${updateState.info.version}" else "Open download page for ${updateState.info.version}",
+                        text = tr(
+                            if (canSelfInstall) Str.UpdateDownloadInstall else Str.UpdateOpenPageFor,
+                            "version" to updateState.info.version,
+                        ),
                         onClick = { onDownloadAndInstall(updateState.info) },
                     )
                 }
@@ -906,7 +944,7 @@ private fun AboutPanel(
                     ExpressiveDivider()
                     Spacer(Modifier.height(20.dp))
                     Text(
-                        "Downloading update, ${(updateState.progress * 100).toInt()}%",
+                        tr(Str.UpdateDownloading, "percent" to (updateState.progress * 100).toInt().toString()),
                         style = PureTvType.data,
                         color = c.onSurfaceVariant,
                     )
@@ -915,15 +953,16 @@ private fun AboutPanel(
                     Spacer(Modifier.height(20.dp))
                     ExpressiveDivider()
                     Spacer(Modifier.height(20.dp))
-                    Text("Update failed: ${updateState.message}", style = PureTvType.data, color = c.error)
+                    Text(tr(Str.UpdateFailed, "message" to updateState.message), style = PureTvType.data, color = c.error)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         ExpressiveButton(
-                            text = "Open download page",
+                            text = tr(Str.UpdateOpenPage),
                             onClick = { onOpenDownloadPage(updateState.releaseUrl ?: resolveReleaseUrl("")) },
                         )
                         ExpressiveButton(
-                            text = "Retry",
+                            text = tr(Str.Retry),
+
                             onClick = onCheckForUpdates,
                             style = ExpressiveButtonStyle.Outlined,
                         )

@@ -1,18 +1,6 @@
 package com.puretv.twitch.desktop.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridItemScope
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +16,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,11 +38,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.core.follows.FollowRow
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.desktop.ui.FollowedRailViewModel
-import com.puretv.twitch.desktop.ui.components.liveThumbnailUrl
 import com.puretv.twitch.desktop.ui.components.Avatar
 import com.puretv.twitch.desktop.ui.components.CoverImage
 import com.puretv.twitch.desktop.ui.components.ExpressiveButton
@@ -56,10 +58,11 @@ import com.puretv.twitch.desktop.ui.components.LivePill
 import com.puretv.twitch.desktop.ui.components.PageTitle
 import com.puretv.twitch.desktop.ui.components.SegmentedToggle
 import com.puretv.twitch.desktop.ui.components.Skeleton
+import com.puretv.twitch.desktop.ui.components.channelWindowMenu
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
 import com.puretv.twitch.desktop.ui.components.formatViewerCount
+import com.puretv.twitch.desktop.ui.components.liveThumbnailUrl
 import com.puretv.twitch.desktop.ui.components.prewarmStreamOnHover
-import com.puretv.twitch.desktop.ui.components.channelWindowMenu
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
@@ -76,7 +79,11 @@ import com.puretv.twitch.desktop.ui.theme.PureTvType
  * who follows hundreds of channels. Live cards open the stream; offline rows open the
  * channel page.
  */
-private enum class FollowingLayout(val label: String) { GRID("Grid"), LIST("List") }
+private enum class FollowingLayout(private val labelKey: Str) {
+    GRID(Str.LayoutGrid), LIST(Str.LayoutList);
+
+    val label: String get() = tr(labelKey)
+}
 
 @Composable
 fun FollowingContent(
@@ -124,9 +131,9 @@ fun FollowingContent(
                 Column(stateMotion()) {
                     Spacer(Modifier.height(32.dp))
                     MessagePanel(
-                        title = "Couldn't load your follows",
-                        message = state.errorReason ?: "The last request failed. Check your connection and try again.",
-                        actionLabel = "Try again",
+                        title = tr(Str.FollowingLoadFailed),
+                        message = state.errorReason ?: tr(Str.LastRequestFailed),
+                        actionLabel = tr(Str.TryAgain),
                         onAction = { viewModel.refresh() },
                     )
                 }
@@ -136,8 +143,8 @@ fun FollowingContent(
                 Column(stateMotion()) {
                     Spacer(Modifier.height(32.dp))
                     MessagePanel(
-                        title = "No follows yet",
-                        message = "Channels you follow on Twitch will show up here, live ones first.",
+                        title = tr(Str.NoFollowsYet),
+                        message = tr(Str.NoFollowsYetHint),
                     )
                 }
             }
@@ -155,7 +162,7 @@ fun FollowingContent(
                 when {
                     state.live.isEmpty() -> fullSpan(key = "live_none") {
                         Text(
-                            "None of your follows are live right now.",
+                            tr(Str.NoFollowsLiveNow),
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.onSurfaceVariant,
                             modifier = stateMotion(),
@@ -180,7 +187,7 @@ fun FollowingContent(
                     fullSpan(key = "offline_header") {
                         Column(stateMotion()) {
                             Spacer(Modifier.height(36.dp))
-                            Text("Offline · ${state.offline.size}", style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
+                            Text(tr(Str.Offline) + " · " + state.offline.size, style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
                             Spacer(Modifier.height(16.dp))
                         }
                     }
@@ -223,13 +230,12 @@ private fun LazyGridItemScope.stateMotion(): Modifier =
 @Composable
 private fun FollowingHeader() {
     val c = PureTvTheme.colors
-    Text("Your follows".uppercase(), style = PureTvType.kicker, color = c.primary)
+    Text(tr(Str.YourFollows).uppercase(), style = PureTvType.kicker, color = c.primary)
     Spacer(Modifier.height(10.dp))
-    PageTitle("Following")
+    PageTitle(tr(Str.NavFollowing))
     Spacer(Modifier.height(8.dp))
     Text(
-        "Every channel you follow lives here, live ones first so you always know who to check on next. " +
-            "Everyone else sits below, ready for a click the moment they go live.",
+        tr(Str.FollowingIntro),
         style = MaterialTheme.typography.bodyLarge,
         color = c.onSurfaceVariant,
         modifier = Modifier.widthIn(max = 620.dp),
@@ -241,15 +247,15 @@ private fun SignedOutPanel(onSignIn: () -> Unit) {
     val c = PureTvTheme.colors
     ExpressivePanel {
         Column {
-            Text("Sign in to see who's live", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.SignInToSeeLive), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Connect your Twitch account from the Account tab to pull in your follows and their live status.",
+                tr(Str.FollowingSignInHint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )
             Spacer(Modifier.height(20.dp))
-            ExpressiveButton(text = "Sign in", onClick = onSignIn, style = ExpressiveButtonStyle.Filled, size = ExpressiveButtonSize.Medium)
+            ExpressiveButton(text = tr(Str.SignIn), onClick = onSignIn, style = ExpressiveButtonStyle.Filled, size = ExpressiveButtonSize.Medium)
         }
     }
 }
@@ -300,7 +306,7 @@ private fun LoadingGrid() {
 private fun LiveSectionHeader(count: Int, layout: FollowingLayout, onLayoutChange: (FollowingLayout) -> Unit) {
     val c = PureTvTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Live · $count", style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
+        Text(tr(Str.FilterLive) + " · " + count, style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
         Spacer(Modifier.weight(1f))
         SegmentedToggle(
             options = FollowingLayout.entries,
@@ -383,7 +389,7 @@ private fun LiveListRow(row: FollowRow, onClick: () -> Unit, modifier: Modifier 
             PureTvFollowNote(row)
         }
         Spacer(Modifier.width(16.dp))
-        Text("${formatViewerCount(row.viewerCount)} watching", style = PureTvType.data, color = c.onSurfaceVariant)
+        Text(trn(Str.WatchingCount, row.viewerCount, "count" to formatViewerCount(row.viewerCount)), style = PureTvType.data, color = c.onSurfaceVariant)
     }
 }
 
@@ -425,7 +431,7 @@ private fun OfflineRow(row: FollowRow, onClick: () -> Unit, modifier: Modifier =
             PureTvFollowNote(row)
         }
         ExpressiveButton(
-            text = "View channel",
+            text = tr(Str.ViewChannel),
             onClick = onClick,
             style = ExpressiveButtonStyle.Outlined,
             size = ExpressiveButtonSize.Small,
@@ -437,7 +443,7 @@ private fun OfflineRow(row: FollowRow, onClick: () -> Unit, modifier: Modifier =
 @Composable
 private fun PureTvFollowNote(row: FollowRow) {
     if (row.pureTvOnly) {
-        Text("PureTV follow", style = MaterialTheme.typography.bodySmall, color = PureTvTheme.colors.onSurfaceVariant, maxLines = 1)
+        Text(tr(Str.PureTvFollow), style = MaterialTheme.typography.bodySmall, color = PureTvTheme.colors.onSurfaceVariant, maxLines = 1)
     }
 }
 

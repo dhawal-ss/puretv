@@ -73,6 +73,7 @@ class AppSettingsStore(
         val BACKGROUND_PLAY = booleanPreferencesKey("background_play")
         val PIP_ON_LEAVE = booleanPreferencesKey("pip_on_leave")
         val MINI_PLAYER_ON_LEAVE = booleanPreferencesKey("mini_player_on_leave")
+        val LANGUAGE = stringPreferencesKey("language")
         val AUDIO_ONLY_IN_BACKGROUND = booleanPreferencesKey("audio_only_in_background")
 
         // Go-live alerts.
@@ -150,6 +151,7 @@ class AppSettingsStore(
             backgroundPlay = prefs[Keys.BACKGROUND_PLAY] ?: AppSettings().backgroundPlay,
             pipOnLeave = prefs[Keys.PIP_ON_LEAVE] ?: AppSettings().pipOnLeave,
             miniPlayerOnLeave = prefs[Keys.MINI_PLAYER_ON_LEAVE] ?: AppSettings().miniPlayerOnLeave,
+            language = prefs[Keys.LANGUAGE] ?: AppSettings().language,
             audioOnlyInBackground = prefs[Keys.AUDIO_ONLY_IN_BACKGROUND] ?: AppSettings().audioOnlyInBackground,
             liveNotifications = prefs[Keys.LIVE_NOTIFICATIONS] ?: AppSettings().liveNotifications,
             notifyMutedLogins = prefs[Keys.NOTIFY_MUTED_LOGINS] ?: emptySet(),
@@ -212,6 +214,7 @@ class AppSettingsStore(
             prefs[Keys.BACKGROUND_PLAY] = next.backgroundPlay
             prefs[Keys.PIP_ON_LEAVE] = next.pipOnLeave
             prefs[Keys.MINI_PLAYER_ON_LEAVE] = next.miniPlayerOnLeave
+            prefs[Keys.LANGUAGE] = next.language
             prefs[Keys.AUDIO_ONLY_IN_BACKGROUND] = next.audioOnlyInBackground
             prefs[Keys.LIVE_NOTIFICATIONS] = next.liveNotifications
             prefs[Keys.NOTIFY_MUTED_LOGINS] = next.notifyMutedLogins.mapTo(HashSet()) { it.lowercase() }

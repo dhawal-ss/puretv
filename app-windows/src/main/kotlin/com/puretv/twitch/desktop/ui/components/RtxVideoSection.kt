@@ -11,6 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.player.RtxHdrState
 import com.puretv.twitch.desktop.player.RtxVideoStatus
 import com.puretv.twitch.desktop.player.SuperResolutionState
@@ -23,46 +25,41 @@ import com.puretv.twitch.desktop.ui.theme.PureTvType
  * do about it when there is something to do.
  */
 object RtxVideoText {
-    // Where Windows keeps the per-app GPU choice and the HDR switch.
-    private const val GRAPHICS_SETTINGS = "Settings > System > Display > Graphics"
-    private const val DISPLAY_SETTINGS = "Settings > System > Display"
+    // The Windows Settings paths (System > Display, ... > Graphics) live inside the
+    // translated sentences: Windows names them in the same language as the viewer's UI.
 
     /**
      * The driver decides how much Super Resolution does: its RTX Video Enhancement switch
      * and quality level (1 to 4) live in the NVIDIA app, and with it off or at a low level
      * PureTV asking for Super Resolution changes little. Shown wherever the switch is.
      */
-    const val DRIVER_HINT =
-        "How strong it is comes from the NVIDIA app: System > Video > RTX Video Enhancement. " +
-            "Turn Super Resolution on there and set quality to 4 for the sharpest picture."
+    val DRIVER_HINT: String get() = tr(Str.RtxDriverHint)
 
     fun superResolution(s: RtxVideoStatus): String = when (s.superResolution) {
-        SuperResolutionState.OFF -> "Off."
-        SuperResolutionState.WAITING -> "Starts with the video."
+        SuperResolutionState.OFF -> tr(Str.RtxStateOff)
+        SuperResolutionState.WAITING -> tr(Str.RtxStateWaiting)
         SuperResolutionState.ACTIVE -> {
             val from = s.sourceHeight?.let { "${it}p" }
             val to = s.outputHeight?.let { "${it}p" }
-            if (from != null && to != null) "Working: upscaling $from to $to." else "Working."
+            if (from != null && to != null) tr(Str.RtxSrWorkingFromTo, "from" to from, "to" to to) else tr(Str.RtxStateWorking)
         }
         SuperResolutionState.STANDBY ->
-            "Ready. It kicks in when the video is shown bigger than it was sent" +
-                (s.sourceHeight?.let { " (${it}p)" } ?: "") + ", like in fullscreen or a bigger window."
-        SuperResolutionState.UNSUPPORTED -> wrongGpu(s) ?: "Your NVIDIA driver didn't accept it. Updating the driver usually fixes this."
+            s.sourceHeight?.let { tr(Str.RtxSrStandbyFrom, "from" to "${it}p") } ?: tr(Str.RtxSrStandby)
+        SuperResolutionState.UNSUPPORTED -> wrongGpu(s) ?: tr(Str.RtxSrUnsupported)
     }
 
     fun hdr(s: RtxVideoStatus): String = when (s.hdr) {
-        RtxHdrState.OFF -> "Off."
-        RtxHdrState.WAITING -> "Starts with the video."
-        RtxHdrState.ACTIVE -> "Working: the stream is shown in HDR."
-        RtxHdrState.DISPLAY_SDR -> "Turn on HDR for this display in Windows ($DISPLAY_SETTINGS) to use it."
-        RtxHdrState.UNSUPPORTED -> wrongGpu(s) ?: "Your GPU or driver didn't accept it. It needs a recent NVIDIA driver."
+        RtxHdrState.OFF -> tr(Str.RtxStateOff)
+        RtxHdrState.WAITING -> tr(Str.RtxStateWaiting)
+        RtxHdrState.ACTIVE -> tr(Str.RtxHdrWorking)
+        RtxHdrState.DISPLAY_SDR -> tr(Str.RtxHdrDisplaySdr)
+        RtxHdrState.UNSUPPORTED -> wrongGpu(s) ?: tr(Str.RtxHdrUnsupported)
     }
 
     /** When Windows runs PureTV on another graphics chip, nothing RTX can work: say how to fix it. */
     private fun wrongGpu(s: RtxVideoStatus): String? =
         if (s.adapterIsNvidia == false) {
-            "Windows is running PureTV on ${s.adapter ?: "another graphics chip"}. " +
-                "Set PureTV to High performance in Windows ($GRAPHICS_SETTINGS), then restart PureTV."
+            tr(Str.RtxWrongGpu, "adapter" to (s.adapter ?: tr(Str.RtxAnotherChip)))
         } else null
 }
 

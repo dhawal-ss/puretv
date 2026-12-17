@@ -1,29 +1,10 @@
 package com.puretv.twitch.desktop.ui.screens
 
-import com.puretv.twitch.desktop.ui.components.PlayerTooltip
-import javax.swing.SwingUtilities
-import androidx.compose.runtime.State
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
-import com.puretv.twitch.desktop.ui.components.ChatResizeHandle
-import com.puretv.twitch.desktop.ui.components.ChatWidthState
-import com.puretv.twitch.desktop.ui.chat.ChatLayout
-import com.puretv.twitch.desktop.ui.chat.ChatPlacement
-import com.puretv.twitch.desktop.ui.components.ChatOverlayWindow
-import com.puretv.twitch.desktop.ui.components.ContextMenuHost
-import com.puretv.twitch.desktop.ui.components.ContextMenuPopup
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import java.awt.Rectangle
-import com.puretv.twitch.desktop.platform.AppRestart
-import com.puretv.twitch.desktop.player.DesktopPlayerProvider
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -45,11 +26,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListItemInfo
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -62,6 +45,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -71,36 +56,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
-import com.puretv.twitch.desktop.ui.components.ChatSidePanel
-import com.puretv.twitch.desktop.ui.components.rememberChatWidth
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyListItemInfo
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isSecondaryPressed
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.geometry.Offset
-import com.puretv.twitch.desktop.ui.components.ChatRowHost
-import com.puretv.twitch.desktop.ui.components.LocalChatRowHost
-import com.puretv.twitch.desktop.ui.components.LocalContextMenuHost
-import com.puretv.twitch.desktop.ui.components.MenuRequest
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.withFrameNanos
-import kotlinx.coroutines.flow.MutableSharedFlow
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -108,33 +75,50 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.core.adblock.AdBlockStatus
 import com.puretv.twitch.core.chat.ChatRoomModes
 import com.puretv.twitch.core.chat.ComposerSuggestion
+import com.puretv.twitch.core.chat.TabCompletion
 import com.puretv.twitch.core.chat.completeWord
-import com.puretv.twitch.core.chat.labels
 import com.puretv.twitch.core.chat.composerSuggestions
 import com.puretv.twitch.core.chat.insertAtCursor
-import com.puretv.twitch.core.chat.mentionNameFor
-import com.puretv.twitch.core.chat.TabCompletion
 import com.puretv.twitch.core.chat.isCurrent
+import com.puretv.twitch.core.chat.labels
+import com.puretv.twitch.core.chat.mentionNameFor
 import com.puretv.twitch.core.chat.recentChatters
 import com.puretv.twitch.core.chat.suggestionsUseChatters
 import com.puretv.twitch.core.chat.tabComplete
 import com.puretv.twitch.core.chat.wordAtCursor
+import com.puretv.twitch.core.emotes.PickableEmote
+import com.puretv.twitch.core.emotes.SevenTvPaint
+import com.puretv.twitch.core.i18n.L10n
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
+import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.ChatTextSize
-import com.puretv.twitch.core.model.AppSettings
-import com.puretv.twitch.desktop.ui.chat.ChatAppearance
-import com.puretv.twitch.desktop.ui.chat.ChatScale
-import com.puretv.twitch.desktop.ui.chat.LocalChatAppearance
 import com.puretv.twitch.core.model.StreamInfo
 import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.model.UpscalingMode
@@ -146,82 +130,102 @@ import com.puretv.twitch.core.playback.PendingFlip
 import com.puretv.twitch.core.playback.PrewarmGate
 import com.puretv.twitch.core.stream.PlayableStreamCache
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
+import com.puretv.twitch.desktop.platform.AppRestart
 import com.puretv.twitch.desktop.player.DesktopPlayer
-import com.puretv.twitch.desktop.player.VlcPlayerView
+import com.puretv.twitch.desktop.player.DesktopPlayerProvider
 import com.puretv.twitch.desktop.player.SharedVideoView
-import com.puretv.twitch.desktop.ui.LivePlayerHost
+import com.puretv.twitch.desktop.player.VlcPlayerView
+import com.puretv.twitch.desktop.player.WindowPlayback
+import com.puretv.twitch.desktop.ui.AppWindows
 import com.puretv.twitch.desktop.ui.DoubleClickDetector
+import com.puretv.twitch.desktop.ui.LivePlayerHost
 import com.puretv.twitch.desktop.ui.LocalAppShell
+import com.puretv.twitch.desktop.ui.LocalAwtWindow
+import com.puretv.twitch.desktop.ui.LocalWindowPlayback
 import com.puretv.twitch.desktop.ui.MiniControlStrip
+import com.puretv.twitch.desktop.ui.NativePointerActivity
 import com.puretv.twitch.desktop.ui.PlayerMode
 import com.puretv.twitch.desktop.ui.PlayerShortcuts
-import com.puretv.twitch.desktop.ui.AppWindows
-import com.puretv.twitch.desktop.ui.WindowDestination
-import com.puretv.twitch.desktop.ui.openInNewWindow
-import com.puretv.twitch.desktop.ui.LocalAwtWindow
-import com.puretv.twitch.desktop.ui.NativePointerActivity
-import com.puretv.twitch.desktop.ui.LocalWindowPlayback
-import com.puretv.twitch.desktop.player.WindowPlayback
 import com.puretv.twitch.desktop.ui.ShortcutAction
 import com.puretv.twitch.desktop.ui.SleepSession
 import com.puretv.twitch.desktop.ui.StreamViewModel
+import com.puretv.twitch.desktop.ui.WindowDestination
+import com.puretv.twitch.desktop.ui.chat.ChatAppearance
+import com.puretv.twitch.desktop.ui.chat.ChatLayout
+import com.puretv.twitch.desktop.ui.chat.ChatPlacement
+import com.puretv.twitch.desktop.ui.chat.ChatScale
 import com.puretv.twitch.desktop.ui.chat.ComposerKeyAction
+import com.puretv.twitch.desktop.ui.chat.LocalChatAppearance
 import com.puretv.twitch.desktop.ui.chat.composerKeyAction
 import com.puretv.twitch.desktop.ui.chat.nextFollowing
 import com.puretv.twitch.desktop.ui.chat.scrollAnchor
-import com.puretv.twitch.desktop.ui.components.LocalStreamPrewarm
-import com.puretv.twitch.desktop.ui.components.PlayerGate
-import com.puretv.twitch.desktop.ui.components.PlayerOverlayContent
-import com.puretv.twitch.desktop.ui.components.VideoOverlay
-import com.puretv.twitch.desktop.ui.components.VideoOverlayWindow
-import com.puretv.twitch.desktop.ui.components.anchoredBy
-import com.puretv.twitch.desktop.ui.components.rememberScreenAnchor
 import com.puretv.twitch.desktop.ui.components.AdBlockPill
-import com.puretv.twitch.desktop.ui.components.RtxMenuState
+import com.puretv.twitch.desktop.ui.components.AlertBell
 import com.puretv.twitch.desktop.ui.components.Avatar
 import com.puretv.twitch.desktop.ui.components.ChatMessageRow
+import com.puretv.twitch.desktop.ui.components.ChatOverlayWindow
+import com.puretv.twitch.desktop.ui.components.ChatResizeHandle
 import com.puretv.twitch.desktop.ui.components.ChatRowActions
 import com.puretv.twitch.desktop.ui.components.ChatRowAnchor
+import com.puretv.twitch.desktop.ui.components.ChatRowHost
+import com.puretv.twitch.desktop.ui.components.ChatSidePanel
 import com.puretv.twitch.desktop.ui.components.ChatUserCardPopup
+import com.puretv.twitch.desktop.ui.components.ChatWidthState
+import com.puretv.twitch.desktop.ui.components.ContextMenuHost
+import com.puretv.twitch.desktop.ui.components.ContextMenuPopup
 import com.puretv.twitch.desktop.ui.components.CountBadge
 import com.puretv.twitch.desktop.ui.components.EmoteGlyph
 import com.puretv.twitch.desktop.ui.components.ExpressiveButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.desktop.ui.components.ExpressiveIconButton
-import com.puretv.twitch.desktop.ui.components.AlertBell
-import com.puretv.twitch.desktop.ui.components.rememberAlertBell
-import com.puretv.twitch.desktop.ui.components.FollowButton
-import com.puretv.twitch.desktop.ui.components.FollowControl
-import com.puretv.twitch.desktop.ui.components.rememberFollowControl
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.ExpressiveSlider
+import com.puretv.twitch.desktop.ui.components.FollowButton
+import com.puretv.twitch.desktop.ui.components.FollowControl
 import com.puretv.twitch.desktop.ui.components.LivePill
-import com.puretv.twitch.desktop.ui.components.topBarChannelLink
 import com.puretv.twitch.desktop.ui.components.LocalBadgeIndex
+import com.puretv.twitch.desktop.ui.components.LocalChatRowHost
+import com.puretv.twitch.desktop.ui.components.LocalContextMenuHost
+import com.puretv.twitch.desktop.ui.components.LocalStreamPrewarm
+import com.puretv.twitch.desktop.ui.components.MenuRequest
+import com.puretv.twitch.desktop.ui.components.PlayerGate
 import com.puretv.twitch.desktop.ui.components.PlayerNoticeStrip
+import com.puretv.twitch.desktop.ui.components.PlayerOverlayContent
 import com.puretv.twitch.desktop.ui.components.PlayerSettingsMenu
+import com.puretv.twitch.desktop.ui.components.PlayerTooltip
+import com.puretv.twitch.desktop.ui.components.RtxMenuState
 import com.puretv.twitch.desktop.ui.components.ShortcutsSheet
+import com.puretv.twitch.desktop.ui.components.VideoOverlay
+import com.puretv.twitch.desktop.ui.components.VideoOverlayWindow
+import com.puretv.twitch.desktop.ui.components.anchoredBy
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
 import com.puretv.twitch.desktop.ui.components.expressiveSurface
 import com.puretv.twitch.desktop.ui.components.formatViewerCount
-import com.puretv.twitch.core.emotes.PickableEmote
-import com.puretv.twitch.core.emotes.SevenTvPaint
+import com.puretv.twitch.desktop.ui.components.rememberAlertBell
+import com.puretv.twitch.desktop.ui.components.rememberChatWidth
+import com.puretv.twitch.desktop.ui.components.rememberFollowControl
+import com.puretv.twitch.desktop.ui.components.rememberScreenAnchor
+import com.puretv.twitch.desktop.ui.components.topBarChannelLink
+import com.puretv.twitch.desktop.ui.openInNewWindow
 import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
+import java.awt.KeyEventDispatcher
+import java.awt.KeyboardFocusManager
+import java.awt.Rectangle
+import java.awt.event.KeyEvent
+import javax.swing.SwingUtilities
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
-import java.awt.KeyEventDispatcher
-import java.awt.KeyboardFocusManager
-import java.awt.event.KeyEvent
 
 /** Between the player column and the chat card; it holds the chat resize handle. */
 private val CHAT_GAP = 8.dp
@@ -473,7 +477,7 @@ private fun StreamScreen(
             pendingFlip.cancel()
             flipJob?.cancel()
             flipTarget = null
-            flipNote = "No other channel to switch to"
+            flipNote = tr(Str.FlipNoOtherChannel)
             scope.launch {
                 delay(2_500)
                 flipNote = null
@@ -548,7 +552,11 @@ private fun StreamScreen(
     var audioNoteJob by remember { mutableStateOf<Job?>(null) }
     fun setAudioNormalizer(on: Boolean) {
         latestViewModel.value.setAudioNormalizer(on)
-        audioNote = if (on) "Evening out loud and quiet audio (${settingsStore.settings.value.audioLevelling.label})" else "Audio levelling off"
+        audioNote = if (on) {
+            tr(Str.AudioNoteOn, "level" to settingsStore.settings.value.audioLevelling.label)
+        } else {
+            tr(Str.AudioNoteOff)
+        }
         audioNoteJob?.cancel()
         audioNoteJob = scope.launch {
             delay(2_500)
@@ -766,7 +774,7 @@ private fun StreamScreen(
         // Flip banner and the sleep timer's last-minute warning, then the
         // shortcuts list: between the video and the controls like the menu above.
         PlayerNoticeStrip(
-            text = if (mini) null else flipTarget?.let { "Switching to $it" } ?: flipNote ?: audioNote ?: sleep.ui.warning,
+            text = if (mini) null else flipTarget?.let { tr(Str.SwitchingTo, "name" to it) } ?: flipNote ?: audioNote ?: sleep.ui.warning,
         )
         ShortcutsSheet(visible = helpOpen)
     }
@@ -946,7 +954,7 @@ private fun StreamScreen(
                                 }
                             }
                             else -> Text(
-                                if (state.isLoading) "Loading stream…" else "This channel is offline.",
+                                tr(if (state.isLoading) Str.LoadingStream else Str.ChannelIsOffline),
                                 color = c.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyLarge,
                             )
@@ -962,7 +970,7 @@ private fun StreamScreen(
                 if (mini) {
                     MiniControlStrip(
                         shell = shell,
-                        title = flipTarget?.let { "Switching to $it" } ?: state.channel?.displayName ?: channelLogin,
+                        title = flipTarget?.let { tr(Str.SwitchingTo, "name" to it) } ?: state.channel?.displayName ?: channelLogin,
                         isPlaying = playerStatus.isPlaying,
                         volume = playerStatus.volume,
                         isMuted = playerStatus.isMuted,
@@ -1256,7 +1264,9 @@ private fun StreamChatPanel(
  */
 @Composable
 internal fun RoomModeChips(modes: ChatRoomModes) {
-    val labels = remember(modes) { modes.labels() }
+    // Keyed on the language too: the labels are words, and a remembered list would
+    // keep the old language until the room's modes next changed.
+    val labels = remember(modes, L10n.language) { modes.labels() }
     if (labels.isEmpty()) return
     val c = PureTvTheme.colors
     Row(
@@ -1317,7 +1327,7 @@ private fun TopBar(
         if (mode == PlayerMode.DEFAULT) {
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Back,
-                contentDescription = "Back",
+                contentDescription = tr(Str.Back),
                 onClick = onBack,
                 boxSize = 48.dp,
                 iconSize = 24.dp,
@@ -1347,12 +1357,14 @@ private fun TopBar(
                     if (streamInfo != null) {
                         // One line that ellipsizes as a whole: as two texts, a narrow bar cut the
                         // category short and pushed the viewer count out of the bar.
-                        val game = streamInfo.gameName.takeIf { it.isNotBlank() } ?: "No category"
+                        val game = streamInfo.gameName.takeIf { it.isNotBlank() } ?: tr(Str.NoCategory)
                         val countStyle = PureTvType.data.toSpanStyle()
                         Text(
                             buildAnnotatedString {
                                 append("$game · ")
-                                withStyle(countStyle) { append("${formatViewerCount(streamInfo.viewerCount)} viewers") }
+                                withStyle(countStyle) {
+                                    append(trn(Str.ViewerCount, streamInfo.viewerCount, "count" to formatViewerCount(streamInfo.viewerCount)))
+                                }
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.onSurfaceVariant,
@@ -1367,25 +1379,25 @@ private fun TopBar(
         (follow?.message ?: bell.message)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.primary, maxLines = 1) }
         ExpressiveIconButton(
             icon = if (bell.on) ExpressiveIcons.NotifyOn else ExpressiveIcons.Notify,
-            contentDescription = if (bell.on) "Turn off go-live alerts" else "Tell me when this channel goes live",
+            contentDescription = tr(if (bell.on) Str.AlertsTurnOff else Str.AlertsTurnOnChannel),
             onClick = bell.toggle,
             tint = if (bell.on) c.primary else null,
         )
         ExpressiveIconButton(
             icon = ExpressiveIcons.OpenInNew,
-            contentDescription = "Open this channel's page in a new window",
+            contentDescription = tr(Str.OpenChannelNewWindow),
             onClick = onOpenInNewWindow,
         )
         if (compactMulti) {
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Grid,
-                contentDescription = "Watch with another channel",
+                contentDescription = tr(Str.WatchWithAnother),
                 onClick = onOpenMultiView,
                 style = ExpressiveButtonStyle.Tonal,
             )
         } else {
             ExpressiveButton(
-                text = "Watch with another channel",
+                text = tr(Str.WatchWithAnother),
                 onClick = onOpenMultiView,
                 style = ExpressiveButtonStyle.Tonal,
                 size = ExpressiveButtonSize.Medium,
@@ -1469,7 +1481,7 @@ private fun PlaybackControls(
 private fun PlayPauseButton(isPlaying: Boolean, onClick: () -> Unit) {
     val c = PureTvTheme.colors
     val interaction = remember { MutableInteractionSource() }
-    PlayerTooltip(PlayerShortcuts.tooltip(if (isPlaying) "Pause" else "Play", ShortcutAction.TogglePlayPause)) {
+    PlayerTooltip(PlayerShortcuts.tooltip(tr(if (isPlaying) Str.Pause else Str.Play), ShortcutAction.TogglePlayPause)) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -1485,7 +1497,7 @@ private fun PlayPauseButton(isPlaying: Boolean, onClick: () -> Unit) {
     ) {
         Icon(
             if (isPlaying) ExpressiveIcons.Pause else ExpressiveIcons.Play,
-            contentDescription = if (isPlaying) "Pause" else "Play",
+            contentDescription = tr(if (isPlaying) Str.Pause else Str.Play),
             tint = c.onPrimary,
             modifier = Modifier.size(26.dp),
         )
@@ -1497,7 +1509,7 @@ private fun PlayPauseButton(isPlaying: Boolean, onClick: () -> Unit) {
 private fun VolumeButton(isMuted: Boolean, onClick: () -> Unit) {
     val c = PureTvTheme.colors
     val interaction = remember { MutableInteractionSource() }
-    PlayerTooltip(PlayerShortcuts.tooltip(if (isMuted) "Unmute" else "Mute", ShortcutAction.ToggleMute)) {
+    PlayerTooltip(PlayerShortcuts.tooltip(tr(if (isMuted) Str.Unmute else Str.Mute), ShortcutAction.ToggleMute)) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -1513,7 +1525,7 @@ private fun VolumeButton(isMuted: Boolean, onClick: () -> Unit) {
     ) {
         Icon(
             if (isMuted) ExpressiveIcons.VolumeOff else ExpressiveIcons.VolumeUp,
-            contentDescription = if (isMuted) "Unmute" else "Mute",
+            contentDescription = tr(if (isMuted) Str.Unmute else Str.Mute),
             tint = c.onSurface,
             modifier = Modifier.size(24.dp),
         )
@@ -1548,7 +1560,7 @@ private fun ConnectedControlsGroup(
         // The sliders glyph reads as audio levels; the icon pack has no compressor symbol.
         ControlsGroupButton(
             ExpressiveIcons.Tune,
-            if (audioNormalizer) "Stop evening out audio" else "Even out loud and quiet audio",
+            tr(if (audioNormalizer) Str.StopEvenAudio else Str.SetEvenAudio),
             onToggleAudioNormalizer,
             tint = if (audioNormalizer) c.primary else null,
             shortcut = ShortcutAction.ToggleAudioNormalizer,
@@ -1557,19 +1569,19 @@ private fun ConnectedControlsGroup(
         // No dedicated quick-quality flow exists in the ViewModel: resolution lives
         // inside the same combined playback menu the gear opens, so this is a second
         // entry point into that one menu rather than a distinct feature.
-        ControlsGroupButton(ExpressiveIcons.Quality, "Quality", onToggleSettings)
+        ControlsGroupButton(ExpressiveIcons.Quality, tr(Str.Quality), onToggleSettings)
         GroupDivider()
-        ControlsGroupButton(ExpressiveIcons.Settings, "Playback settings", onToggleSettings, tint = if (settingsOpen) c.primary else null)
+        ControlsGroupButton(ExpressiveIcons.Settings, tr(Str.PlaybackSettings), onToggleSettings, tint = if (settingsOpen) c.primary else null)
         GroupDivider()
-        ControlsGroupButton(ExpressiveIcons.Chat, if (isChatOpen) "Hide chat" else "Show chat", onToggleChat, tint = if (isChatOpen) c.primary else null, shortcut = ShortcutAction.ToggleChat)
+        ControlsGroupButton(ExpressiveIcons.Chat, tr(if (isChatOpen) Str.HideChat else Str.ShowChat), onToggleChat, tint = if (isChatOpen) c.primary else null, shortcut = ShortcutAction.ToggleChat)
         GroupDivider()
-        ControlsGroupButton(ExpressiveIcons.AspectRatio, "Theater mode", onToggleTheater, tint = if (mode == PlayerMode.THEATER) c.primary else null, shortcut = ShortcutAction.ToggleTheater)
+        ControlsGroupButton(ExpressiveIcons.AspectRatio, tr(Str.TheaterMode), onToggleTheater, tint = if (mode == PlayerMode.THEATER) c.primary else null, shortcut = ShortcutAction.ToggleTheater)
         GroupDivider()
-        ControlsGroupButton(ExpressiveIcons.MiniPlayer, "Mini player", onToggleMini, shortcut = ShortcutAction.ToggleMini)
+        ControlsGroupButton(ExpressiveIcons.MiniPlayer, tr(Str.MiniPlayer), onToggleMini, shortcut = ShortcutAction.ToggleMini)
         GroupDivider()
         ControlsGroupButton(
             icon = if (mode == PlayerMode.FULLSCREEN) ExpressiveIcons.FullscreenExit else ExpressiveIcons.Fullscreen,
-            contentDescription = if (mode == PlayerMode.FULLSCREEN) "Exit fullscreen" else "Fullscreen",
+            contentDescription = tr(if (mode == PlayerMode.FULLSCREEN) Str.ExitFullscreen else Str.Fullscreen),
             onClick = onToggleFullscreen,
             shortcut = ShortcutAction.ToggleFullscreen,
         )
@@ -1614,7 +1626,11 @@ private fun ControlsGroupButton(
 // ── Chat UI ───────────────────────────────────────────────────────────────────
 
 /** The two views the chat panel can show: the live feed, or just messages that @-mention you. */
-private enum class ChatTab(val label: String) { Chat("Chat"), Mentions("Mentions") }
+private enum class ChatTab(private val labelKey: Str) {
+    Chat(Str.Chat), Mentions(Str.Mentions);
+
+    val label: String get() = tr(labelKey)
+}
 
 /** 72dp header: the Chat/Mentions toggle plus a circular close button. */
 @Composable
@@ -1641,7 +1657,7 @@ private fun ChatHeader(
         if (onTogglePlacement != null) {
             ExpressiveIconButton(
                 icon = if (overVideo) ExpressiveIcons.ChatDock else ExpressiveIcons.ChatOverVideo,
-                contentDescription = if (overVideo) "Dock chat beside the video (O)" else "Float chat over the video (O)",
+                contentDescription = tr(if (overVideo) Str.DockChatBeside else Str.FloatChatOver) + " (O)",
                 onClick = onTogglePlacement,
                 boxSize = 48.dp,
                 iconSize = 22.dp,
@@ -1649,7 +1665,7 @@ private fun ChatHeader(
         }
         ExpressiveIconButton(
             icon = ExpressiveIcons.Close,
-            contentDescription = "Close chat",
+            contentDescription = tr(Str.CloseChat),
             onClick = onClose,
             boxSize = 48.dp,
             iconSize = 22.dp,
@@ -1720,13 +1736,13 @@ private fun MentionsEmptyState(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(24.dp),
         ) {
             Text(
-                "No mentions yet",
+                tr(Str.NoMentions),
                 style = MaterialTheme.typography.titleSmall,
                 color = c.onSurfaceVariant,
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Messages that @ your name will show up here.",
+                tr(Str.NoMentionsHint),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.outlineVariant,
                 textAlign = TextAlign.Center,
@@ -1853,7 +1869,7 @@ internal fun ChatMessageList(
                     ),
             ) {
                 Text(
-                    "Chat paused due to scroll",
+                    tr(Str.ChatPaused),
                     color = c.onPrimary,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.labelMedium,
@@ -1947,7 +1963,7 @@ internal fun ChatInputBar(
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Sign in to chat", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Text(tr(Str.SignInToChat), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
         }
         return
@@ -2043,7 +2059,7 @@ internal fun ChatInputBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "replying to @" + replyingTo.displayName,
+                    tr(Str.ReplyingTo, "name" to replyingTo.displayName),
                     color = c.onSurfaceVariant,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
@@ -2052,7 +2068,7 @@ internal fun ChatInputBar(
                 )
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.Close,
-                    contentDescription = "Cancel reply",
+                    contentDescription = tr(Str.CancelReply),
                     onClick = onCancelReply,
                     boxSize = 28.dp,
                     iconSize = 16.dp,
@@ -2122,7 +2138,7 @@ internal fun ChatInputBar(
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (cycling != null) "Tab: next" else "Tab to complete",
+                    tr(if (cycling != null) Str.TabNext else Str.TabToComplete),
                     color = c.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
@@ -2156,7 +2172,7 @@ internal fun ChatInputBar(
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     if (value.text.isEmpty()) {
-                        Text("Send a message…", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr(Str.SendAMessage), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
                     BasicTextField(
                         value = value,
@@ -2205,7 +2221,7 @@ internal fun ChatInputBar(
                 }
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.Emote,
-                    contentDescription = "Emotes",
+                    contentDescription = tr(Str.Emotes),
                     onClick = { pickerOpen = !pickerOpen },
                     boxSize = 44.dp,
                     iconSize = 22.dp,
@@ -2213,7 +2229,7 @@ internal fun ChatInputBar(
                 )
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.Send,
-                    contentDescription = "Send",
+                    contentDescription = tr(Str.Send),
                     onClick = { submit() },
                     style = ExpressiveButtonStyle.Filled,
                     boxSize = 44.dp,

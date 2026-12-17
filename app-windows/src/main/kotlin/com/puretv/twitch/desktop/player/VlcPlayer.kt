@@ -1,30 +1,32 @@
 package com.puretv.twitch.desktop.player
 
 import com.puretv.twitch.core.audio.AudioLevelling
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.perf.TimingLog
-import com.puretv.twitch.desktop.platform.DisplayHdr
-import com.puretv.twitch.desktop.platform.WindowTransitions
 import com.puretv.twitch.core.stream.LiveLatency
 import com.puretv.twitch.core.vod.VodSpeed
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import uk.co.caprica.vlcj.player.base.MediaPlayer
-import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
-import uk.co.caprica.vlcj.player.base.State
-import uk.co.caprica.vlcj.log.LogEventListener
-import uk.co.caprica.vlcj.log.NativeLog
-import uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer
+import com.puretv.twitch.desktop.platform.DisplayHdr
+import com.puretv.twitch.desktop.platform.WindowTransitions
 import java.awt.Component
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.awt.event.ComponentAdapter
-import java.awt.event.ComponentEvent
 import javax.swing.SwingUtilities
 import javax.swing.Timer
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import uk.co.caprica.vlcj.log.LogEventListener
+import uk.co.caprica.vlcj.log.NativeLog
+import uk.co.caprica.vlcj.player.base.MediaPlayer
+import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
+import uk.co.caprica.vlcj.player.base.State
+import uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer
 
 /**
  * SECTION 08.2 [CRITICAL] — wraps VLC via VLCJ for video playback.
@@ -130,7 +132,7 @@ class VlcPlayer(
             override fun error(mediaPlayer: MediaPlayer) {
                 if (rtx != null) RtxCrashSentinel.shared.stopped(this@VlcPlayer)
                 pausedByUser = false
-                _status.update { it.copy(isPlaying = false, isBuffering = false, error = "Playback error — VLC reported a fault") }
+                _status.update { it.copy(isPlaying = false, isBuffering = false, error = tr(Str.VlcPlaybackError)) }
             }
 
             override fun mediaPlayerReady(mediaPlayer: MediaPlayer) {

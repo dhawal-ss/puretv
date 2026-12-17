@@ -1,6 +1,5 @@
 package com.puretv.twitch.desktop.ui.screens
 
-import com.puretv.twitch.desktop.platform.ShortcutKey
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,8 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import com.puretv.twitch.desktop.ui.components.ChatSidePanel
-import com.puretv.twitch.desktop.ui.components.rememberChatWidth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -45,35 +42,31 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.core.adblock.AdBlockStatus
+import com.puretv.twitch.core.chat.mentionNameFor
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.core.model.ChatTextSize
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
-import com.puretv.twitch.desktop.ui.LocalAppShell
-import com.puretv.twitch.desktop.ui.chat.ChatAppearance
-import com.puretv.twitch.desktop.ui.chat.ChatScale
-import com.puretv.twitch.desktop.ui.chat.LocalChatAppearance
-import com.puretv.twitch.desktop.ui.components.LocalBadgeIndex
-import com.puretv.twitch.desktop.ui.components.ChatRowActions
-import com.puretv.twitch.desktop.ui.components.ChatRowAnchor
-import com.puretv.twitch.desktop.ui.components.ChatUserCardPopup
-import com.puretv.twitch.core.chat.mentionNameFor
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import com.puretv.twitch.desktop.ui.theme.PureTvMotion
+import com.puretv.twitch.desktop.platform.ShortcutKey
 import com.puretv.twitch.desktop.player.VlcPlayerView
-import com.puretv.twitch.desktop.ui.FollowedRailViewModel
 import com.puretv.twitch.desktop.ui.AddOutcome
+import com.puretv.twitch.desktop.ui.AppWindows
+import com.puretv.twitch.desktop.ui.FollowedRailViewModel
 import com.puretv.twitch.desktop.ui.HeldKey
+import com.puretv.twitch.desktop.ui.LocalAppShell
+import com.puretv.twitch.desktop.ui.LocalAwtWindow
 import com.puretv.twitch.desktop.ui.MultiSession
 import com.puretv.twitch.desktop.ui.MultiShortcutAction
-import com.puretv.twitch.desktop.ui.AppWindows
-import com.puretv.twitch.desktop.ui.LocalAwtWindow
 import com.puretv.twitch.desktop.ui.MultiShortcuts
 import com.puretv.twitch.desktop.ui.MultiTile
 import com.puretv.twitch.desktop.ui.MultiViewLayout
@@ -83,27 +76,37 @@ import com.puretv.twitch.desktop.ui.MultiViewViewModel
 import com.puretv.twitch.desktop.ui.SleepSession
 import com.puretv.twitch.desktop.ui.TileInfo
 import com.puretv.twitch.desktop.ui.TileSource
+import com.puretv.twitch.desktop.ui.chat.ChatAppearance
+import com.puretv.twitch.desktop.ui.chat.ChatScale
+import com.puretv.twitch.desktop.ui.chat.LocalChatAppearance
 import com.puretv.twitch.desktop.ui.components.AdBlockPill
 import com.puretv.twitch.desktop.ui.components.Avatar
-import com.puretv.twitch.desktop.ui.components.PlayerNoticeStrip
+import com.puretv.twitch.desktop.ui.components.ChatRowActions
+import com.puretv.twitch.desktop.ui.components.ChatRowAnchor
+import com.puretv.twitch.desktop.ui.components.ChatSidePanel
+import com.puretv.twitch.desktop.ui.components.ChatUserCardPopup
 import com.puretv.twitch.desktop.ui.components.ExpressiveButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.desktop.ui.components.ExpressiveIconButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.ExpressiveSlider
+import com.puretv.twitch.desktop.ui.components.LocalBadgeIndex
+import com.puretv.twitch.desktop.ui.components.PlayerNoticeStrip
 import com.puretv.twitch.desktop.ui.components.VodTransportRow
-import com.puretv.twitch.desktop.ui.seekDeltaMs
 import com.puretv.twitch.desktop.ui.components.formatViewerCount
+import com.puretv.twitch.desktop.ui.components.rememberChatWidth
 import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
+import com.puretv.twitch.desktop.ui.seekDeltaMs
+import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
-import kotlinx.coroutines.delay
-import org.koin.core.Koin
 import java.awt.KeyEventDispatcher
 import java.awt.KeyboardFocusManager
 import java.awt.event.KeyEvent
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import org.koin.core.Koin
 
 private val TILE_GAP = 8.dp
 private val TILE_FRAME = 3.dp
@@ -314,10 +317,10 @@ fun MultiViewContent(
                             // Already on screen: show which one it is instead of doing nothing.
                             is AddOutcome.AlreadyShown -> {
                                 viewModel.setActive(outcome.tileId)
-                                notice = "Already watching ${login.trim().removePrefix("@")}"
+                                notice = tr(Str.MultiAlreadyWatching, "name" to login.trim().removePrefix("@"))
                             }
-                            AddOutcome.Full -> notice = "Four streams is the limit"
-                            AddOutcome.Blank -> notice = "Type a channel name first"
+                            AddOutcome.Full -> notice = tr(Str.MultiLimit)
+                            AddOutcome.Blank -> notice = tr(Str.MultiTypeNameFirst)
                             AddOutcome.Added -> if (viewModel.addChannel(login) && viewModel.state.value.layout.count >= 2) pickerOpen = false
                         }
                     },
@@ -325,10 +328,10 @@ fun MultiViewContent(
                         when (val outcome = viewModel.state.value.layout.addVodOutcome(vod.videoId)) {
                             is AddOutcome.AlreadyShown -> {
                                 viewModel.setActive(outcome.tileId)
-                                notice = "Already watching that video"
+                                notice = tr(Str.MultiAlreadyWatchingVideo)
                             }
-                            AddOutcome.Full -> notice = "Four streams is the limit"
-                            AddOutcome.Blank -> notice = "That video can't be added"
+                            AddOutcome.Full -> notice = tr(Str.MultiLimit)
+                            AddOutcome.Blank -> notice = tr(Str.MultiVideoCantAdd)
                             AddOutcome.Added -> if (viewModel.addVod(vod) && viewModel.state.value.layout.count >= 2) pickerOpen = false
                         }
                     },
@@ -347,7 +350,7 @@ fun MultiViewContent(
             } else if (layout.docked.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
                     Text(
-                        if (layout.popped.isEmpty()) "Add a channel to start." else "Your streams are in their own windows. Dock them back to see them here.",
+                        tr(if (layout.popped.isEmpty()) Str.MultiAddToStart else Str.MultiAllPopped),
                         color = c.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.padding(24.dp),
@@ -466,9 +469,9 @@ private fun MultiChatColumn(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(if (replayOf != null) "Chat replay" else "Chat", style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 1)
+                Text(tr(if (replayOf != null) Str.ChatReplay else Str.Chat), style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 1)
                 Text(
-                    channelName ?: "No channel",
+                    channelName ?: tr(Str.NoChannel),
                     style = MaterialTheme.typography.bodySmall,
                     color = c.onSurfaceVariant,
                     maxLines = 1,
@@ -477,7 +480,7 @@ private fun MultiChatColumn(
             }
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Close,
-                contentDescription = "Close chat",
+                contentDescription = tr(Str.CloseChat),
                 onClick = onClose,
                 boxSize = 48.dp,
                 iconSize = 22.dp,
@@ -544,7 +547,7 @@ private fun MultiChatColumn(
         }
         if (replayOf != null) {
             Text(
-                "Replay of this video's chat. Chatting happens on the live stream.",
+                tr(Str.ChatReplayHint),
                 style = MaterialTheme.typography.labelSmall,
                 color = c.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -632,7 +635,7 @@ private fun Tile(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(16.dp),
                 )
-                player == null -> Text("Starting...", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                player == null -> Text(tr(Str.Starting), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 else -> VlcPlayerView(
                     vlcPlayer = player,
                     modifier = Modifier.fillMaxSize(),
@@ -663,14 +666,18 @@ private fun Tile(
                 )
                 val sub = when {
                     info.message != null -> info.message
-                    audible -> "You are listening"
-                    tile.silent -> if (isActive) "Selected, sound off" else "Sound off"
-                    info.isBuffering -> "Loading..."
-                    isActive -> "Selected"
-                    else -> "Click to select"
+                    audible -> tr(Str.TileListening)
+                    tile.silent -> tr(if (isActive) Str.TileSelectedSoundOff else Str.TileSoundOff)
+                    info.isBuffering -> tr(Str.Loading)
+                    isActive -> tr(Str.TileSelected)
+                    else -> tr(Str.TileClickToSelect)
                 }
                 Text(
-                    if (vod != null && info.message == null) "${vod.kind.label} from ${info.displayName}. $sub" else sub,
+                    if (vod != null && info.message == null) {
+                        tr(Str.MultiVodFrom, "kind" to vod.kind.label, "name" to info.displayName, "status" to sub)
+                    } else {
+                        sub
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (info.message == null && (audible || isActive)) c.primary else c.onSurfaceVariant,
                     maxLines = 1,
@@ -683,7 +690,7 @@ private fun Tile(
             // the native video surface never reaches Compose.
             ExpressiveIconButton(
                 icon = if (tile.silent) ExpressiveIcons.VolumeOff else ExpressiveIcons.VolumeUp,
-                contentDescription = if (tile.silent) "Unmute ${info.displayName}" else "Mute ${info.displayName}",
+                contentDescription = tr(if (tile.silent) Str.UnmuteName else Str.MuteName, "name" to info.displayName),
                 onClick = onToggleMute,
                 boxSize = 36.dp,
                 iconSize = 18.dp,
@@ -696,7 +703,7 @@ private fun Tile(
             if (canMoveEarlier || canMoveLater) {
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.ArrowLeft,
-                    contentDescription = "Move ${info.displayName} earlier",
+                    contentDescription = tr(Str.MoveEarlier, "name" to info.displayName),
                     onClick = onMoveEarlier,
                     boxSize = 36.dp,
                     iconSize = 18.dp,
@@ -704,7 +711,7 @@ private fun Tile(
                 )
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.ArrowRight,
-                    contentDescription = "Move ${info.displayName} later",
+                    contentDescription = tr(Str.MoveLater, "name" to info.displayName),
                     onClick = onMoveLater,
                     boxSize = 36.dp,
                     iconSize = 18.dp,
@@ -713,14 +720,14 @@ private fun Tile(
             }
             ExpressiveIconButton(
                 icon = ExpressiveIcons.OpenInNew,
-                contentDescription = "Pop out ${info.displayName} into its own window",
+                contentDescription = tr(Str.PopOutName, "name" to info.displayName),
                 onClick = onPopOut,
                 boxSize = 36.dp,
                 iconSize = 18.dp,
             )
             ExpressiveIconButton(
                 icon = ExpressiveIcons.Close,
-                contentDescription = "Close ${info.displayName}",
+                contentDescription = tr(Str.CloseName, "name" to info.displayName),
                 onClick = onClose,
                 boxSize = 36.dp,
                 iconSize = 18.dp,
@@ -758,22 +765,22 @@ private fun MultiTopBar(
     ) {
         ExpressiveIconButton(
             icon = ExpressiveIcons.Back,
-            contentDescription = "Back",
+            contentDescription = tr(Str.Back),
             onClick = onBack,
             boxSize = 48.dp,
             iconSize = 24.dp,
         )
         Column(modifier = Modifier.weight(1f)) {
-            Text("Multi-stream", style = MaterialTheme.typography.titleLarge, color = c.onSurface, maxLines = 1)
+            Text(tr(Str.MultiStream), style = MaterialTheme.typography.titleLarge, color = c.onSurface, maxLines = 1)
             Text(
-                "${layout.count} of ${MultiViewState.MAX_TILES} streams",
+                tr(Str.MultiCountOf, "count" to layout.count, "max" to MultiViewState.MAX_TILES),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.onSurfaceVariant,
                 maxLines = 1,
             )
         }
         ExpressiveButton(
-            text = if (layout.listenAll) "Listen to: all streams" else "Listen to: selected stream",
+            text = tr(if (layout.listenAll) Str.ListenAll else Str.ListenSelected),
             onClick = { onListenAll(!layout.listenAll) },
             style = if (layout.listenAll) ExpressiveButtonStyle.Tonal else ExpressiveButtonStyle.Text,
             size = ExpressiveButtonSize.Medium,
@@ -787,7 +794,7 @@ private fun MultiTopBar(
         )
         if (layout.docked.isNotEmpty()) {
             ExpressiveButton(
-                text = "Pop out all",
+                text = tr(Str.PopOutAll),
                 onClick = onPopOutAll,
                 style = ExpressiveButtonStyle.Text,
                 size = ExpressiveButtonSize.Medium,
@@ -796,7 +803,7 @@ private fun MultiTopBar(
         }
         if (layout.popped.isNotEmpty()) {
             ExpressiveButton(
-                text = "Dock all",
+                text = tr(Str.DockAll),
                 onClick = onDockAll,
                 style = ExpressiveButtonStyle.Text,
                 size = ExpressiveButtonSize.Medium,
@@ -804,7 +811,7 @@ private fun MultiTopBar(
             )
         }
         ExpressiveButton(
-            text = if (pickerOpen) "Hide" else "Add channel",
+            text = tr(if (pickerOpen) Str.Hide else Str.AddChannel),
             onClick = onTogglePicker,
             style = ExpressiveButtonStyle.Tonal,
             size = ExpressiveButtonSize.Medium,
@@ -813,7 +820,7 @@ private fun MultiTopBar(
         )
         ExpressiveIconButton(
             icon = ExpressiveIcons.Chat,
-            contentDescription = if (chatOpen) "Hide chat" else "Show chat",
+            contentDescription = tr(if (chatOpen) Str.HideChat else Str.ShowChat),
             onClick = onToggleChat,
             boxSize = 48.dp,
             iconSize = 24.dp,
@@ -867,7 +874,7 @@ private fun AddChannelPanel(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (typed.isEmpty()) {
-                    Text("Type a channel name", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    Text(tr(Str.TypeChannelName), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
                 BasicTextField(
                     value = typed,
@@ -880,11 +887,11 @@ private fun AddChannelPanel(
                     modifier = Modifier.fillMaxWidth().onFocusChanged { onFocusChanged(it.isFocused) },
                 )
             }
-            ExpressiveButton(text = "Add", onClick = ::submit, size = ExpressiveButtonSize.Medium, icon = ExpressiveIcons.Add)
+            ExpressiveButton(text = tr(Str.Add), onClick = ::submit, size = ExpressiveButtonSize.Medium, icon = ExpressiveIcons.Add)
         }
 
         ExpressiveButton(
-            text = if (pastOpen) "Hide past broadcasts" else "Past broadcasts and highlights",
+            text = tr(if (pastOpen) Str.HidePastBroadcasts else Str.PastAndHighlights),
             onClick = { pastOpen = !pastOpen },
             style = if (pastOpen) ExpressiveButtonStyle.Tonal else ExpressiveButtonStyle.Text,
             size = ExpressiveButtonSize.Medium,
@@ -895,17 +902,17 @@ private fun AddChannelPanel(
         val candidates = railState.live.filterNot { shown.contains(it.login) }
         when {
             !railState.isLoggedIn -> Text(
-                "Sign in to pick from the channels you follow, or type any channel name above.",
+                tr(Str.MultiSignInHint),
                 color = c.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
             candidates.isEmpty() -> Text(
-                if (railState.isLoading) "Loading the channels you follow..." else "None of the channels you follow are live right now.",
+                tr(if (railState.isLoading) Str.MultiLoadingFollows else Str.NoFollowsLiveNow),
                 color = c.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
             else -> {
-                Text("Live now from your follows", color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                Text(tr(Str.LiveNowFromFollows), color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -924,7 +931,7 @@ private fun AddChannelPanel(
                             Column {
                                 Text(row.displayName, style = MaterialTheme.typography.labelLarge, color = c.onSurface, maxLines = 1)
                                 Text(
-                                    "${formatViewerCount(row.viewerCount)} viewers",
+                                    trn(Str.ViewerCount, row.viewerCount, "count" to formatViewerCount(row.viewerCount)),
                                     style = PureTvType.dataSmall,
                                     color = c.onSurfaceVariant,
                                     maxLines = 1,

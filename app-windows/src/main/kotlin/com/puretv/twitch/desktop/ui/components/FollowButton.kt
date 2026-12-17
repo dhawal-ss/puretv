@@ -1,7 +1,6 @@
 package com.puretv.twitch.desktop.ui.components
 
 import androidx.compose.foundation.background
-import com.puretv.twitch.desktop.ui.theme.popIn
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,9 +45,12 @@ import com.puretv.twitch.core.follows.FollowStatus
 import com.puretv.twitch.core.follows.LocalFollow
 import com.puretv.twitch.core.follows.channel
 import com.puretv.twitch.core.follows.holds
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.platform.openInBrowser
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
+import com.puretv.twitch.desktop.ui.theme.popIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -122,7 +124,7 @@ fun rememberFollowControl(
                 scope.launch {
                     val result = status.recheckAfterVisit(userId, broadcasterId, login)
                     if (result.changed) {
-                        message = if (result.after == true) "You follow $displayName on Twitch now" else "You unfollowed $displayName on Twitch"
+                        message = tr(if (result.after == true) Str.FollowNowOnTwitch else Str.UnfollowedOnTwitch, "name" to displayName)
                     }
                 }
             }
@@ -149,7 +151,7 @@ fun rememberFollowControl(
         unfollow = {
             scope.launch {
                 status.unfollowLocally(broadcasterId, login)
-                message = "Unfollowed $displayName"
+                message = tr(Str.UnfollowedName, "name" to displayName)
             }
         },
         openOnTwitch = {
@@ -157,10 +159,10 @@ fun rememberFollowControl(
             leftWindow = false
             if (!openInBrowser(FollowStatus.channelUrl(login))) {
                 awaitingReturn = false
-                message = "Couldn't open twitch.tv"
+                message = tr(Str.CouldNotOpenTwitch)
             } else if (state.kind == FollowKind.TWITCH) {
                 // Said here too, for the stream header, which opens twitch.tv without the menu.
-                message = "Unfollowing happens on twitch.tv. Opened it in your browser."
+                message = tr(Str.UnfollowOnTwitchOpened)
             }
         },
     ) }
@@ -196,7 +198,7 @@ fun FollowButton(
     }
     // "Following" for both kinds: the bars were sized for it, and the menu and the
     // content description say which kind it is.
-    val label = if (following) "Following" else "Follow"
+    val label = tr(if (following) Str.FollowButtonFollowing else Str.Follow)
     Box(modifier) {
         if (iconOnly) {
             ExpressiveIconButton(
@@ -228,9 +230,9 @@ fun FollowButton(
 private fun describe(control: FollowControl?, kind: FollowKind, menus: Boolean): String {
     val name = control?.displayName.orEmpty()
     return when (kind) {
-        FollowKind.NONE -> "Follow $name".trim()
-        FollowKind.PURETV -> if (menus) "Following $name in PureTV" else "Following $name in PureTV. Unfollow"
-        FollowKind.TWITCH -> if (menus) "Following $name on Twitch" else "Following $name on Twitch. Unfollow on twitch.tv"
+        FollowKind.NONE -> tr(Str.FollowName, "name" to name).trim()
+        FollowKind.PURETV -> tr(if (menus) Str.FollowingInPureTvName else Str.FollowingInPureTvNameUnfollow, "name" to name)
+        FollowKind.TWITCH -> tr(if (menus) Str.FollowingOnTwitchName else Str.FollowingOnTwitchNameUnfollow, "name" to name)
     }
 }
 
@@ -259,11 +261,11 @@ private fun FollowMenu(control: FollowControl, onDismiss: () -> Unit) {
             when (control.state.kind) {
                 FollowKind.NONE -> Unit
                 FollowKind.PURETV -> {
-                    MenuRow("Unfollow", ExpressiveIcons.Close) {
+                    MenuRow(tr(Str.Unfollow), ExpressiveIcons.Close) {
                         onDismiss()
                         control.unfollow()
                     }
-                    MenuRow("Follow on Twitch too", ExpressiveIcons.OpenInNew) {
+                    MenuRow(tr(Str.FollowOnTwitchToo), ExpressiveIcons.OpenInNew) {
                         onDismiss()
                         control.openOnTwitch()
                     }
@@ -275,7 +277,7 @@ private fun FollowMenu(control: FollowControl, onDismiss: () -> Unit) {
                         color = c.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     )
-                    MenuRow("Unfollow on Twitch", ExpressiveIcons.OpenInNew) {
+                    MenuRow(tr(Str.UnfollowOnTwitch), ExpressiveIcons.OpenInNew) {
                         onDismiss()
                         control.openOnTwitch()
                     }

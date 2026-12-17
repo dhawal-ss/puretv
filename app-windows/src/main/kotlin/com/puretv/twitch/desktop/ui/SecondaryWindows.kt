@@ -1,11 +1,16 @@
 package com.puretv.twitch.desktop.ui
 
-import com.puretv.twitch.desktop.platform.ShortcutKey
-import com.puretv.twitch.desktop.platform.WindowChrome
-import com.puretv.twitch.desktop.platform.AppDirs
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -14,7 +19,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
@@ -23,22 +30,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.model.AppSettings
+import com.puretv.twitch.desktop.data.DesktopSettingsStore
+import com.puretv.twitch.desktop.platform.AppDirs
+import com.puretv.twitch.desktop.platform.ShortcutKey
+import com.puretv.twitch.desktop.platform.WindowChrome
 import com.puretv.twitch.desktop.platform.WindowsNative
 import com.puretv.twitch.desktop.player.ChannelClaims
 import com.puretv.twitch.desktop.player.VlcEngines
 import com.puretv.twitch.desktop.player.WindowPlayback
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.Alignment
-import com.puretv.twitch.core.model.AppSettings
-import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.ui.components.ExpressiveButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
@@ -47,12 +49,12 @@ import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.ShapeIntensity
 import com.puretv.twitch.desktop.ui.theme.ThemeVariant
 import java.awt.Dimension
-import java.awt.KeyEventDispatcher
-import java.awt.event.KeyEvent
 import java.awt.Frame
+import java.awt.KeyEventDispatcher
 import java.awt.KeyboardFocusManager
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
+import java.awt.event.KeyEvent
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.Dispatchers
@@ -230,17 +232,17 @@ private fun SetupFailed(themeKey: AppSettings, onRetry: () -> Unit, onClose: () 
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Text("This window could not start its video player", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.WindowPlayerFailedTitle), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Other PureTV windows are not affected. Try again, or close this window (Esc).",
+                tr(Str.WindowPlayerFailedHint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ExpressiveButton(text = "Try again", onClick = onRetry, style = ExpressiveButtonStyle.Filled, size = ExpressiveButtonSize.Medium)
-                ExpressiveButton(text = "Close window", onClick = onClose, style = ExpressiveButtonStyle.Tonal, size = ExpressiveButtonSize.Medium)
+                ExpressiveButton(text = tr(Str.TryAgain), onClick = onRetry, style = ExpressiveButtonStyle.Filled, size = ExpressiveButtonSize.Medium)
+                ExpressiveButton(text = tr(Str.CloseWindow), onClick = onClose, style = ExpressiveButtonStyle.Tonal, size = ExpressiveButtonSize.Medium)
             }
         }
     }

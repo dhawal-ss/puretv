@@ -1,16 +1,20 @@
 package com.puretv.twitch.desktop.ui
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.model.VideoType
 import com.puretv.twitch.desktop.player.DEFAULT_VOLUME
 import com.puretv.twitch.desktop.player.TileQuality
 
 /** What kind of past video a [TileSource.Vod] is. */
-enum class VodKind(val label: String) {
-    PAST_BROADCAST("Past broadcast"),
-    HIGHLIGHT("Highlight"),
-    UPLOAD("Upload"),
+enum class VodKind(private val labelKey: Str) {
+    PAST_BROADCAST(Str.HistoryUntitledVideo),
+    HIGHLIGHT(Str.Highlight),
+    UPLOAD(Str.Upload),
     ;
+
+    val label: String get() = tr(labelKey)
 
     companion object {
         fun from(type: VideoType): VodKind = when (type) {

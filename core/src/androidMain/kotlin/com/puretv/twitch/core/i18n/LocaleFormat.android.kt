@@ -40,3 +40,6 @@ internal actual fun platformFormatDate(epochMs: Long, withYear: Boolean, languag
 // French groups thousands with a narrow no-break space; not every font has that
 // glyph, so use the ordinary no-break space, which still never wraps.
 private fun spaces(s: String): String = s.replace('\u202F', '\u00A0')
+
+internal actual fun platformParseIsoMillis(iso: String): Long? =
+    runCatching { Instant.parse(iso.trim()).toEpochMilli() }.getOrNull()

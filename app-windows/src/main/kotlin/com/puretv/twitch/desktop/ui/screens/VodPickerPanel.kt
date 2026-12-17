@@ -2,6 +2,7 @@ package com.puretv.twitch.desktop.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,11 +35,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.VideoInfo
 import com.puretv.twitch.core.model.VideoType
-import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.core.repository.ChannelRepository
 import com.puretv.twitch.core.repository.VodRepository
+import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.desktop.player.formatTimecode
 import com.puretv.twitch.desktop.ui.ParsedVideo
 import com.puretv.twitch.desktop.ui.TileSource
@@ -49,21 +52,20 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.desktop.ui.components.ExpressiveChipRow
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.puretv.twitch.desktop.ui.components.expressiveClickable
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
-import com.puretv.twitch.desktop.ui.theme.fadeInOnEnter
 import com.puretv.twitch.desktop.ui.theme.PureTvType
+import com.puretv.twitch.desktop.ui.theme.fadeInOnEnter
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
 
 private val PICKER_FILTERS: List<VideoType?> = listOf(null, VideoType.ARCHIVE, VideoType.HIGHLIGHT)
 
 private fun pickerFilterLabel(type: VideoType?): String = when (type) {
-    VideoType.ARCHIVE -> "Broadcasts"
-    VideoType.HIGHLIGHT -> "Highlights"
-    else -> "All"
+    VideoType.ARCHIVE -> tr(Str.VodFilterBroadcasts)
+    VideoType.HIGHLIGHT -> tr(Str.VodFilterHighlights)
+    else -> tr(Str.FilterAll)
 }
 
 /**
@@ -98,12 +100,12 @@ fun VodPickerPanel(
         val result = found.getOrNull()
         if (result == null) {
             videos = emptyList()
-            status = "Couldn't find videos for $login."
+            status = tr(Str.VodPickerNotFound, "name" to login)
             return false
         }
         channelLogin = result.first.login
         videos = result.second
-        status = if (videos.isEmpty()) "No saved videos for ${result.first.displayName}." else null
+        status = if (videos.isEmpty()) tr(Str.VodPickerNone, "name" to result.first.displayName) else null
         return true
     }
 
@@ -141,7 +143,7 @@ fun VodPickerPanel(
             ) {
                 if (typed.isEmpty()) {
                     Text(
-                        "A channel name, or paste a twitch.tv/videos link",
+                        tr(Str.VodPickerPlaceholder),
                         color = c.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -157,7 +159,7 @@ fun VodPickerPanel(
                     modifier = Modifier.fillMaxWidth().onFocusChanged { onFocusChanged(it.isFocused) },
                 )
             }
-            ExpressiveButton(text = "Find videos", onClick = ::submit, size = ExpressiveButtonSize.Medium, icon = ExpressiveIcons.Search)
+            ExpressiveButton(text = tr(Str.FindVideos), onClick = ::submit, size = ExpressiveButtonSize.Medium, icon = ExpressiveIcons.Search)
         }
         // This panel sits above the multi-stream video tiles, so nothing here animates its
         // height (the tiles would resize every frame): each state just fades in, in the layer,
@@ -175,7 +177,7 @@ fun VodPickerPanel(
             )
         }
         when {
-            loading -> Text("Loading...", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fadeInOnEnter())
+            loading -> Text(tr(Str.Loading), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fadeInOnEnter())
             status != null -> Text(status!!, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fadeInOnEnter())
             videos.isNotEmpty() -> Row(
                 modifier = Modifier.fadeInOnEnter().fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -224,7 +226,7 @@ fun VodPickerPanel(
                             )
                         }
                         Text(
-                            v.title.ifBlank { "Untitled" },
+                            v.title.ifBlank { tr(Str.Untitled) },
                             style = MaterialTheme.typography.labelMedium,
                             color = c.onSurface,
                             maxLines = 2,

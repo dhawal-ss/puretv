@@ -1,5 +1,7 @@
 package com.puretv.twitch.desktop.ui
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.ClipInfo
 
 /** Everything the VOD player needs at launch: the id to play, plus display
@@ -52,5 +54,5 @@ fun ClipInfo.fullVideoLaunch(): VodLaunch? {
 /** "xQc · clipped by someone", the line under a clip's title. */
 fun clipByline(clip: ClipInfo): String = listOfNotNull(
     clip.broadcasterName.ifBlank { clip.broadcasterLogin }.takeIf { it.isNotBlank() },
-    clip.creatorName.takeIf { it.isNotBlank() }?.let { "clipped by $it" },
+    clip.creatorName.takeIf { it.isNotBlank() }?.let { tr(Str.ClippedBy, "name" to it) },
 ).joinToString("  ·  ")

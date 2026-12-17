@@ -19,7 +19,6 @@ enum class ChatTextSize(private val labelKey: Str, val sp: Float) {
 
     val label: String get() = tr(labelKey)
 
-
     val scale: Float get() = sp / DEFAULT.sp
 
     companion object {

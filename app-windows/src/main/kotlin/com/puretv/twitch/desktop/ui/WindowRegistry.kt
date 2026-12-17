@@ -1,5 +1,7 @@
 package com.puretv.twitch.desktop.ui
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -129,7 +131,7 @@ class WindowRegistry(
      * player and [maxPlayers] are running.
      */
     fun open(destination: WindowDestination): OpenResult = synchronized(lock) {
-        if (!canOpenWindow()) return refuse("PureTV already has $maxWindows windows open. Close one to open another.")
+        if (!canOpenWindow()) return refuse(tr(Str.WindowCapReached, "count" to maxWindows))
         if (destination.startsPlayer() && !canStartPlayer()) {
             return refuse(PLAYER_CAP_MESSAGE)
         }
@@ -287,7 +289,7 @@ class WindowRegistry(
         const val PRIMARY_ID = 0
         const val MAX_WINDOWS = 6
         const val MAX_PLAYERS = 8
-        private const val PLAYER_CAP_MESSAGE = "That is a lot of video at once. Stop a stream or close a window first."
+        private val PLAYER_CAP_MESSAGE: String get() = tr(Str.PlayerCapReached)
 
         @Volatile private var installed: WindowRegistry? = null
 

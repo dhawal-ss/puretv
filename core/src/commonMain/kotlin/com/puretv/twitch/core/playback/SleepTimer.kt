@@ -100,6 +100,5 @@ object SleepTimerText {
     fun remaining(remainingMs: Long): String {
         val minutes = ((remainingMs + 59_999) / 60_000).coerceAtLeast(1)
         return tr(Str.SleepRemaining, "n" to minutes)
-
     }
 }

@@ -19,15 +19,18 @@ import androidx.compose.ui.unit.dp
 import com.puretv.twitch.core.follows.FollowStatus
 import com.puretv.twitch.core.follows.LocalFollowStore
 import com.puretv.twitch.core.follows.LocalFollowsFile
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.koin.core.Koin
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.koin.core.Koin
 
 /**
  * Settings panel for the PureTV follow list: how many there are, and Export / Import as
@@ -52,9 +55,9 @@ fun FollowsBackupPanel(koin: Koin) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: IllegalArgumentException) {
-                e.message ?: "That file isn't a PureTV follow list."
+                e.message ?: tr(Str.BackupNotAFollowList)
             } catch (_: Exception) {
-                "Couldn't read or write that file."
+                tr(Str.BackupReadWriteFailed)
             } finally {
                 busy = false
             }
@@ -63,42 +66,38 @@ fun FollowsBackupPanel(koin: Koin) {
 
     ExpressivePanel {
         Column {
-            Text("PureTV follows", style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Text(tr(Str.BackupTitle), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
             Spacer(Modifier.height(8.dp))
             Text(
-                when (follows.size) {
-                    0 -> "Channels you follow in PureTV are kept on this computer. Export a copy to move them to another computer or to the phone app."
-                    1 -> "1 channel followed in PureTV on this computer. Export a copy to move it to another computer or to the phone app."
-                    else -> "${follows.size} channels followed in PureTV on this computer. Export a copy to move them to another computer or to the phone app."
-                },
+                if (follows.isEmpty()) tr(Str.BackupHintNone) else trn(Str.BackupHintCount, follows.size),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExpressiveButton(
-                    text = "Export",
+                    text = tr(Str.Export),
                     onClick = {
-                        val file = chooseFile("Export PureTV follows", FileDialog.SAVE) ?: return@ExpressiveButton
+                        val file = chooseFile(tr(Str.BackupExportTitle), FileDialog.SAVE) ?: return@ExpressiveButton
                         run {
                             val list = store.all()
                             withContext(Dispatchers.IO) {
                                 file.writeText(LocalFollowsFile.encode(list, System.currentTimeMillis()), Charsets.UTF_8)
                             }
-                            if (list.size == 1) "Saved 1 follow." else "Saved ${list.size} follows."
+                            trn(Str.BackupSaved, list.size)
                         }
                     },
                     style = ExpressiveButtonStyle.Tonal,
                     enabled = !busy && follows.isNotEmpty(),
                 )
                 ExpressiveButton(
-                    text = "Import",
+                    text = tr(Str.Import),
                     onClick = {
-                        val file = chooseFile("Import PureTV follows", FileDialog.LOAD) ?: return@ExpressiveButton
+                        val file = chooseFile(tr(Str.BackupImportTitle), FileDialog.LOAD) ?: return@ExpressiveButton
                         run {
                             val parsed = withContext(Dispatchers.IO) {
                                 if (file.length() > LocalFollowsFile.MAX_BYTES) {
-                                    throw IllegalArgumentException("That file is too big to be a follow list.")
+                                    throw IllegalArgumentException(tr(Str.BackupTooBig))
                                 }
                                 LocalFollowsFile.decode(file.readText(Charsets.UTF_8))
                             }
@@ -131,11 +130,10 @@ private fun chooseFile(title: String, mode: Int): File? {
 }
 
 private fun importNote(added: Int, alreadySaved: Int, skipped: Int): String {
-    fun follows(n: Int) = if (n == 1) "1 follow" else "$n follows"
     val parts = buildList {
-        add(if (added == 0) "No new follows" else "Added ${follows(added)}")
-        if (alreadySaved > 0) add("$alreadySaved already saved")
-        if (skipped > 0) add("$skipped skipped")
+        add(if (added == 0) tr(Str.BackupNoNew) else trn(Str.BackupAdded, added))
+        if (alreadySaved > 0) add(trn(Str.BackupAlreadySaved, alreadySaved))
+        if (skipped > 0) add(trn(Str.BackupSkipped, skipped))
     }
     return parts.joinToString(", ") + "."
 }

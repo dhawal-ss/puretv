@@ -32,7 +32,6 @@ object StreamUptime {
         } else {
             tr(Str.UptimeMinutes, "m" to minutes.toString())
         }
-
     }
 
     private const val CLOCK_SKEW_MS = 5 * 60_000L

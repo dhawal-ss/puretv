@@ -2,8 +2,6 @@ package com.puretv.twitch.desktop.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.VerticalScrollbar
-import com.puretv.twitch.desktop.ui.components.AnimatedReveal
-import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -49,9 +47,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.puretv.twitch.core.api.TwitchConfig
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.platform.openInBrowser
 import com.puretv.twitch.desktop.ui.LoginViewModel
 import com.puretv.twitch.desktop.ui.SettingsViewModel
+import com.puretv.twitch.desktop.ui.components.AnimatedReveal
 import com.puretv.twitch.desktop.ui.components.DuotoneFill
 import com.puretv.twitch.desktop.ui.components.ExpressiveButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
@@ -61,6 +62,7 @@ import com.puretv.twitch.desktop.ui.components.ShieldPill
 import com.puretv.twitch.desktop.ui.components.expressiveSurface
 import com.puretv.twitch.desktop.ui.components.pureTvMark
 import com.puretv.twitch.desktop.ui.rememberDesktopViewModel
+import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
 import org.koin.core.Koin
@@ -134,16 +136,14 @@ fun LoginContent(koin: Koin) {
                         }
                     }
                     Text(
-                        "Sign in once, then just watch.",
+                        tr(Str.LoginHeadline),
                         style = MaterialTheme.typography.displayMedium,
                         color = c.onSurface,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        "PureTV runs entirely on this machine. There is no relay server " +
-                            "and nothing about what you watch is logged. Sign-in happens on " +
-                            "Twitch's own page, so your password never reaches this app.",
+                        tr(Str.LoginBody),
                         style = MaterialTheme.typography.bodyLarge,
                         color = c.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -200,7 +200,7 @@ fun LoginContent(koin: Koin) {
                     }
 
                     Spacer(Modifier.height(sectionGap(compact, 32.dp)))
-                    ShieldPill(text = "Ad blocking runs on-device, always")
+                    ShieldPill(text = tr(Str.LoginAdBlockPill))
                 }
             }
             VerticalScrollbar(
@@ -253,7 +253,7 @@ private fun SignedOutArea(onSignIn: () -> Unit) {
     val c = PureTvTheme.colors
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         ExpressiveButton(
-            text = "Sign in with Twitch",
+            text = tr(Str.SignInWithTwitch),
             onClick = onSignIn,
             style = ExpressiveButtonStyle.Filled,
             size = ExpressiveButtonSize.XLarge,
@@ -261,7 +261,7 @@ private fun SignedOutArea(onSignIn: () -> Unit) {
         )
         Spacer(Modifier.height(16.dp))
         Text(
-            "Opens your browser and takes you to Twitch's official sign-in page.",
+            tr(Str.LoginOpensBrowser),
             style = MaterialTheme.typography.bodyMedium,
             color = c.onSurfaceVariant.copy(alpha = 0.8f),
             textAlign = TextAlign.Center,
@@ -301,7 +301,7 @@ private fun AuthenticatingArea(
                     .padding(horizontal = 28.dp, vertical = 22.dp),
             ) {
                 Text(
-                    "ENTER THIS CODE AT TWITCH.TV/ACTIVATE",
+                    tr(Str.LoginEnterCode).uppercase(),
                     style = PureTvType.kicker,
                     color = c.onSurfaceVariant,
                 )
@@ -323,14 +323,14 @@ private fun AuthenticatingArea(
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExpressiveButton(
-                    text = if (copied) "Copied" else "Copy code",
+                    text = tr(if (copied) Str.Copied else Str.CopyCode),
                     onClick = { onCopyCode(code); copied = true },
                     style = ExpressiveButtonStyle.Outlined,
                     size = ExpressiveButtonSize.Small,
                     icon = Icons.Filled.ContentCopy,
                 )
                 ExpressiveButton(
-                    text = "Open twitch.tv/activate",
+                    text = tr(Str.OpenActivate),
                     onClick = onOpenActivatePage,
                     style = ExpressiveButtonStyle.Outlined,
                     size = ExpressiveButtonSize.Small,
@@ -353,9 +353,9 @@ private fun AuthenticatingArea(
             )
             Text(
                 if (browserOpened) {
-                    "We opened your browser. Click Authorize there to finish."
+                    tr(Str.LoginBrowserOpened)
                 } else {
-                    "Waiting for you to authorize at twitch.tv/activate."
+                    tr(Str.LoginWaiting)
                 },
                 style = PureTvType.dataSmall,
                 color = c.onSurfaceVariant,
@@ -367,9 +367,9 @@ private fun AuthenticatingArea(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     if (browserOpened) {
-                        "Didn't open? Use the button above, or go to twitch.tv/activate and paste the code."
+                        tr(Str.LoginDidntOpen)
                     } else {
-                        "No browser could be opened from here. Go to twitch.tv/activate on any device and paste the code."
+                        tr(Str.LoginNoBrowser)
                     },
                     style = PureTvType.dataSmall,
                     color = c.onSurfaceVariant,
@@ -396,14 +396,14 @@ private fun SignedInArea(username: String?, onSignOut: () -> Unit) {
                 modifier = Modifier.width(22.dp),
             )
             Text(
-                "Signed in as " + (username ?: "your Twitch account"),
+                tr(Str.SignedInAs, "name" to (username ?: tr(Str.YourTwitchAccount))),
                 style = MaterialTheme.typography.titleLarge,
                 color = c.onSurface,
             )
         }
         Spacer(Modifier.height(20.dp))
         ExpressiveButton(
-            text = "Sign out",
+            text = tr(Str.SignOut),
             onClick = onSignOut,
             style = ExpressiveButtonStyle.Outlined,
             size = ExpressiveButtonSize.Medium,

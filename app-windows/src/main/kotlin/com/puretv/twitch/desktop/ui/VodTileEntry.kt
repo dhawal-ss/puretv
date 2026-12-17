@@ -1,5 +1,7 @@
 package com.puretv.twitch.desktop.ui
 
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.VideoInfo
 
 /** A past video of [channelLogin] as a multi-stream tile source, starting at [startMs] when nothing better is saved. */
@@ -23,8 +25,8 @@ fun VodLaunch.toTileSource(positionMs: Long): TileSource.Vod = TileSource.Vod(
 
 /** What to tell the viewer after a past video was sent to multi-stream ([popped]: into its own window). */
 fun AddOutcome.note(popped: Boolean): String = when (this) {
-    AddOutcome.Added -> if (popped) "Opened in its own window" else "Added to multi-stream"
-    is AddOutcome.AlreadyShown -> if (popped) "Opened in its own window" else "Already in multi-stream"
-    AddOutcome.Full -> "Four streams is the limit"
-    AddOutcome.Blank -> "That video can't be added"
+    AddOutcome.Added -> tr(if (popped) Str.OpenedOwnWindow else Str.AddedToMulti)
+    is AddOutcome.AlreadyShown -> tr(if (popped) Str.OpenedOwnWindow else Str.AlreadyInMulti)
+    AddOutcome.Full -> tr(Str.MultiLimit)
+    AddOutcome.Blank -> tr(Str.MultiVideoCantAdd)
 }

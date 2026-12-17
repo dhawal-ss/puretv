@@ -7,18 +7,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.Text
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.player.PlayerStatus
 import com.puretv.twitch.desktop.player.VlcPlayer
 import com.puretv.twitch.desktop.player.formatTimecode
@@ -67,7 +69,7 @@ fun VodTransportRow(
     ) {
         ExpressiveIconButton(
             icon = if (status.isPlaying) ExpressiveIcons.Pause else ExpressiveIcons.Play,
-            contentDescription = if (status.isPlaying) "Pause" else "Play",
+            contentDescription = tr(if (status.isPlaying) Str.Pause else Str.Play),
             onClick = onTogglePlay,
             boxSize = 36.dp,
             iconSize = 18.dp,

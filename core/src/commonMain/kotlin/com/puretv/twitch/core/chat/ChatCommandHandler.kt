@@ -257,4 +257,3 @@ internal fun describeSeconds(seconds: Long): String = when {
     seconds >= 60 && seconds % 60 == 0L -> trn(Str.DurationMinutes, seconds / 60)
     else -> trn(Str.DurationSeconds, seconds)
 }
-

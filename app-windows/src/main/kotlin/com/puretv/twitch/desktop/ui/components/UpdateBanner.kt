@@ -35,11 +35,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.puretv.twitch.desktop.update.UpdateState
-import com.puretv.twitch.desktop.update.resolveReleaseUrl
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
+import com.puretv.twitch.desktop.update.UpdateState
+import com.puretv.twitch.desktop.update.resolveReleaseUrl
 
 /**
  * The Material 3 banner: a dismissible strip under the title bar carrying one
@@ -56,7 +58,7 @@ fun UpdateBanner(
     onOpenReleasePage: (String) -> Unit,
     onDismiss: () -> Unit,
     // "Update" installs in place (Windows); "Download" opens the release page (macOS, Linux).
-    updateLabel: String = "Update",
+    updateLabel: String = tr(Str.Update),
 ) {
     // The last real state stays on screen while the banner leaves, instead of an empty strip.
     var shown by remember { mutableStateOf(state) }
@@ -95,7 +97,7 @@ private fun UpdateBannerBody(
             BannerIcon(ExpressiveIcons.Download, c.onPrimaryContainer, c.primaryContainer)
             Column(Modifier.weight(1f)) {
                 Text(
-                    "Update available",
+                    tr(Str.UpdateAvailableTitle),
                     style = MaterialTheme.typography.titleMedium,
                     color = c.onPrimaryContainer,
                     fontWeight = FontWeight.Bold,
@@ -121,7 +123,7 @@ private fun UpdateBannerBody(
             BannerIcon(ExpressiveIcons.Download, c.onPrimaryContainer, c.primaryContainer)
             Column(Modifier.weight(1f)) {
                 Text(
-                    "Downloading update, ${(state.progress * 100).toInt()}%",
+                    tr(Str.UpdateDownloading, "percent" to (state.progress * 100).toInt().toString()),
                     style = MaterialTheme.typography.titleMedium,
                     color = c.onPrimaryContainer,
                     fontWeight = FontWeight.Bold,
@@ -140,7 +142,7 @@ private fun UpdateBannerBody(
         is UpdateState.Error -> BannerShell(container = c.errorContainer) {
             BannerIcon(ExpressiveIcons.Refresh, c.onErrorContainer, c.errorContainer)
             Text(
-                "Update failed: ${state.message}",
+                tr(Str.UpdateFailed, "message" to state.message),
                 style = MaterialTheme.typography.titleMedium,
                 color = c.onErrorContainer,
                 modifier = Modifier.weight(1f),
@@ -148,13 +150,13 @@ private fun UpdateBannerBody(
                 overflow = TextOverflow.Ellipsis,
             )
             ExpressiveButton(
-                text = "Open download page",
+                text = tr(Str.UpdateOpenPage),
                 onClick = { onOpenReleasePage(state.releaseUrl ?: resolveReleaseUrl("")) },
                 style = ExpressiveButtonStyle.Outlined,
                 size = ExpressiveButtonSize.Small,
             )
             ExpressiveButton(
-                text = "Retry",
+                text = tr(Str.Retry),
                 onClick = onUpdate,
                 style = ExpressiveButtonStyle.Filled,
                 size = ExpressiveButtonSize.Small,
@@ -202,7 +204,7 @@ private fun BannerIcon(
 private fun DismissButton(onDismiss: () -> Unit, tint: androidx.compose.ui.graphics.Color) {
     ExpressiveIconButton(
         icon = ExpressiveIcons.Close,
-        contentDescription = "Dismiss",
+        contentDescription = tr(Str.Dismiss),
         onClick = onDismiss,
         boxSize = 40.dp,
         iconSize = 20.dp,

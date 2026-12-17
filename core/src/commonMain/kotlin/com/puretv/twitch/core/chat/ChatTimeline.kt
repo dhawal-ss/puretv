@@ -134,7 +134,6 @@ class ChatTimeline(
                 is ChatEvent.ClearChat -> out += event.targetUser
                     ?.let { ChatChange.DeleteUser(it) }
                     ?: ChatChange.Add(systemRow(tr(Str.ChatClearedByMod)))
-
                 is ChatEvent.ClearMessage -> out += ChatChange.DeleteMessage(event.targetMessageId)
                 // Subs, resubs, raids, gifts: Twitch writes the line for us. Announcements
                 // and resubs also carry the viewer's own words in `raw`; show those under

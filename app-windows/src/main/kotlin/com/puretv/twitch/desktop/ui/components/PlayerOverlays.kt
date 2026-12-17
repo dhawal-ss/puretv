@@ -17,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.ui.PlayerShortcuts
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
@@ -70,7 +72,7 @@ fun ShortcutsSheet(visible: Boolean, modifier: Modifier = Modifier) {
                 .padding(horizontal = 24.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Kicker("Keyboard shortcuts")
+            Kicker(tr(Str.KeyboardShortcuts))
             // Two columns, so the whole list fits above the controls.
             val rows = PlayerShortcuts.help
             val half = (rows.size + 1) / 2
@@ -87,7 +89,7 @@ fun ShortcutsSheet(visible: Boolean, modifier: Modifier = Modifier) {
                     }
                 }
             }
-            Text("Press ? or Esc to close.", style = PureTvType.dataSmall, color = c.outline)
+            Text(tr(Str.KeySheetClose), style = PureTvType.dataSmall, color = c.outline)
         }
     }
 }

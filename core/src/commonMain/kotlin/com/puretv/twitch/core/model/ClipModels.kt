@@ -51,7 +51,6 @@ enum class ClipPeriod(private val labelKey: Str, val days: Int?) {
 
     val label: String get() = tr(labelKey)
 
-
     /** When the window opens, as epoch milliseconds, or null for all time. */
     fun startMs(nowMs: Long): Long? = days?.let { nowMs - it * DAY_MS }
 

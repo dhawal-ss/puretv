@@ -265,5 +265,4 @@ object WatchHistoryText {
     /** The title, or a stand-in when Twitch gave none. */
     fun title(entry: WatchHistoryEntry): String =
         entry.title.ifBlank { tr(if (entry.kind == WatchKind.LIVE) Str.HistoryUntitledLive else Str.HistoryUntitledVideo) }
-
 }

@@ -20,7 +20,6 @@ object VodFailures {
     val COULD_NOT_LOAD: String get() = tr(Str.VodCouldNotLoad)
     val SUBSCRIBERS_ONLY: String get() = tr(Str.VodSubscribersOnly)
 
-
     fun message(error: Throwable?): String {
         val failure = StreamFailures.classify(error)
         return when {

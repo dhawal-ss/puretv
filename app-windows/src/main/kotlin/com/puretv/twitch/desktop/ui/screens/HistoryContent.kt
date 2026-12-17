@@ -44,6 +44,8 @@ import com.puretv.twitch.core.history.HistoryFilter
 import com.puretv.twitch.core.history.WatchHistoryEntry
 import com.puretv.twitch.core.history.WatchHistoryText
 import com.puretv.twitch.core.history.WatchKind
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.link.OpenTarget
 import com.puretv.twitch.core.vod.VodFormat
 import com.puretv.twitch.desktop.ui.HistoryViewModel
@@ -137,18 +139,17 @@ fun HistoryContent(
             state.loading -> Unit
             state.isEmpty -> item(key = "empty", contentType = "empty") {
                 EditorialEmptyState(
-                    kicker = "History",
-                    title = "Nothing watched yet",
-                    message = "Streams and videos you watch show up here, so you can pick up where you left off. " +
-                        "It stays on this computer.",
+                    kicker = tr(Str.NavHistory),
+                    title = tr(Str.HistoryEmptyTitle),
+                    message = tr(Str.HistoryEmptyHintDesk),
                     modifier = historyMotion(),
                 )
             }
             state.groups.isEmpty() -> item(key = "none", contentType = "empty") {
                 EditorialEmptyState(
                     kicker = state.filter.label,
-                    title = "Nothing here",
-                    message = "Nothing under this filter yet. Try another one.",
+                    title = tr(Str.NothingHere),
+                    message = tr(Str.NothingUnderFilter),
                     modifier = historyMotion(),
                 )
             }
@@ -183,13 +184,12 @@ private fun LazyItemScope.historyMotion(): Modifier =
 private fun HistoryHeader() {
     val c = PureTvTheme.colors
     Column {
-        Text("Watch history".uppercase(), style = PureTvType.kicker, color = c.primary)
+        Text(tr(Str.WatchHistory).uppercase(), style = PureTvType.kicker, color = c.primary)
         Spacer(Modifier.height(10.dp))
-        PageTitle("History")
+        PageTitle(tr(Str.NavHistory))
         Spacer(Modifier.height(8.dp))
         Text(
-            "Streams and past broadcasts you watched, newest first. Pick one to carry on from where you left off; " +
-                "a broadcast that has ended opens in its video at the same moment. Kept only on this computer.",
+            tr(Str.HistoryIntroDesk),
             style = MaterialTheme.typography.bodyLarge,
             color = c.onSurfaceVariant,
             modifier = Modifier.widthIn(max = 620.dp),
@@ -202,17 +202,17 @@ private fun HistoryHeader() {
 private fun ClearAll(confirming: Boolean, onAsk: () -> Unit, onConfirm: () -> Unit, onCancel: () -> Unit) {
     val c = PureTvTheme.colors
     if (!confirming) {
-        ExpressiveButton(text = "Clear all", onClick = onAsk, style = ExpressiveButtonStyle.Outlined, size = ExpressiveButtonSize.Small)
+        ExpressiveButton(text = tr(Str.ClearAll), onClick = onAsk, style = ExpressiveButtonStyle.Outlined, size = ExpressiveButtonSize.Small)
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Remove every entry? Resume positions are kept.",
+            tr(Str.HistoryClearConfirm),
             style = MaterialTheme.typography.bodyMedium,
             color = c.onSurfaceVariant,
         )
-        ExpressiveButton(text = "Cancel", onClick = onCancel, style = ExpressiveButtonStyle.Text, size = ExpressiveButtonSize.Small)
-        ExpressiveButton(text = "Clear all", onClick = onConfirm, style = ExpressiveButtonStyle.Filled, size = ExpressiveButtonSize.Small)
+        ExpressiveButton(text = tr(Str.Cancel), onClick = onCancel, style = ExpressiveButtonStyle.Text, size = ExpressiveButtonSize.Small)
+        ExpressiveButton(text = tr(Str.ClearAll), onClick = onConfirm, style = ExpressiveButtonStyle.Filled, size = ExpressiveButtonSize.Small)
     }
 }
 
@@ -238,7 +238,7 @@ private fun HistoryRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .contextMenu({ listOf(MenuAction("Remove from history", onRemove)) })
+            .contextMenu({ listOf(MenuAction(tr(Str.RemoveFromHistory), onRemove)) })
             .expressiveClickable(
                 interaction = interaction,
                 onClick = onClick,
@@ -278,7 +278,7 @@ private fun HistoryRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                if (opening) "Opening…" else WatchHistoryText.progress(entry),
+                if (opening) tr(Str.Opening) else WatchHistoryText.progress(entry),
                 style = PureTvType.data,
                 color = if (live) c.primary else c.onSurfaceVariant,
                 maxLines = 1,
@@ -294,7 +294,7 @@ private fun HistoryRow(
             ) {
                 ExpressiveIconButton(
                     icon = ExpressiveIcons.Close,
-                    contentDescription = "Remove from history",
+                    contentDescription = tr(Str.RemoveFromHistory),
                     onClick = onRemove,
                     boxSize = 40.dp,
                     iconSize = 20.dp,
