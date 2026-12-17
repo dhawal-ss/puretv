@@ -47,6 +47,7 @@ class MediaPlaylistCleanerTest {
         hold: Boolean = true,
         lowLatency: Boolean = false,
         onHold: (String?, Boolean) -> Unit = { _, _ -> },
+        capture: AdBreakCapture? = null,
     ) = MediaPlaylistCleaner(
         adBlockEngine = engine,
         backupStreamResolver = BackupStreamResolver(http, StreamResolver(http, TwitchGqlClient(http))),
@@ -56,6 +57,7 @@ class MediaPlaylistCleanerTest {
         pause = clock.pause,
         lowLatency = { lowLatency },
         onHold = onHold,
+        capture = capture,
     )
 
     private fun engine() = AdBlockEngine(AdBlockConfig(), client { respond("", HttpStatusCode.OK) })
@@ -113,7 +115,83 @@ class MediaPlaylistCleanerTest {
 
         assertEquals(0, MediaPlaylistCleaner.segmentCount(result.content))
         assertEquals(20, polls.get(), "40s limit at one poll every 2s")
-        assertEquals(AdBlockStatus.AD_FILTERED, engine.status.value, "the pill says an ad is being skipped, not that all is well")
+        assertEquals(AdBlockStatus.AD_BREAK_HELD, engine.status.value, "the pill says the break is being waited out, not that all is well")
+    }
+
+    @Test
+    fun thePillSaysHeldWhileAnAllAdWindowIsHeldAndGreenOnlyOnceContentIsServed() = runTest {
+        val engine = engine()
+        val seenWhilePolling = mutableListOf<AdBlockStatus>()
+        var polls = 0
+        val http = client {
+            seenWhilePolling += engine.status.value
+            val body = if (++polls < 3) PrerollWindowTest.REAL_PREROLL_WINDOW else contentWindow(firstSequence = 2_963)
+            respond(body, HttpStatusCode.OK)
+        }
+        val result = cleaner(http, engine).clean(variantUrl, PrerollWindowTest.REAL_PREROLL_WINDOW, null, null)
+
+        assertTrue(MediaPlaylistCleaner.segmentCount(result.content) > 0)
+        assertEquals(
+            listOf(AdBlockStatus.AD_BREAK_HELD, AdBlockStatus.AD_BREAK_HELD, AdBlockStatus.AD_BREAK_HELD),
+            seenWhilePolling,
+            "never skipping or blocked over an empty picture",
+        )
+        assertEquals(AdBlockStatus.AD_BLOCKED, engine.status.value, "the served window is clean")
+    }
+
+    @Test
+    fun aHoldThatEndsInStrippedContentSaysSkipping() = runTest {
+        val engine = engine()
+        var polls = 0
+        val http = client {
+            // Second poll: a window that is part ad, so stripping leaves content.
+            respond(if (++polls < 2) PrerollWindowTest.REAL_PREROLL_WINDOW else partAdWindow(), HttpStatusCode.OK)
+        }
+        val result = cleaner(http, engine).clean(variantUrl, PrerollWindowTest.REAL_PREROLL_WINDOW, null, null)
+
+        assertTrue(MediaPlaylistCleaner.segmentCount(result.content) > 0)
+        assertEquals(AdBlockStatus.AD_FILTERED, engine.status.value)
+    }
+
+    @Test
+    fun withoutHoldingAnEmptyStripStillSaysSkipping() = runTest {
+        val engine = engine()
+        cleaner(client { respond("", HttpStatusCode.OK) }, engine, hold = false)
+            .clean(variantUrl, PrerollWindowTest.REAL_PREROLL_WINDOW, channelLogin = null, quality = null)
+
+        assertEquals(AdBlockStatus.AD_FILTERED, engine.status.value)
+    }
+
+    @Test
+    fun theCaptureRecordsWhatTwitchSentAndWhatThePlayerGot() = runTest {
+        val clock = FakeClock()
+        val capture = AdBreakCapture(nowMs = { clock.now }).also { it.enabled = true }
+        val triggers = mutableListOf<String>()
+        capture.onTrigger = { triggers += it }
+        var polls = 0
+        val http = client {
+            respond(if (++polls < 8) PrerollWindowTest.REAL_PREROLL_WINDOW else contentWindow(firstSequence = 2_963), HttpStatusCode.OK)
+        }
+        cleaner(http, engine(), clock, capture = capture)
+            .clean(variantUrl, PrerollWindowTest.REAL_PREROLL_WINDOW, channelLogin = null, quality = null)
+
+        val (refreshes, _) = capture.snapshot()
+        val last = refreshes.single()
+        assertEquals("HOLD>CLEAN", last.outcome, "held 16 s, then clean content")
+        assertEquals(16_000, last.heldMs)
+        assertEquals(listOf("hold of 16 s"), triggers, "a hold past 15 s asks the host to save")
+        assertTrue(AdMarkers.containsAds(last.upstream), "the upstream playlist is kept as received")
+        assertFalse(AdMarkers.containsAds(last.served))
+    }
+
+    @Test
+    fun aDisabledCaptureKeepsNothing() = runTest {
+        val clock = FakeClock()
+        val capture = AdBreakCapture(nowMs = { clock.now })
+        cleaner(client { respond("", HttpStatusCode.OK) }, engine(), clock, hold = false, capture = capture)
+            .clean(variantUrl, contentWindow(firstSequence = 100), channelLogin = null, quality = null)
+
+        assertEquals(0, capture.snapshot().first.size)
     }
 
     @Test
@@ -342,6 +420,18 @@ class MediaPlaylistCleanerTest {
             #EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,VIDEO="720p60",FRAME-RATE=60.000
             https://video-weaver.example.hls.ttvnw.net/v1/playlist/backup-720.m3u8
         """.trimIndent()
+
+        /** Two content segments, then two titled as ads: stripping leaves the content. */
+        fun partAdWindow(firstSequence: Long = 2_963): String = buildString {
+            appendLine("#EXTM3U")
+            appendLine("#EXT-X-VERSION:3")
+            appendLine("#EXT-X-TARGETDURATION:5")
+            appendLine("#EXT-X-MEDIA-SEQUENCE:$firstSequence")
+            for (i in 0 until 4) {
+                appendLine("#EXTINF:2.000,${if (i < 2) "live" else "Amazon|4711"}")
+                appendLine("https://cdn.invalid/v1/segment/${if (i < 2) "content" else "ad"}-${firstSequence + i}")
+            }
+        }
 
         fun contentWindow(firstSequence: Long, liveSequence: Long? = null): String = buildString {
             appendLine("#EXTM3U")

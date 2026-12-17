@@ -79,6 +79,8 @@ class MediaPlaylistCleaner(
     private val promotedWaitMs: Long = DEFAULT_PROMOTED_WAIT_MS,
     /** How often [awaitPromoted] looks at the variant itself when the player has not refreshed it. */
     private val promotedPollMs: Long = DEFAULT_PROMOTED_POLL_MS,
+    /** The opt-in ad-break capture, or null. See [AdBreakCapture]. */
+    private val capture: AdBreakCapture? = null,
 ) {
     private val timeline = HlsTimelineNormalizer()
 
@@ -169,11 +171,14 @@ class MediaPlaylistCleaner(
         state.lastSource = source
         state.lastVerdict = result.verdict
         val normalized = timeline.normalize(variantUrl, result.content, source)
-        return result.copy(
+        val served = result.copy(
             content = normalized.content,
             sequenceNormalized = normalized.sequenceNormalized,
             segmentsTrimmed = normalized.segmentsTrimmed,
         )
+        // What the player is given, next to what Twitch sent (opt-in, local only).
+        capture?.record(channelLogin, variantUrl, raw, served)
+        return served
     }
 
     /**
@@ -249,9 +254,15 @@ class MediaPlaylistCleaner(
 
         return try {
             val filtered = adBlockEngine.filterPlaylist(raw)
-            adBlockEngine.reportFiltered(filtered, channelLogin)
+            val stripped = withoutStart(TwitchPrefetch.strip(filtered.content))
+            // An empty window that is about to be held is not "skipping" anything:
+            // [hold] reports the held state itself, and a poll that finds content
+            // reports the skip here.
+            if (!(holdEmptyWindows && segmentCount(stripped) == 0)) {
+                adBlockEngine.reportFiltered(filtered, channelLogin)
+            }
             Result(
-                withoutStart(TwitchPrefetch.strip(filtered.content)),
+                stripped,
                 Strategy.STRIP,
                 adSegmentsRemoved = filtered.adSegmentsRemoved,
                 verdict = verdict,
@@ -382,6 +393,7 @@ class MediaPlaylistCleaner(
         val startedAt = nowMs()
         var latest = emptyWindow
         onHold(refresh.channelLogin, true)
+        adBlockEngine.reportAdBreakHeld(refresh.channelLogin)
         try {
             // One deadline for the whole hold. Polls start only inside holdMaxMs,
             // and the one in flight gets one fetch's worth of time to finish (a

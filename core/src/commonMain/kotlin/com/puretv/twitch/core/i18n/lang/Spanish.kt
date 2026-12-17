@@ -408,6 +408,7 @@ Unfollow = Dejar de seguir
 FollowOnTwitchToo = Seguir también en Twitch
 UnfollowOnTwitch = Dejar de seguir en Twitch
 AdSkipping = SALTANDO ANUNCIO
+AdBreakHeld = PAUSA DE ANUNCIOS, ESPERANDO
 AdBlockOff = BLOQUEO DESACTIVADO
 AdDisabled = DESACTIVADO
 AdChecking = COMPROBANDO

@@ -408,6 +408,7 @@ Unfollow = Entfolgen
 FollowOnTwitchToo = Auch auf Twitch folgen
 UnfollowOnTwitch = Auf Twitch entfolgen
 AdSkipping = ÜBERSPRINGT WERBUNG
+AdBreakHeld = WERBEPAUSE, WARTET
 AdBlockOff = WERBEBLOCKER AUS
 AdDisabled = DEAKTIVIERT
 AdChecking = WIRD GEPRÜFT

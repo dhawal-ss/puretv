@@ -312,6 +312,20 @@ class AdBlockEngine(
     }
 
     /**
+     * The whole window is ad and no clean backup exists, so the player has nothing
+     * to show and the refresh is being held. The pill says so rather than staying
+     * "skipping" (or worse, "blocked") over a picture that is not moving.
+     */
+    fun reportAdBreakHeld(channel: String? = null) {
+        publish(AdBlockStatus.AD_BREAK_HELD, channel)
+    }
+
+    /** A held break ended with content to play, with the ad segments cut out of it. */
+    fun reportSkippingAds(channel: String? = null) {
+        publish(AdBlockStatus.AD_FILTERED, channel)
+    }
+
+    /**
      * Called by the transport layer (e.g. `LocalStreamProxy`) when stream
      * resolution fails BEFORE [resolveCleanStream] can run — typically the GQL
      * playback-token mint threw (a banned/renamed channel, or Twitch changing
@@ -397,6 +411,9 @@ enum class AdBlockStatus {
     UNKNOWN,
     AD_BLOCKED,
     AD_FILTERED,
+
+    /** An all-ad window with no clean backup: the picture waits for the break to end. */
+    AD_BREAK_HELD,
     AD_BLOCK_OFF,
     DISABLED,
 }

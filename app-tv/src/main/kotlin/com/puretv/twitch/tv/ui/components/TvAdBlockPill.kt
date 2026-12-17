@@ -60,6 +60,7 @@ fun TvAdBlockPill(status: AdBlockStatus, modifier: Modifier = Modifier) {
         val label = when (status) {
             AdBlockStatus.AD_BLOCKED -> tr(Str.AdBlocked)
             AdBlockStatus.AD_FILTERED -> tr(Str.AdSkipping)
+            AdBlockStatus.AD_BREAK_HELD -> tr(Str.AdBreakHeld)
             AdBlockStatus.AD_BLOCK_OFF -> tr(Str.AdBlockOff)
             AdBlockStatus.DISABLED -> tr(Str.AdBlockOff)
             AdBlockStatus.UNKNOWN -> ""

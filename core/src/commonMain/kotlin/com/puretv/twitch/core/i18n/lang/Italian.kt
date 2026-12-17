@@ -408,6 +408,7 @@ Unfollow = Smetti di seguire
 FollowOnTwitchToo = Segui anche su Twitch
 UnfollowOnTwitch = Smetti di seguire su Twitch
 AdSkipping = SALTO PUBBLICITÀ
+AdBreakHeld = PAUSA PUBBLICITARIA, ATTESA
 AdBlockOff = BLOCCO DISATTIVATO
 AdDisabled = DISATTIVATO
 AdChecking = VERIFICA

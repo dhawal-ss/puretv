@@ -445,6 +445,7 @@ enum class Str(val en: String, val plural: Boolean = false) {
     FollowOnTwitchToo("Follow on Twitch too"),
     UnfollowOnTwitch("Unfollow on Twitch"),
     AdSkipping("SKIPPING AD"),
+    AdBreakHeld("AD BREAK, WAITING"),
     AdBlockOff("AD BLOCK OFF"),
     AdDisabled("DISABLED"),
     AdChecking("CHECKING"),
