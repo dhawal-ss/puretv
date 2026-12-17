@@ -1,5 +1,7 @@
 package com.puretv.twitch.core.vod
 
+import com.puretv.twitch.core.i18n.AppLanguage
+import com.puretv.twitch.core.i18n.L10n
 import com.puretv.twitch.core.stream.GqlPlaybackTokenException
 import com.puretv.twitch.core.stream.GqlVideoMissingException
 import com.puretv.twitch.core.stream.TwitchGqlClient
@@ -112,6 +114,23 @@ class VodFailuresTest {
         assertFalse(VodFailures.isConfirmedGone(UsherPlaylistException("usher 503", status = 503, body = "")))
         assertFalse(VodFailures.isConfirmedGone(UsherPlaylistException("usher 403", status = 403, body = "vod_manifest_restricted")))
         assertFalse(VodFailures.isConfirmedGone(null))
+    }
+
+    @Test
+    fun aLanguageChangeMidCheckStillRecognisesADeletion() {
+        // Every read of the language flips it, so any comparison of two translated
+        // strings would compare English with German and miss.
+        var flip = false
+        L10n.install { flip = !flip; if (flip) AppLanguage.ENGLISH else AppLanguage.GERMAN }
+        try {
+            val gone = UsherPlaylistException("usher 404", status = 404, body = "vod does not exist")
+            val restricted = UsherPlaylistException("usher 403", status = 403, body = "vod_manifest_restricted")
+            assertTrue(VodFailures.isConfirmedGone(gone))
+            assertTrue(VodFailures.isPermanent(gone))
+            assertTrue(VodFailures.isPermanent(restricted))
+        } finally {
+            L10n.install { AppLanguage.ENGLISH }
+        }
     }
 
     @Test
