@@ -414,8 +414,17 @@ class BrowseViewModel(
      * keeps what is already shown and stops asking; the screen's Retry starts over.
      */
     fun loadMore() {
-        if (cursor == null || loadJob?.isActive == true) return
-        loadJob = scope.launch { nextPage() }
+        val shown = _state.value
+        if (cursor == null || shown.isLoading || shown.isLoadingMore) return
+        // The first page's job is still finishing for a moment after it shows that page: wait
+        // for it rather than drop the request (that dropped a scroll's "more" now and then).
+        val inFlight = loadJob?.takeIf { it.isActive }
+        // Marked now, so a second call before this one starts is ignored.
+        _state.update { it.copy(isLoadingMore = true) }
+        loadJob = scope.launch {
+            inFlight?.join()
+            if (cursor == null) _state.update { it.copy(isLoadingMore = false, canLoadMore = false) } else nextPage()
+        }
     }
 
     /** Shows the categories in [sort] order from now on, and remembers the choice. */
