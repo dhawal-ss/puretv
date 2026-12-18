@@ -197,6 +197,7 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
             overlayOpacity = state.settings.desktopChatOverlayOpacity,
             onOverlayOpacity = { v -> settingsStore.updateSettings { it.copy(desktopChatOverlayOpacity = v) } },
             onResetChatWidth = { settingsStore.updateSettings { it.copy(desktopChatWidthDp = ChatLayout.DEFAULT_W) } },
+            onChatWidth = { w -> settingsStore.updateSettings { it.copy(desktopChatWidthDp = w) } },
         )
         Spacer(Modifier.height(16.dp))
 
@@ -593,6 +594,7 @@ private fun ChatPanel(
     onShowNamePaints: (Boolean) -> Unit,
     chatWidthDp: Float,
     onResetChatWidth: () -> Unit,
+    onChatWidth: (Float) -> Unit,
     placement: ChatPlacement,
     onPlacement: (ChatPlacement) -> Unit,
     overlayOpacity: Float,
@@ -677,8 +679,16 @@ private fun ChatPanel(
                 label = tr(Str.SetChatWidth),
                 description = tr(Str.SetChatWidthHint),
             ) {
+                // Saved when the slider is let go (see the opacity slider above).
+                var shownWidth by remember(chatWidthDp) { mutableFloatStateOf(chatWidthDp) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("${chatWidthDp.roundToInt()} dp", style = PureTvType.data, color = c.onSurfaceVariant)
+                    Text("${shownWidth.roundToInt()} dp", style = PureTvType.data, color = c.onSurfaceVariant)
+                    ExpressiveSlider(
+                        value = ChatLayout.sliderFraction(shownWidth),
+                        onValueChange = { shownWidth = ChatLayout.widthForSlider(it) },
+                        onValueChangeFinished = { onChatWidth(shownWidth) },
+                        modifier = Modifier.width(200.dp),
+                    )
                     ExpressiveButton(
                         text = tr(Str.Reset),
                         onClick = onResetChatWidth,

@@ -33,7 +33,7 @@ enum class ChatPlacement(val key: String, private val labelKey: Str) {
  * as there is room it leaves the video at least [MIN_VIDEO_W].
  */
 object ChatLayout {
-    const val MIN_W = 260f
+    const val MIN_W = 200f
     const val MAX_W = 600f
 
     /** Twitch's own chat column; also what a double click on the handle goes back to. */
@@ -44,6 +44,15 @@ object ChatLayout {
 
     /** A drag that ends this close to [DEFAULT_W] lands on it, so the default is easy to find again. */
     const val SNAP_DP = 10f
+
+    /** Where [widthDp] sits on a slider from [MIN_W] (0) to [MAX_W] (1). */
+    fun sliderFraction(widthDp: Float): Float = ((widthDp - MIN_W) / (MAX_W - MIN_W)).coerceIn(0f, 1f)
+
+    /** The width for a slider at [fraction], whole dp, landing on [DEFAULT_W] when it is within [SNAP_DP]. */
+    fun widthForSlider(fraction: Float): Float {
+        val w = (MIN_W + fraction.coerceIn(0f, 1f) * (MAX_W - MIN_W)).let { kotlin.math.round(it) }
+        return if (kotlin.math.abs(w - DEFAULT_W) <= SNAP_DP) DEFAULT_W else w
+    }
 
     /** A saved width from a settings file, made safe: anything odd loads as the default. */
     fun sanitize(saved: Float): Float = if (saved.isFinite()) saved.coerceIn(MIN_W, MAX_W) else DEFAULT_W

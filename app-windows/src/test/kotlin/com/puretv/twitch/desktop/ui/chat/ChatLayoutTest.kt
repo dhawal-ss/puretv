@@ -32,7 +32,7 @@ class ChatLayoutTest {
 
     @Test fun dragsWidenAndNarrowWithinTheLimits() {
         assertEquals(360f, ChatLayout.dragTo(340f, 20f, maxDp = 600f))
-        assertEquals(ChatLayout.MIN_W, ChatLayout.dragTo(270f, -50f, maxDp = 600f))
+        assertEquals(ChatLayout.MIN_W, ChatLayout.dragTo(270f, -100f, maxDp = 600f))
         assertEquals(420f, ChatLayout.dragTo(410f, 50f, maxDp = 420f))
         // A window too narrow for the video's minimum still lets chat sit at its own.
         assertEquals(ChatLayout.MIN_W, ChatLayout.dragTo(300f, 50f, maxDp = 100f))
@@ -99,5 +99,31 @@ class ChatLayoutTest {
         assertEquals(ChatLayout.DEFAULT_W, ChatLayout.sanitize(Float.POSITIVE_INFINITY))
         assertEquals(ChatLayout.MAX_W, ChatLayout.sanitize(5000f))
         assertEquals(ChatLayout.MIN_W, ChatLayout.sanitize(10f))
+    }
+}
+
+class ChatLayoutSliderTest {
+    @Test fun theNarrowestChatIsAboutTwoHundredDp() {
+        assertEquals(200f, ChatLayout.MIN_W)
+    }
+
+    @Test fun theSliderEndsAreTheMinimumAndMaximum() {
+        assertEquals(ChatLayout.MIN_W, ChatLayout.widthForSlider(0f))
+        assertEquals(ChatLayout.MAX_W, ChatLayout.widthForSlider(1f))
+        assertEquals(0f, ChatLayout.sliderFraction(ChatLayout.MIN_W))
+        assertEquals(1f, ChatLayout.sliderFraction(ChatLayout.MAX_W))
+    }
+
+    @Test fun nearTheDefaultTheSliderLandsOnIt() {
+        assertEquals(ChatLayout.DEFAULT_W, ChatLayout.widthForSlider(ChatLayout.sliderFraction(ChatLayout.DEFAULT_W + 6f)))
+    }
+
+    @Test fun aSavedWidthRoundTripsThroughTheSlider() {
+        assertEquals(450f, ChatLayout.widthForSlider(ChatLayout.sliderFraction(450f)))
+    }
+
+    @Test fun outOfRangeFractionsAreHeld() {
+        assertEquals(ChatLayout.MIN_W, ChatLayout.widthForSlider(-3f))
+        assertEquals(ChatLayout.MAX_W, ChatLayout.widthForSlider(9f))
     }
 }
