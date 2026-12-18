@@ -411,6 +411,7 @@ UnfollowOnTwitch = Ne plus suivre sur Twitch
 AdSkipping = PUB SAUTÉE
 AdBreakHeld = PUB EN COURS, ATTENTE
 AdBreakHeldCountdown = PUB EN COURS, ENCORE {time}
+AdBreakCardBody = PureTV attend la fin d'une pause publicitaire et l'ignore. L'image revient quand elle est terminée.
 ReplyOriginalGone = Ce message n'est plus dans le chat
 SetCompat = Compatibilité
 SetCompatHint = Pour les logiciels de surcouche et de capture (surcouche NVIDIA, Discord, Steam, enregistreurs). Si l'image clignote ou si la fenêtre saccade quand l'un d'eux est actif, essayez ces options. Chacune s'applique après un redémarrage.

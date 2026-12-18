@@ -52,6 +52,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindow
+import com.puretv.twitch.core.adblock.AdBlockStatus
+import com.puretv.twitch.core.adblock.AdPodTiming
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import com.puretv.twitch.core.i18n.Str
 import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.platform.WindowTransitions
@@ -324,6 +329,9 @@ fun BoxScope.PlayerOverlayContent(
     onHold: (Boolean) -> Unit,
     onToggleFullscreen: () -> Unit,
     onVideoPress: () -> Boolean = { false },
+    /** The ad blocker is holding the picture for a break nothing can fill: a card says so, with a countdown when the end is known. */
+    adBlockStatus: AdBlockStatus = AdBlockStatus.UNKNOWN,
+    adBreakEndsAtMs: Long? = null,
     /** The mouse wheel over the video, one call per notch: true for up (louder). Null leaves the wheel alone. */
     onWheel: ((up: Boolean) -> Unit)? = null,
     topBar: @Composable () -> Unit,
@@ -385,6 +393,7 @@ fun BoxScope.PlayerOverlayContent(
             },
     )
 
+    AdBreakCard(held = adBlockStatus == AdBlockStatus.AD_BREAK_HELD, endsAtMs = adBreakEndsAtMs, modifier = Modifier.align(Alignment.Center))
     BufferingSpinner(buffering = buffering, modifier = Modifier.align(Alignment.Center))
 
     if (!floating) {
@@ -461,5 +470,43 @@ private fun BufferingSpinner(buffering: Boolean, modifier: Modifier) {
         ) {
             CircularProgressIndicator(color = PureTvTheme.colors.primary, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
         }
+    }
+}
+
+/**
+ * Over the video while the ad blocker holds the picture for an ad break that no clean session
+ * can fill: what is going on, and how long is left when the playlist says. Without it the
+ * picture just stops, which is what a viewer reads as a broken stream.
+ */
+@Composable
+private fun AdBreakCard(held: Boolean, endsAtMs: Long?, modifier: Modifier) {
+    if (!held) return
+    val c = PureTvTheme.colors
+    val now by produceState(System.currentTimeMillis(), endsAtMs) {
+        while (endsAtMs != null && value < endsAtMs) {
+            delay(1_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    androidx.compose.foundation.layout.Column(
+        modifier
+            .clip(PureTvTheme.shapes.mdShape)
+            .background(Color.Black.copy(alpha = 0.72f))
+            .padding(horizontal = 24.dp, vertical = 18.dp)
+            .widthIn(max = 420.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+    ) {
+        androidx.compose.material3.Text(
+            AdPodTiming.heldLabel(endsAtMs, now),
+            style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+            color = c.onSurface,
+        )
+        androidx.compose.material3.Text(
+            tr(Str.AdBreakCardBody),
+            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+            color = c.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }

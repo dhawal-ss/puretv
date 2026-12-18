@@ -411,6 +411,7 @@ UnfollowOnTwitch = Auf Twitch entfolgen
 AdSkipping = ÜBERSPRINGT WERBUNG
 AdBreakHeld = WERBEPAUSE, WARTET
 AdBreakHeldCountdown = WERBEPAUSE, NOCH {time}
+AdBreakCardBody = PureTV wartet eine Werbepause ab und überspringt sie. Das Bild kommt zurück, sobald sie vorbei ist.
 ReplyOriginalGone = Diese Nachricht ist nicht mehr im Chat
 SetCompat = Kompatibilität
 SetCompatHint = Für Overlay- und Aufnahmesoftware (NVIDIA-Overlay, Discord, Steam, Spielrekorder). Wenn das Bild flackert oder das Fenster ruckelt, solange eine davon läuft, probiere diese Optionen. Jede gilt nach einem Neustart.

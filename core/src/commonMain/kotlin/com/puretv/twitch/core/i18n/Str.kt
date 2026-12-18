@@ -448,6 +448,7 @@ enum class Str(val en: String, val plural: Boolean = false) {
     AdSkipping("SKIPPING AD"),
     AdBreakHeld("AD BREAK, WAITING"),
     AdBreakHeldCountdown("AD BREAK, {time} LEFT"),
+    AdBreakCardBody("PureTV is waiting out an ad break and skipping it. The picture comes back when it is over."),
     ReplyOriginalGone("That message is no longer in chat"),
     SetCompat("Compatibility"),
     SetCompatHint("For overlay and capture software (the NVIDIA overlay, Discord, Steam, game recorders). If the picture flickers or the window stutters while one is on, try these. Each applies after a restart."),

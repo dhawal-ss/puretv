@@ -854,6 +854,8 @@ private fun StreamScreen(
                 controlsVisible = controlsVisible,
                 buffering = overlayBuffering,
                 isPlaying = playerStatus.isPlaying,
+                adBlockStatus = state.adBlockStatus,
+                adBreakEndsAtMs = state.adBreakEndsAtMs,
                 onActivity = { if (immersive) resetControls() },
                 onHold = { held ->
                     barsHovered = held

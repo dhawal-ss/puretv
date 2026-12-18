@@ -411,6 +411,7 @@ UnfollowOnTwitch = Dejar de seguir en Twitch
 AdSkipping = SALTANDO ANUNCIO
 AdBreakHeld = PAUSA DE ANUNCIOS, ESPERANDO
 AdBreakHeldCountdown = PAUSA DE ANUNCIOS, QUEDAN {time}
+AdBreakCardBody = PureTV espera a que termine una pausa de anuncios y la salta. La imagen vuelve cuando acabe.
 ReplyOriginalGone = Ese mensaje ya no está en el chat
 SetCompat = Compatibilidad
 SetCompatHint = Para software de superposición y de captura (overlay de NVIDIA, Discord, Steam, grabadores de juegos). Si la imagen parpadea o la ventana va a tirones mientras uno está activo, prueba estas opciones. Cada una se aplica tras reiniciar.

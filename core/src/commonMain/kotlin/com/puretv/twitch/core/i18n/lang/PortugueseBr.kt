@@ -411,6 +411,7 @@ UnfollowOnTwitch = Deixar de seguir na Twitch
 AdSkipping = PULANDO ANÚNCIO
 AdBreakHeld = INTERVALO DE ANÚNCIOS, AGUARDANDO
 AdBreakHeldCountdown = INTERVALO DE ANÚNCIOS, FALTAM {time}
+AdBreakCardBody = O PureTV está aguardando o fim de um intervalo de anúncios e vai pulá-lo. A imagem volta quando ele acabar.
 ReplyOriginalGone = Essa mensagem não está mais no chat
 SetCompat = Compatibilidade
 SetCompatHint = Para programas de sobreposição e de captura (overlay da NVIDIA, Discord, Steam, gravadores de jogo). Se a imagem piscar ou a janela travar enquanto um deles estiver ativo, tente estas opções. Cada uma vale após reiniciar.
