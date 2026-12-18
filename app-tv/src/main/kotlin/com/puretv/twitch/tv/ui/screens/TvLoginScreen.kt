@@ -166,6 +166,20 @@ fun TvLoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit, viewModel: LoginVi
                             Text(text = error, style = MaterialTheme.typography.bodySmall, color = c.onErrorContainer)
                         }
                     }
+                    // A TV has no clipboard worth using, so the details a bug report needs (what
+                    // Twitch answered, never a code or token) are shown, small, for a photo.
+                    state.failure?.let { failure ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = listOfNotNull(
+                                failure.problem.name,
+                                failure.status?.let { "Twitch $it" },
+                                failure.twitchMessage?.takeIf { it.isNotBlank() },
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.onSurfaceVariant,
+                        )
+                    }
 
                     Spacer(Modifier.height(20.dp))
                     TvExpressiveButton(
