@@ -65,3 +65,26 @@ three engines and needs a leaked-ad sample to tune against, so it is not started
   one worth trying, with the owner's say-so.
 - A signed, fetched ad-rules config for repair without a release: a design question (who
   signs, where it is hosted, what it may change), not started.
+
+## Live measurements (2026-12-18)
+
+`LiveSoakTest` (opt-in, `-Dpuretv.soak=1`; see the class comment) opens real channels signed
+out the way the apps do and runs every playlist refresh through the shipped cleaner. Four runs,
+about 2.5 hours in all on 8 to 9 channels each:
+
+- No ad segment reached the player in any run. (The checker once reported two: a one
+  millisecond rounding at the end of a break, fixed in the checker and kept as a test.)
+- Entry probe, 57 opens per player type, ad in the first window: `embed` 0, `frontpage` 0,
+  `popout` 1, `site` 27.
+- Breaks a cached backup could fill: 41 of 41 in the baseline run, no stall.
+- Breaks every cached session was in: a fresh session opened mid-break (see
+  `BackupStreamResolver.rescue`) filled them within one or two refreshes in most cases.
+- Breaks that reached every session, fresh ones included (seen on two large channels, up to
+  three minutes, declared by the break itself): nothing on the device can fill these. The
+  picture waits, and the pill and a card over the video count down to the break's end.
+- fMP4 channels (init segments via `#EXT-X-MAP`): a backup switch used to drop the init segment
+  and an announced ad kept its own; both fixed (`HlsTimelineNormalizer`, `ManifestRewriter`).
+- Capped player types (`thunderdome`, `autoplay`, `picture-by-picture`) carried the ad during
+  the breaks every full-quality session was in, so they are no bridge.
+
+Real captures (redacted) are fixtures under `core/src/desktopTest/resources/adblock/live`.
