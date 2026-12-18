@@ -2049,7 +2049,7 @@ internal fun ChatInputBar(
         if (word.isEmpty()) {
             emptyList()
         } else {
-            composerSuggestions(word, emotes, chatterSource?.let { recentChatters(it, selfLogin) }.orEmpty())
+            composerSuggestions(word, emotes.filter { !it.locked }, chatterSource?.let { recentChatters(it, selfLogin) }.orEmpty())
         }
     }
 

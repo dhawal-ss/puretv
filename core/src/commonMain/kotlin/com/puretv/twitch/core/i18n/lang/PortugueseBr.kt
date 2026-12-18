@@ -410,6 +410,7 @@ UnfollowOnTwitch = Deixar de seguir na Twitch
 AdSkipping = PULANDO ANÚNCIO
 AdBreakHeld = INTERVALO DE ANÚNCIOS, AGUARDANDO
 ReplyOriginalGone = Essa mensagem não está mais no chat
+EmoteLocked = {emote} ainda não está liberado para você
 MilestoneReward = +{points} pontos do canal
 ChatAppearance = Aparência do chat
 ChatAppearanceColour = Cor do nome

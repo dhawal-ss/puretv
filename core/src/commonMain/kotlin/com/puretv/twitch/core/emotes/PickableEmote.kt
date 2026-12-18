@@ -13,6 +13,12 @@ data class PickableEmote(
     val animated: Boolean,
     val source: EmoteSource,
     val staticUrl: String? = null,
+    /**
+     * A channel emote the viewer cannot use (not subscribed, not enough bits, and so on):
+     * Twitch lists it in the channel's set, but a message with it renders as plain text.
+     * Only set when the viewer's own emotes are known, so it never hides a usable one.
+     */
+    val locked: Boolean = false,
 )
 
 private fun sourceFor(e: ChannelEmote, twitchSource: EmoteSource): EmoteSource = when (e.provider) {
@@ -23,7 +29,7 @@ private fun sourceFor(e: ChannelEmote, twitchSource: EmoteSource): EmoteSource =
 }
 
 /**
- * Stable order: channel Twitch, the viewer's own Twitch emotes ([twitchUser], see
+ * Stable order: channel Twitch (the ones the viewer can use first, then the locked ones), the viewer's own Twitch emotes ([twitchUser], see
  * [UserEmoteRepository]), channel third-party, Twitch globals, global third-party.
  * De-dupe by code (first wins, case-insensitive). Blank codes skipped.
  */
@@ -40,11 +46,17 @@ fun buildPickableEmotes(
         thirdPartyChannel.map { it to EmoteSource.TWITCH_GLOBAL } +
         twitchGlobal.map { it to EmoteSource.TWITCH_GLOBAL } +
         thirdPartyGlobal.map { it to EmoteSource.TWITCH_GLOBAL }
+    // Known only once the viewer's own emotes have loaded; before that nothing is called locked.
+    val ownedIds = twitchUser.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { it.id }
     val seen = HashSet<String>()
     val out = ArrayList<PickableEmote>()
     for ((e, twitchSource) in ordered) {
         if (e.name.isBlank() || !seen.add(e.name.lowercase())) continue
-        out += PickableEmote(e.name, e.url, e.animated, sourceFor(e, twitchSource), e.staticUrl)
+        val locked = twitchSource == EmoteSource.TWITCH_CHANNEL && e.provider == EmoteProvider.TWITCH &&
+            ownedIds != null && e.id !in ownedIds
+        out += PickableEmote(e.name, e.url, e.animated, sourceFor(e, twitchSource), e.staticUrl, locked)
     }
-    return out
+    // The channel's emotes the viewer can use come before the ones locked to them.
+    val (channel, rest) = out.partition { it.source == EmoteSource.TWITCH_CHANNEL }
+    return channel.filter { !it.locked } + channel.filter { it.locked } + rest
 }

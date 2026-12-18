@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -78,6 +79,7 @@ fun EmotePickerPanel(
     val c = PureTvTheme.colors
     val shapes = PureTvTheme.shapes
     var query by remember { mutableStateOf("") }
+    var lockedNote by remember { mutableStateOf<String?>(null) }
     // A closed picker takes its focus with it without a final focus event.
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onSearchFocusChanged(false) } }
     val filtered = remember(query, emotes) {
@@ -152,9 +154,10 @@ fun EmotePickerPanel(
             )
         }
         // A provider that is down is said so, instead of leaving its section missing.
-        if (notice != null) {
+        val shownNotice = lockedNote ?: notice
+        if (shownNotice != null) {
             Text(
-                notice,
+                shownNotice,
                 color = c.onSurfaceVariant,
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 8.dp),
@@ -192,7 +195,14 @@ fun EmotePickerPanel(
                         )
                     }
                     items(group, key = { it.source.name + ":" + it.code }) { emote ->
-                        EmoteTile(emote, onPick)
+                        EmoteTile(emote) { picked ->
+                            if (picked.locked) {
+                                lockedNote = tr(Str.EmoteLocked, "emote" to picked.code)
+                            } else {
+                                lockedNote = null
+                                onPick(picked)
+                            }
+                        }
                     }
                 }
             }
@@ -208,6 +218,7 @@ private fun EmoteTile(emote: PickableEmote, onPick: (PickableEmote) -> Unit) {
     Box(
         modifier = Modifier
             .size(34.dp)
+            .alpha(if (emote.locked) 0.35f else 1f)
             .expressiveClickable(
                 interaction = interaction,
                 onClick = { onPick(emote) },

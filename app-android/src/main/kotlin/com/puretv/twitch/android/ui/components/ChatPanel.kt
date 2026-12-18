@@ -311,7 +311,7 @@ fun ChatPanel(
         if (word.isEmpty()) {
             emptyList()
         } else {
-            composerSuggestions(word, pickableEmotes, chatterSource?.let { recentChatters(it, selfLogin) }.orEmpty())
+            composerSuggestions(word, pickableEmotes.filter { !it.locked }, chatterSource?.let { recentChatters(it, selfLogin) }.orEmpty())
         }
     }
 
@@ -1051,6 +1051,7 @@ private fun EmotePicker(
     val c = PureTvTheme.colors
     val keyboard = LocalSoftwareKeyboardController.current
     var query by remember { mutableStateOf("") }
+    var lockedNote by remember { mutableStateOf<String?>(null) }
     val grouped = remember(query, emotes) {
         val q = query.trim()
         val filtered = if (q.isEmpty()) emotes else emotes.filter { it.code.contains(q, ignoreCase = true) }
@@ -1097,9 +1098,9 @@ private fun EmotePicker(
                 )
             }
         }
-        if (notice != null) {
+        (lockedNote ?: notice)?.let { shownNotice ->
             Text(
-                notice,
+                shownNotice,
                 color = c.onSurfaceVariant,
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.padding(start = 6.dp, top = 6.dp),
@@ -1140,7 +1141,15 @@ private fun EmotePicker(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(PureTvTheme.shapes.smShape)
-                                .clickable { onPick(emote.code) }
+                                .alpha(if (emote.locked) 0.35f else 1f)
+                                .clickable {
+                                    if (emote.locked) {
+                                        lockedNote = tr(Str.EmoteLocked, "emote" to emote.code)
+                                    } else {
+                                        lockedNote = null
+                                        onPick(emote.code)
+                                    }
+                                }
                                 .padding(4.dp),
                         )
                     }

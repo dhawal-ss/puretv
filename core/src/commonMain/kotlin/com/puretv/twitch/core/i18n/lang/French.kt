@@ -410,6 +410,7 @@ UnfollowOnTwitch = Ne plus suivre sur Twitch
 AdSkipping = PUB SAUTÉE
 AdBreakHeld = PUB EN COURS, ATTENTE
 ReplyOriginalGone = Ce message n'est plus dans le chat
+EmoteLocked = {emote} n'est pas encore débloqué pour vous
 MilestoneReward = +{points} points de chaîne
 ChatAppearance = Apparence du chat
 ChatAppearanceColour = Couleur du pseudo

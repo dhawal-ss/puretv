@@ -62,4 +62,37 @@ class PickableEmoteTest {
         )
         assertEquals(listOf("Keep"), result.map { it.code })
     }
+
+    private fun ownEmote(name: String) = emote(name, EmoteProvider.TWITCH)
+
+    @Test fun aChannelEmoteTheViewerDoesNotOwnIsLockedAndSortedAfterTheOnesTheyCanUse() {
+        val result = buildPickableEmotes(
+            twitchChannel = listOf(emote("Locked1", EmoteProvider.TWITCH), emote("Mine", EmoteProvider.TWITCH), emote("Locked2", EmoteProvider.TWITCH)),
+            thirdPartyChannel = emptyList(),
+            twitchGlobal = listOf(emote("GlobT", EmoteProvider.TWITCH)),
+            thirdPartyGlobal = emptyList(),
+            twitchUser = listOf(ownEmote("Mine")),
+        )
+        assertEquals(listOf("Mine", "Locked1", "Locked2", "GlobT"), result.map { it.code })
+        assertEquals(listOf(false, true, true, false), result.map { it.locked })
+    }
+
+    @Test fun nothingIsLockedUntilTheViewersOwnEmotesAreKnown() {
+        val result = buildPickableEmotes(
+            twitchChannel = listOf(emote("Sub1", EmoteProvider.TWITCH)),
+            thirdPartyChannel = emptyList(), twitchGlobal = emptyList(), thirdPartyGlobal = emptyList(),
+        )
+        assertEquals(listOf(false), result.map { it.locked })
+    }
+
+    @Test fun thirdPartyAndGlobalEmotesAreNeverLocked() {
+        val result = buildPickableEmotes(
+            twitchChannel = emptyList(),
+            thirdPartyChannel = listOf(emote("Bttv", EmoteProvider.BTTV)),
+            twitchGlobal = listOf(emote("Kappa", EmoteProvider.TWITCH)),
+            thirdPartyGlobal = listOf(emote("Seven", EmoteProvider.SEVENTV)),
+            twitchUser = listOf(ownEmote("Other")),
+        )
+        assertEquals(listOf(false, false, false, false), result.map { it.locked })
+    }
 }

@@ -447,6 +447,7 @@ enum class Str(val en: String, val plural: Boolean = false) {
     AdSkipping("SKIPPING AD"),
     AdBreakHeld("AD BREAK, WAITING"),
     ReplyOriginalGone("That message is no longer in chat"),
+    EmoteLocked("{emote} is not unlocked for you yet"),
     MilestoneReward("+{points} channel points"),
     ChatAppearance("Chat appearance"),
     ChatAppearanceColour("Name colour"),
