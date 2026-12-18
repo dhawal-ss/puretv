@@ -101,6 +101,9 @@ interface DesktopPlayer {
      */
     fun setAudioLevelling(level: AudioLevelling?) {}
 
+    /** Tells the engine the current volume again: the volume boost (Settings) changed. Default no-op. */
+    fun reapplyVolume() {}
+
     /**
      * What NVIDIA RTX Video is doing for this player's video (see [RtxVideoChoice]).
      * Stays at its default, everything off, for players that never use it.

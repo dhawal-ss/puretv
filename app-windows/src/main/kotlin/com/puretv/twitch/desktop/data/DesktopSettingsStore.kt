@@ -210,7 +210,7 @@ class DesktopSettingsStore(
         // Browse order (1.17.0). Missing from older files, which then load most viewers first.
         val browseSort: String = "viewers",
         // NVIDIA RTX Video. Missing from older files, which then load with Super
-        // Resolution on and HDR off (see AppSettings).
+        // Resolution and HDR off (see AppSettings). A file saved before this keeps its own value.
         val audioBoostPercent: Int = 100,
         val rtxSuperResolution: Boolean = false,
         val rtxHdr: Boolean = false,

@@ -537,6 +537,11 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
         withCtx { l, c -> runCatching { l.mpv_set_property_string(c, "volume", engineVolume(next.volume).toString()) }; Unit }
     }
 
+    override fun reapplyVolume() {
+        val s = _status.value
+        withCtx { l, c -> runCatching { l.mpv_set_property_string(c, "volume", engineVolume(s.volume).toString()) }; Unit }
+    }
+
     override fun toggleMute() {
         val next = applyMuteToggle(VolumeState(_status.value.volume, _status.value.isMuted, preMuteVolume))
         preMuteVolume = next.preMute

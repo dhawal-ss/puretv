@@ -93,6 +93,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -237,6 +238,15 @@ fun main(args: Array<String>) {
                 // would not reach otherwise. A VLC main player already on it ignores this.
                 playerProvider.ifCreated { runCatching { it.setAudioLevelling(level) } }
             }
+    }
+    // The volume boost applies at once to the main player (mpv only reads it when the
+    // volume is set). Other VLC players pick it up at their next audio check, a few seconds.
+    backgroundScope.launch {
+        settingsStore.settings
+            .map { it.audioBoostPercent }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect { playerProvider.ifCreated { runCatching { it.reapplyVolume() } } }
     }
     Runtime.getRuntime().addShutdownHook(Thread {
         // The stores now persist off the UI thread via a conflated async writer; flush

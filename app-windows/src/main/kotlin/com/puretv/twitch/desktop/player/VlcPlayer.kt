@@ -599,6 +599,10 @@ class VlcPlayer(
     }
 
     /** Toggles mute, remembering the pre-mute level so unmute restores it. */
+    override fun reapplyVolume() {
+        mediaPlayer?.let { syncAudioLater(it) }
+    }
+
     override fun toggleMute() = synchronized(audioLock) {
         val mp = mediaPlayer ?: return@synchronized
         val next = applyMuteToggle(VolumeState(_status.value.volume, _status.value.isMuted, preMuteVolume))

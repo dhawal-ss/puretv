@@ -111,6 +111,7 @@ class ReleasablePlayer(private val inner: DesktopPlayer) : DesktopPlayer {
     override fun renderStatsOverlay(show: Boolean) { if (!gone.get()) inner.renderStatsOverlay(show) }
     override fun setUpscaling(mode: UpscalingMode) { if (!gone.get()) inner.setUpscaling(mode) }
     override fun setAudioLevelling(level: AudioLevelling?) { if (!gone.get()) inner.setAudioLevelling(level) }
+    override fun reapplyVolume() { if (!gone.get()) inner.reapplyVolume() }
     override val videoOutputs get() = inner.videoOutputs
     override val rtxStatus get() = inner.rtxStatus
     override val supportsRtxVideo: Boolean get() = inner.supportsRtxVideo
