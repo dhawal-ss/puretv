@@ -501,6 +501,26 @@ class TwitchApiClient(
             buildJsonObject { put("message", message) },
         )
 
+    /**
+     * GET /users/blocks: the logins [userId] has blocked, all pages (at most [MAX_BLOCKED_PAGES]
+     * of 100). Needs `user:read:blocked_users`; without it Helix answers 401 "Missing scope",
+     * thrown as is so the caller can leave the list as it was.
+     */
+    suspend fun getBlockedLogins(userId: String): List<String> {
+        val logins = LinkedHashSet<String>()
+        var cursor: String? = null
+        var pages = 0
+        do {
+            val page: HelixPagedEnvelope<BlockedUserDto> = get(
+                "/users/blocks",
+                mapOf("broadcaster_id" to userId, "first" to "100", "after" to cursor),
+            )
+            page.data.forEach { if (it.user_login.isNotBlank()) logins += it.user_login.lowercase() }
+            cursor = page.pagination.cursor?.takeIf { it.isNotBlank() && page.data.isNotEmpty() }
+        } while (cursor != null && ++pages < MAX_BLOCKED_PAGES)
+        return logins.toList()
+    }
+
     /** PUT /users/blocks. Scope user:manage:blocked_users. */
     suspend fun blockUser(targetUserId: String) =
         helixSend(HttpMethod.Put, "/users/blocks", listOf("target_user_id" to targetUserId))
@@ -877,3 +897,14 @@ data class ChannelFollower(
     val user_login: String = "",
     val followed_at: String = "",
 )
+
+/** One entry of GET /users/blocks. */
+@Serializable
+data class BlockedUserDto(
+    val user_id: String = "",
+    val user_login: String = "",
+    val display_name: String = "",
+)
+
+/** Safety stop for [TwitchApiClient.getBlockedLogins]'s pagination (5,000 blocked accounts). */
+private const val MAX_BLOCKED_PAGES = 50

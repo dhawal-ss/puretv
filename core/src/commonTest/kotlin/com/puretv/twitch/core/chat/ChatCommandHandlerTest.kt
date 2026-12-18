@@ -220,6 +220,40 @@ class ChatCommandHandlerTest {
         assertEquals(ChatSendOutcome.ShowUser("bob"), h.handler.handle("/user Bob", room))
     }
 
+    @Test fun theBlockListFromTwitchBecomesTheHiddenList() = runTest {
+        val h = harness { request ->
+            assertEquals("42", request.url.parameters["broadcaster_id"])
+            respond("""{"data":[{"user_id":"1","user_login":"Troll","display_name":"Troll"},{"user_id":"2","user_login":"spam","display_name":"Spam"}],"pagination":{}}""", HttpStatusCode.OK, jsonHeaders)
+        }
+        h.handler.blocked.add("old-local")
+        assertTrue(h.handler.syncBlockedFromTwitch(nowMs = 1_000))
+        assertTrue(h.handler.blocked.contains("troll") && h.handler.blocked.contains("SPAM"))
+        assertFalse(h.handler.blocked.contains("old-local"))
+    }
+
+    @Test fun anOlderSignInWithoutTheScopeLeavesTheLocalListAlone() = runTest {
+        val h = harness(scopes = ALL_SCOPES - "user:read:blocked_users") { error("no block-list call expected") }
+        h.handler.blocked.add("mine")
+        assertFalse(h.handler.syncBlockedFromTwitch(nowMs = 1_000))
+        assertTrue(h.handler.blocked.contains("mine"))
+    }
+
+    @Test fun aFailedReadLeavesTheLocalListAlone() = runTest {
+        val h = harness { respond("""{"error":"Unauthorized","status":401,"message":"Missing scope"}""", HttpStatusCode.Unauthorized, jsonHeaders) }
+        h.handler.blocked.add("mine")
+        assertFalse(h.handler.syncBlockedFromTwitch(nowMs = 1_000))
+        assertTrue(h.handler.blocked.contains("mine"))
+    }
+
+    @Test fun theListIsReadAtMostOnceEveryTenMinutes() = runTest {
+        var calls = 0
+        val h = harness { calls++; respond("""{"data":[],"pagination":{}}""", HttpStatusCode.OK, jsonHeaders) }
+        assertTrue(h.handler.syncBlockedFromTwitch(nowMs = 1_000))
+        assertFalse(h.handler.syncBlockedFromTwitch(nowMs = 60_000))
+        assertTrue(h.handler.syncBlockedFromTwitch(nowMs = 700_000))
+        assertEquals(2, calls)
+    }
+
     private companion object {
         val ALL_SCOPES = com.puretv.twitch.core.api.TwitchConfig.SCOPES.split(' ')
     }

@@ -39,10 +39,14 @@ object TwitchConfig {
      * [TwitchApiClient.tokenInfo] or handles Helix's 401 "Missing scope" itself and
      * asks the viewer to sign out and back in.
      */
+    /** What chat and the follow list need and nothing else: the sign-in falls back to this when Twitch refuses the full list. */
+    const val BASE_SCOPES = "user:read:follows chat:read chat:edit user:read:emotes"
+
     const val SCOPES = "user:read:follows chat:read chat:edit " +
         "user:manage:whispers user:manage:blocked_users user:read:emotes " +
         "moderator:manage:banned_users moderator:manage:chat_messages moderator:manage:chat_settings " +
-        "user:manage:chat_color moderator:manage:announcements moderator:read:followers"
+        "user:manage:chat_color moderator:manage:announcements moderator:read:followers " +
+        "user:read:blocked_users"
 
     /**
      * Where a viewer types the device-flow code. Deliberately bare.

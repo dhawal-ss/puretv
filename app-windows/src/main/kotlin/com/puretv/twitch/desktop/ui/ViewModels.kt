@@ -9,6 +9,7 @@ import com.puretv.twitch.core.api.DeviceCodeResponse
 import com.puretv.twitch.core.api.SignInOutcome
 import com.puretv.twitch.core.api.SignInProblem
 import com.puretv.twitch.core.api.retryLookup
+import com.puretv.twitch.core.api.requestCodeWithScopeFallback
 import com.puretv.twitch.core.api.runDeviceSignIn
 import com.puretv.twitch.core.api.viewerMessage
 import com.puretv.twitch.core.api.TokenResponse
@@ -1003,6 +1004,8 @@ class StreamViewModel(
             // while a stream can stay open far longer.
             val loadHistory = settingsStore.settings.value.chatHistory
             chatCommands.blocked.ensureLoaded()
+            // Blocks made on twitch.tv count too (when the sign-in allows reading them).
+            scope.launch { runCatching { chatCommands.syncBlockedFromTwitch(System.currentTimeMillis()) } }
             chatClient.connect(channelLogin, saved?.accessToken, saved?.login, loadHistory) {
                 settingsStore.loadTokens()?.let { it.accessToken to it.login } ?: (null to null)
             }
@@ -1515,6 +1518,7 @@ class LoginViewModel(
         _state.update { it.copy(isAuthenticating = true, error = null, failure = null, userCode = null, verificationUri = null) }
 
         scope.launch {
+            var signInScopes = TwitchConfig.SCOPES
             val outcome = runDeviceSignIn(
                 onCode = { device ->
                     // The bare activate page, as on phone and TV (see TwitchConfig.ACTIVATE_URL).
@@ -1524,8 +1528,9 @@ class LoginViewModel(
                     val opened = oauthManager.openInBrowser(TwitchConfig.ACTIVATE_URL)
                     _state.update { it.copy(userCode = device.userCode, verificationUri = device.verificationUri, browserOpened = opened) }
                 },
-                requestCode = { DeviceAuth.requestDeviceCode(httpClient) },
-                poll = { code -> DeviceAuth.pollOnce(httpClient, code) },
+                // The full scope list, or only the base ones when Twitch refuses one of them; the polls name the same list.
+                requestCode = { requestCodeWithScopeFallback(request = { s -> DeviceAuth.requestDeviceCode(httpClient, scopes = s) }, onScopes = { signInScopes = it }) },
+                poll = { code -> DeviceAuth.pollOnce(httpClient, code, scopes = signInScopes) },
             )
             when (outcome) {
                 is SignInOutcome.Failed -> fail(outcome, outcome.viewerMessage())

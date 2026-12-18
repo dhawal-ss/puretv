@@ -47,6 +47,22 @@ class BlockedUsers(private val store: TextStore? = null) {
 
     suspend fun remove(login: String) = change { it - login.lowercase() }
 
+    /**
+     * Takes the viewer's block list from Twitch as the truth: blocks made on twitch.tv or in
+     * another app appear, and people unblocked there stop being hidden. Only call it with a
+     * list Twitch actually returned; on any failure the list stays as it was.
+     */
+    suspend fun replaceWith(fromTwitch: Collection<String>) {
+        lock.withLock {
+            loadLocked()
+            logins = fromTwitch.mapTo(LinkedHashSet()) { it.lowercase() }
+            runCatching { store?.write(FILE, json.encodeToString(serializer, logins.sorted())) }
+        }
+    }
+
+    /** How many chatters are blocked right now. */
+    val size: Int get() = logins.size
+
     private suspend fun change(edit: (Set<String>) -> Set<String>) {
         lock.withLock {
             // A /block typed before the saved list was read must not overwrite it.

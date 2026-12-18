@@ -29,6 +29,7 @@ import com.puretv.twitch.core.api.SignInOutcome
 import com.puretv.twitch.core.api.SignInProblem
 import com.puretv.twitch.core.api.TokenResponse
 import com.puretv.twitch.core.api.retryLookup
+import com.puretv.twitch.core.api.requestCodeWithScopeFallback
 import com.puretv.twitch.core.api.runDeviceSignIn
 import com.puretv.twitch.core.api.viewerMessage
 import com.puretv.twitch.core.api.TwitchApiClient
@@ -857,6 +858,7 @@ class StreamViewModel(
             selfLogin = username
             _state.update { it.copy(isLoggedIn = token != null, selfLogin = username) }
             chatCommands.blocked.ensureLoaded()
+            viewModelScope.launch { runCatching { chatCommands.syncBlockedFromTwitch(System.currentTimeMillis()) } }
             chatClient.connect(channelLogin, token, username, loadHistory = settings.chatHistory)
             // A busy chat arrives in batches (about ten a second), each applied in
             // one state update instead of one per message. Core's ChatTimeline holds
@@ -1432,10 +1434,12 @@ class LoginViewModel(
         if (loginJob?.isActive == true) return
         loginJob = viewModelScope.launch {
             _state.value = LoginUiState(isAuthenticating = true)
+            var signInScopes = TwitchConfig.SCOPES
             val outcome = runDeviceSignIn(
                 onCode = { device -> _state.update { it.copy(userCode = device.userCode, verificationUri = device.verificationUri) } },
-                requestCode = { DeviceAuth.requestDeviceCode(httpClient) },
-                poll = { code -> DeviceAuth.pollOnce(httpClient, code) },
+                // The full scope list, or only the base ones when Twitch refuses one of them; the polls name the same list.
+                requestCode = { requestCodeWithScopeFallback(request = { s -> DeviceAuth.requestDeviceCode(httpClient, scopes = s) }, onScopes = { signInScopes = it }) },
+                poll = { code -> DeviceAuth.pollOnce(httpClient, code, scopes = signInScopes) },
             )
             when (outcome) {
                 is SignInOutcome.Failed -> fail(outcome, outcome.viewerMessage())

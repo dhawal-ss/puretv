@@ -111,4 +111,15 @@ class BlockedChatTest {
         val again = BlockedUsers(store).apply { ensureLoaded() }
         assertTrue(again.contains("old") && again.contains("new"))
     }
+
+    @Test fun theListFromTwitchReplacesTheLocalOneAndSurvivesARestart() = runTest {
+        val store = MapStore()
+        val users = BlockedUsers(store).apply { ensureLoaded(); add("local-only") }
+        users.replaceWith(listOf("Troll", "spam"))
+        assertTrue(users.contains("troll") && users.contains("SPAM"))
+        assertFalse(users.contains("local-only"), "unblocked on twitch.tv: no longer hidden")
+        val reopened = BlockedUsers(store).apply { ensureLoaded() }
+        assertTrue(reopened.contains("troll") && reopened.contains("spam"))
+        assertEquals(2, reopened.size)
+    }
 }

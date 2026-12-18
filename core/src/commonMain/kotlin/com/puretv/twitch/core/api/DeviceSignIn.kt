@@ -123,3 +123,26 @@ suspend fun <T : Any> retryLookup(times: Int = 3, waitMs: Long = 1_500, block: s
     }
     return null
 }
+
+/**
+ * Asks for a device code with every scope PureTV uses ([TwitchConfig.SCOPES]); when Twitch
+ * refuses the request over a scope (the list is long, and one Twitch no longer offers would
+ * otherwise fail every sign-in), asks again with only the ones chat and follows need
+ * ([TwitchConfig.BASE_SCOPES]). The scopes that were used go to [onScopes], because the
+ * polls that follow must name the same list. A session with fewer scopes still works: each
+ * feature that needs another one says so and asks for a new sign-in.
+ */
+suspend fun requestCodeWithScopeFallback(
+    request: suspend (scopes: String) -> DeviceCodeResponse,
+    onScopes: (String) -> Unit,
+): DeviceCodeResponse {
+    onScopes(TwitchConfig.SCOPES)
+    try {
+        return request(TwitchConfig.SCOPES)
+    } catch (e: DeviceAuthException) {
+        val aboutScopes = e.problem == SignInProblem.REJECTED && e.twitchMessage?.contains("scope", ignoreCase = true) == true
+        if (!aboutScopes) throw e
+    }
+    onScopes(TwitchConfig.BASE_SCOPES)
+    return request(TwitchConfig.BASE_SCOPES)
+}

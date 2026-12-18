@@ -145,6 +145,44 @@ class DeviceSignInTest {
         assertTrue("chat:read, chat:edit" in text && "1.2.3" in text && "Android 14" in text)
         assertFalse("token" in text.lowercase().replace("tokens", ""), text)
     }
+
+    @Test fun aScopeRefusalFallsBackToTheBaseScopesAndRemembersThem() = runTest {
+        val asked = mutableListOf<String>()
+        var used = ""
+        val got = requestCodeWithScopeFallback(
+            request = { scopes ->
+                asked += scopes
+                if (scopes == TwitchConfig.SCOPES) throw DeviceAuthException(SignInProblem.REJECTED, 400, "invalid scope requested: moderator:read:followers")
+                code
+            },
+            onScopes = { used = it },
+        )
+        assertEquals(code, got)
+        assertEquals(listOf(TwitchConfig.SCOPES, TwitchConfig.BASE_SCOPES), asked)
+        assertEquals(TwitchConfig.BASE_SCOPES, used, "the polls must name the scopes that were requested")
+    }
+
+    @Test fun anyOtherRefusalIsNotRetried() = runTest {
+        var calls = 0
+        val e = kotlin.test.assertFailsWith<DeviceAuthException> {
+            requestCodeWithScopeFallback(
+                request = { calls++; throw DeviceAuthException(SignInProblem.REJECTED, 400, "invalid client") },
+                onScopes = {},
+            )
+        }
+        assertEquals(1, calls)
+        assertEquals(SignInProblem.REJECTED, e.problem)
+        var networkCalls = 0
+        kotlin.test.assertFailsWith<DeviceAuthException> {
+            requestCodeWithScopeFallback(request = { networkCalls++; throw DeviceAuthException(SignInProblem.NETWORK, null, "scope timeout") }, onScopes = {})
+        }
+        assertEquals(1, networkCalls)
+    }
+
+    @Test fun theBaseScopesAreASubsetOfTheFullList() {
+        val all = TwitchConfig.SCOPES.split(' ').toSet()
+        assertTrue(TwitchConfig.BASE_SCOPES.split(' ').all { it in all })
+    }
 }
 
 class RetryLookupTest {

@@ -48,6 +48,36 @@ class ChatCommandHandler(
     val blocked: BlockedUsers = BlockedUsers(),
 ) {
 
+    private var lastBlockedSyncMs = 0L
+
+    /**
+     * Reads the viewer's block list from Twitch (blocks made on twitch.tv count) when the sign-in
+     * allows it, and makes it the list chat hides. Quiet: a sign-in from before the scope existed,
+     * a signed-out viewer, or any failure leaves the local list as it was. At most once every
+     * [BLOCKED_SYNC_GAP_MS]. Returns true when the list was replaced.
+     */
+    suspend fun syncBlockedFromTwitch(nowMs: Long): Boolean {
+        if (!api.hasUserToken()) return false
+        if (lastBlockedSyncMs != 0L && nowMs - lastBlockedSyncMs < BLOCKED_SYNC_GAP_MS) return false
+        val token = api.tokenInfo() ?: return false
+        if (!token.has(BLOCKED_READ_SCOPE) || token.userId.isBlank()) return false
+        val remote = try {
+            api.getBlockedLogins(token.userId)
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return false
+        }
+        lastBlockedSyncMs = nowMs
+        blocked.replaceWith(remote)
+        return true
+    }
+
+    private companion object {
+        const val BLOCKED_READ_SCOPE = "user:read:blocked_users"
+        const val BLOCKED_SYNC_GAP_MS = 10 * 60_000L
+    }
+
     suspend fun handle(input: String, room: ChatCommandRoom): ChatSendOutcome =
         when (val parsed = parseChatInput(input)) {
             is ParsedChatInput.Message -> ChatSendOutcome.SendMessage(parsed.text, parsed.text)

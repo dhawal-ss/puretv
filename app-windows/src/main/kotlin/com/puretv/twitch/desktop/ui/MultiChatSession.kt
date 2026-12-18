@@ -229,6 +229,7 @@ class MultiChatSession(
                 // Each redial reads the sign-in again, so a refreshed token is picked up.
                 val loadHistory = settingsStore.settings.value.chatHistory
                 chatCommands.blocked.ensureLoaded()
+                launch { runCatching { chatCommands.syncBlockedFromTwitch(System.currentTimeMillis()) } }
                 chatClient.connect(login, saved?.accessToken, saved?.login, loadHistory) {
                     settingsStore.loadTokens()?.let { it.accessToken to it.login } ?: (null to null)
                 }
