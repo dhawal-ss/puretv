@@ -31,6 +31,18 @@ object AdMarkers {
      */
     val SIGNIFIERS: List<String> = listOf(SIGNIFIER, "#EXT-X-CUE-OUT")
 
+    /**
+     * What a `#EXT-X-DATERANGE` line says when it belongs to an ad: the `stitched` class
+     * ([SIGNIFIER]), or any range of Twitch's ad family (`twitch-ad…` classes, the
+     * `X-TV-TWITCH-AD-…` attributes it carries). The second is for a pod whose class was
+     * renamed but whose ad attributes were not, and for the quartile ranges inside a pod.
+     */
+    val DATERANGE_SIGNIFIERS: List<String> = listOf(SIGNIFIER, "twitch-ad")
+
+    /** True if [line] is a DATERANGE tag that marks an ad (see [DATERANGE_SIGNIFIERS]). */
+    fun isAdDateRange(line: String): Boolean =
+        line.startsWith("#EXT-X-DATERANGE") && DATERANGE_SIGNIFIERS.any { line.contains(it, ignoreCase = true) }
+
     /** What one segment's `#EXTINF` title says about it. */
     enum class Title { CONTENT, AD, UNKNOWN }
 
@@ -84,7 +96,8 @@ object AdMarkers {
 
     /** True if [playlist] carries an ad marker (a stitched DATERANGE or a CUE-OUT). */
     fun hasMarkers(playlist: String): Boolean =
-        SIGNIFIERS.any { playlist.contains(it, ignoreCase = true) }
+        SIGNIFIERS.any { playlist.contains(it, ignoreCase = true) } ||
+            playlist.lineSequence().any { isAdDateRange(it.trim()) }
 
     /** True if [playlist] (a media playlist) currently contains an ad pod, by marker or by segment title. */
     fun containsAds(playlist: String): Boolean =

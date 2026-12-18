@@ -98,7 +98,7 @@ class ManifestRewriter {
                     // content discontinuity.
                     cleaned += line
                 }
-                line.startsWith("#EXT-X-DATERANGE") && line.contains(AdMarkers.SIGNIFIER, ignoreCase = true) -> {
+                AdMarkers.isAdDateRange(line) -> {
                     // Match the SAME canonical `stitched` signifier the detector
                     // (AdMarkers) uses, not the narrower `stitched-ad` literal: if
                     // Twitch ever reformats the CLASS (it has before), the normal
@@ -257,7 +257,7 @@ class ManifestRewriter {
 
         /** Ad-insertion markers: dropped wherever they are, since the segments decide. */
         fun isAdMarker(line: String): Boolean =
-            (line.startsWith("#EXT-X-DATERANGE") && line.contains(AdMarkers.SIGNIFIER, ignoreCase = true)) ||
+            AdMarkers.isAdDateRange(line) ||
                 line.startsWith("#EXT-X-CUE-OUT") ||
                 line.startsWith("#EXT-X-CUE-IN")
 

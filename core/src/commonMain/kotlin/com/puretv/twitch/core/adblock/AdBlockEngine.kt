@@ -279,7 +279,7 @@ class AdBlockEngine(
             val line = raw.trim()
             when {
                 line.isEmpty() -> {}
-                line.startsWith("#EXT-X-DATERANGE") && line.contains(AdMarkers.SIGNIFIER, ignoreCase = true) ->
+                AdMarkers.isAdDateRange(line) ->
                     return sawLeadingSegment && sawBareDiscontinuity
                 line.startsWith("#EXT-X-CUE-OUT") ->
                     return sawLeadingSegment && sawBareDiscontinuity
