@@ -75,6 +75,7 @@ import com.puretv.twitch.core.adblock.AdSimulator
 import com.puretv.twitch.core.audio.AudioBoost
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.i18n.LanguageSetting
+import com.puretv.twitch.core.support.ProblemReport
 import com.puretv.twitch.core.i18n.Str
 import com.puretv.twitch.core.stream.DROPS_PAGE_URL
 import com.puretv.twitch.core.i18n.tr
@@ -210,6 +211,13 @@ fun SettingsScreen(onBack: () -> Unit) {
             onCheck = { updateManager.checkForUpdates(force = true) },
             onInstall = { info -> updateManager.downloadAndInstall(info) },
             onGrantConsent = { updateManager.openInstallSettings() },
+        )
+        Spacer(Modifier.height(16.dp))
+        ReportProblemPanel(
+            version = updateManager.currentVersionName,
+            settingsSummary = "low latency: ${state.settings.lowLatencyMode}, ad-block: ${state.settings.adBlockStrategy}, " +
+                "audio normalizer: ${state.settings.audioNormalizer}",
+            signedIn = state.isLoggedIn,
         )
         Spacer(Modifier.height(24.dp))
     }
@@ -1032,6 +1040,50 @@ private fun AboutPanel(
                 tr(Str.SideloadedDisclaimer),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+// ── Report a problem ─────────────────────────────────────────────────────────
+
+/**
+ * Copies what a bug report needs (version, Android version, device, a few settings; no
+ * account name, token or code) and opens a new GitHub issue with the short fields filled
+ * in. PureTV sends nothing itself.
+ */
+@Composable
+private fun ReportProblemPanel(version: String, settingsSummary: String, signedIn: Boolean) {
+    val c = PureTvTheme.colors
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    var done by remember { mutableStateOf(false) }
+    ExpressivePanel {
+        Column {
+            Text(tr(Str.SetReportProblem), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                tr(if (done) Str.SetReportProblemDone else Str.SetReportProblemHint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            ExpressiveButton(
+                text = tr(Str.SetReportProblem),
+                onClick = {
+                    val report = ProblemReport(
+                        app = "Android",
+                        version = version,
+                        platform = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), " +
+                            "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+                        engine = null,
+                        sections = listOf("Settings" to "signed in: ${if (signedIn) "yes" else "no"}\n$settingsSummary"),
+                    )
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(report.text()))
+                    runCatching { uriHandler.openUri(report.issueUrl()) }
+                    done = true
+                },
+                style = ExpressiveButtonStyle.Outlined,
             )
         }
     }

@@ -52,6 +52,7 @@ import androidx.compose.ui.window.isTraySupported
 import com.puretv.twitch.core.audio.AudioBoost
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.i18n.LanguageSetting
+import com.puretv.twitch.core.support.ProblemReport
 import com.puretv.twitch.core.i18n.Str
 import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.ChatTextSize
@@ -275,6 +276,25 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
                     ),
                 )
                 clipboard.setText(AnnotatedString(report))
+            },
+            onReportProblem = {
+                val details = Diagnostics.report(
+                    listOf(
+                        "App" to "PureTV ${updateManager.currentVersion}, player ${state.settings.playbackBackend}, " +
+                            "signed in: ${if (state.isLoggedIn) "yes" else "no"}",
+                        "Stream proxy" to runCatching { koin.get<LocalStreamProxy>().diagnosticsSummary() }
+                            .getOrDefault("(not started)"),
+                    ),
+                )
+                val report = ProblemReport(
+                    app = "Desktop",
+                    version = updateManager.currentVersion,
+                    platform = "${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")})",
+                    engine = state.settings.playbackBackend.toString(),
+                    sections = listOf("Details" to details),
+                )
+                clipboard.setText(AnnotatedString(report.text()))
+                openInBrowser(report.issueUrl())
             },
             updateState = updateState,
             onCheckForUpdates = { updateManager.checkForUpdates(force = true) },
@@ -1050,6 +1070,7 @@ private fun AccountPanel(isLoggedIn: Boolean, username: String?, onLogOut: () ->
 private fun AboutPanel(
     version: String,
     onCopyDiagnostics: () -> Unit,
+    onReportProblem: () -> Unit,
     updateState: UpdateState,
     onCheckForUpdates: () -> Unit,
     onDownloadAndInstall: (UpdateInfo) -> Unit,
@@ -1094,6 +1115,23 @@ private fun AboutPanel(
                     onClick = {
                         onCopyDiagnostics()
                         copied = true
+                    },
+                    style = ExpressiveButtonStyle.Outlined,
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            ExpressiveDivider()
+            Spacer(Modifier.height(20.dp))
+            var reported by remember { mutableStateOf(false) }
+            SettingsRow(
+                label = tr(Str.SetReportProblem),
+                description = tr(if (reported) Str.SetReportProblemDone else Str.SetReportProblemHint),
+            ) {
+                ExpressiveButton(
+                    text = tr(Str.SetReportProblem),
+                    onClick = {
+                        onReportProblem()
+                        reported = true
                     },
                     style = ExpressiveButtonStyle.Outlined,
                 )

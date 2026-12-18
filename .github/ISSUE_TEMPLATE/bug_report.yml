@@ -1,0 +1,47 @@
+name: Report a problem
+description: Something does not work, or works wrong
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. The fastest way is **Settings > Report a problem** in the app (desktop, Android and TV): it fills in the first four boxes for you and copies the details to paste into the last one. Nothing in them is a password, token or sign-in code.
+  - type: input
+    id: app
+    attributes:
+      label: App
+      description: Desktop, Android or TV
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: "1.19.0"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: System
+      description: Your operating system, or your phone or TV model with its Android version
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: Player
+      description: VLC or mpv on desktop; leave empty on Android and TV
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you saw instead. Which channel, if it is about one stream.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details from the app
+      description: Paste what Report a problem copied. If it is an ad break that got through, also attach the ad-break capture file the app saved (Settings > Ad-break capture).
+      render: text

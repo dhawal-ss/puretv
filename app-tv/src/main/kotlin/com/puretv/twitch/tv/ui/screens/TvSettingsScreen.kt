@@ -36,6 +36,8 @@ import com.puretv.twitch.core.adblock.AdBlockStrategy
 import com.puretv.twitch.core.audio.AudioBoost
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.i18n.LanguageSetting
+import com.puretv.twitch.core.support.ProblemReport
+import com.puretv.twitch.tv.ui.QrCode
 import com.puretv.twitch.core.i18n.Str
 import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.i18n.trn
@@ -215,6 +217,11 @@ fun TvSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinView
                 onInstall = { info -> updateManager.downloadAndInstall(info) },
                 onGrantConsent = { updateManager.openInstallSettings() },
             )
+        }
+        TvDivider()
+
+        TvPanel {
+            ReportProblemSection(version = updateManager.currentVersionName)
         }
     }
 }
@@ -823,6 +830,40 @@ private fun SoftwareUpdateSection(
             }
             TvUpdateState.Idle ->
                 TvExpressiveButton(text = tr(Str.SetCheckForUpdates), onClick = onCheck, style = TvButtonStyle.Outlined, icon = ExpressiveIcons.Refresh)
+        }
+    }
+}
+
+// ── Report a problem ─────────────────────────────────────────────────────
+
+/**
+ * A TV has no keyboard and no browser worth using, so the report is a QR: scanned with a
+ * phone it opens a new GitHub issue with this app, its version and the device already
+ * filled in. The long details are not in the link; on a TV there is little to add to them.
+ */
+@Composable
+private fun ReportProblemSection(version: String) {
+    val c = PureTvTvTheme.colors
+    val link = remember(version) {
+        ProblemReport(
+            app = "TV",
+            version = version,
+            platform = "Android TV ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), " +
+                "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+        ).issueUrl()
+    }
+    val qr = remember(link) { QrCode.generate(link, 360) }
+    Column {
+        Text(tr(Str.SetReportProblem), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Spacer(Modifier.height(8.dp))
+        Text(tr(Str.ReportProblemTvHint), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+        if (qr != null) {
+            Spacer(Modifier.height(16.dp))
+            androidx.compose.foundation.Image(
+                bitmap = qr,
+                contentDescription = tr(Str.SetReportProblem),
+                modifier = Modifier.size(180.dp),
+            )
         }
     }
 }
