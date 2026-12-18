@@ -137,7 +137,11 @@ android {
 // The ad-block replay benchmark (ReplayBenchmarkTest) reads these from the test
 // JVM: a label for its JSON report, and an optional folder of real captures.
 tasks.withType<Test>().configureEach {
-    for (key in listOf("puretv.replayLabel", "puretv.replayDir", "puretv.replayTrace", "puretv.replayGate")) {
+    for (key in listOf(
+        "puretv.replayLabel", "puretv.replayDir", "puretv.replayTrace", "puretv.replayGate",
+        // The live soak (LiveSoakTest): off unless puretv.soak is set.
+        "puretv.soak", "puretv.soakMinutes", "puretv.soakChannels", "puretv.soakEntries", "puretv.soakOut", "puretv.soakStress", "puretv.soakSessionMinutes", "puretv.soakConfigs", "puretv.soakChannelList",
+    )) {
         providers.systemProperty(key).orNull?.let { systemProperty(key, it) }
     }
 }
