@@ -56,6 +56,7 @@ import com.puretv.twitch.android.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.android.ui.components.ExpressiveCard
 import com.puretv.twitch.android.ui.components.ExpressiveIcons
 import com.puretv.twitch.android.ui.components.ExpressivePanel
+import com.puretv.twitch.android.ui.components.DropsPill
 import com.puretv.twitch.android.ui.components.LivePill
 import com.puretv.twitch.android.ui.components.LiveUptimeText
 import com.puretv.twitch.android.ui.components.PageTitle
@@ -370,6 +371,7 @@ private fun LiveFollowCard(
                 )
                 Box(Modifier.fillMaxSize().background(c.cardScrim))
                 LivePill(modifier = Modifier.align(Alignment.TopStart).padding(8.dp), height = 20.dp, pulse = false)
+                if (row.dropsEnabled) DropsPill(Modifier.align(Alignment.TopEnd).padding(8.dp))
                 LiveUptimeText(startedAt = row.startedAt, modifier = Modifier.align(Alignment.BottomStart).padding(8.dp))
                 Text(
                     formatViewerCount(row.viewerCount.toLong()),

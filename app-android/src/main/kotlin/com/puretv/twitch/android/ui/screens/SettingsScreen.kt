@@ -1,6 +1,7 @@
 package com.puretv.twitch.android.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -74,6 +75,7 @@ import com.puretv.twitch.core.adblock.AdSimulator
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.i18n.LanguageSetting
 import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.stream.DROPS_PAGE_URL
 import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.AppSettings
@@ -179,6 +181,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             onEnabledChange = viewModel::setLiveNotifications,
             onRemoveChannel = viewModel::removeAlertChannel,
             onTurnOffAll = viewModel::turnOffAllAlertChannels,
+            onlyDrops = state.settings.notifyOnlyDrops,
+            onOnlyDropsChange = viewModel::setNotifyOnlyDrops,
         )
         Spacer(Modifier.height(16.dp))
 
@@ -590,6 +594,8 @@ private fun NotificationsPanel(
     onEnabledChange: (Boolean) -> Unit,
     onRemoveChannel: (String) -> Unit,
     onTurnOffAll: () -> Unit,
+    onlyDrops: Boolean,
+    onOnlyDropsChange: (Boolean) -> Unit,
 ) {
     val c = PureTvTheme.colors
     val context = LocalContext.current
@@ -634,6 +640,26 @@ private fun NotificationsPanel(
                         if (on) requestPermission()
                     },
                 )
+            }
+
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(tr(Str.SetDropsOnly), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                    Text(tr(Str.SetDropsOnlyHint), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    ExpressiveButton(
+                        text = tr(Str.DropsOpenPage),
+                        onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(DROPS_PAGE_URL))) },
+                        style = ExpressiveButtonStyle.Outlined,
+                        size = ExpressiveButtonSize.Small,
+                    )
+                }
+                ExpressiveSwitch(checked = onlyDrops, onCheckedChange = onOnlyDropsChange)
             }
 
             if (enabled && blocked) {

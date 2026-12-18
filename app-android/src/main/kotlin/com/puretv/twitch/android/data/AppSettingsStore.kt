@@ -92,6 +92,7 @@ class AppSettingsStore(
 
         // Per-channel go-live alerts: the channels the viewer turned the bell on for.
         val NOTIFY_CHANNELS = stringSetPreferencesKey("notify_channels")
+        val NOTIFY_ONLY_DROPS = booleanPreferencesKey("notify_only_drops")
         val PER_CHANNEL_NOTE_DISMISSED = booleanPreferencesKey("per_channel_note_dismissed")
 
         // Brightness / volume swipes on the player (issue #46).
@@ -165,6 +166,7 @@ class AppSettingsStore(
             vodPlaybackSpeed = VodSpeed.coerce(prefs[Keys.VOD_PLAYBACK_SPEED] ?: AppSettings().vodPlaybackSpeed),
             // Per-channel go-live alerts.
             notifyChannels = prefs[Keys.NOTIFY_CHANNELS] ?: emptySet(),
+            notifyOnlyDrops = prefs[Keys.NOTIFY_ONLY_DROPS] ?: false,
             perChannelNoteDismissed = prefs[Keys.PER_CHANNEL_NOTE_DISMISSED] ?: false,
             playerSwipeGestures = prefs[Keys.PLAYER_SWIPE_GESTURES] ?: AppSettings().playerSwipeGestures,
         )
@@ -225,6 +227,7 @@ class AppSettingsStore(
             prefs[Keys.VOD_PLAYBACK_SPEED] = VodSpeed.coerce(next.vodPlaybackSpeed)
             // Per-channel go-live alerts.
             prefs[Keys.NOTIFY_CHANNELS] = next.notifyChannels.mapTo(HashSet()) { it.lowercase() }
+            prefs[Keys.NOTIFY_ONLY_DROPS] = next.notifyOnlyDrops
             prefs[Keys.PER_CHANNEL_NOTE_DISMISSED] = next.perChannelNoteDismissed
             prefs[Keys.PLAYER_SWIPE_GESTURES] = next.playerSwipeGestures
         }

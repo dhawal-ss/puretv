@@ -22,6 +22,7 @@ import coil3.compose.AsyncImage
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
 import com.puretv.twitch.core.model.StreamInfo
+import com.puretv.twitch.core.stream.dropsEnabled
 
 /**
  * Twitch thumbnail/box-art URLs are templates carrying `{width}x{height}`.
@@ -62,6 +63,7 @@ fun StreamCard(stream: StreamInfo, onClick: () -> Unit, modifier: Modifier = Mod
                 )
                 Box(Modifier.fillMaxSize().background(c.cardScrim))
                 LivePill(modifier = Modifier.align(Alignment.TopStart).padding(8.dp), height = 22.dp, pulse = false)
+                if (stream.dropsEnabled) DropsPill(Modifier.align(Alignment.TopEnd).padding(8.dp))
                 LiveUptimeText(
                     startedAt = stream.startedAt,
                     modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),

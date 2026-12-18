@@ -1372,6 +1372,10 @@ class SettingsViewModel(private val settingsStore: AppSettingsStore) : ViewModel
         settingsStore.update { it.copy(liveNotifications = enabled) }
     }
 
+    fun setNotifyOnlyDrops(on: Boolean) = viewModelScope.launch {
+        settingsStore.update { it.copy(notifyOnlyDrops = on) }
+    }
+
     fun dismissPerChannelNote() = viewModelScope.launch {
         settingsStore.update { it.copy(perChannelNoteDismissed = true) }
     }
