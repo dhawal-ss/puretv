@@ -144,7 +144,19 @@ class ChatTimeline(
                 // it, as Twitch does. Newer notice types with no system text still show
                 // their message rather than nothing.
                 is ChatEvent.UserNotice -> {
-                    event.systemMessage.ifBlank { null }?.let { out += ChatChange.Add(systemRow(it)) }
+                    val milestone = event.milestone
+                    val text = event.systemMessage.ifBlank { null }
+                    if (text != null && milestone != null) {
+                        // A shared watch streak is a banner of its own, with the channel points it
+                        // earned; a blocked chatter's is left out like the rest of their lines.
+                        if (!isBlocked(milestone.login)) {
+                            val reward = milestone.rewardPoints?.takeIf { it > 0 }
+                                ?.let { " " + tr(Str.MilestoneReward, "points" to it.toString()) }.orEmpty()
+                            out += ChatChange.Add(systemRow(text + reward).copy(isMilestone = true))
+                        }
+                    } else if (text != null) {
+                        out += ChatChange.Add(systemRow(text))
+                    }
                     event.raw?.takeIf { it.message.isNotBlank() && !isBlocked(it.username) }?.let { out += ChatChange.Add(incoming(it)) }
                 }
                 // Twitch telling the viewer why a send did not go through (or a room mode

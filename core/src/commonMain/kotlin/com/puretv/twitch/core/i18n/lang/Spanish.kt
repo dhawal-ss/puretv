@@ -410,6 +410,7 @@ UnfollowOnTwitch = Dejar de seguir en Twitch
 AdSkipping = SALTANDO ANUNCIO
 AdBreakHeld = PAUSA DE ANUNCIOS, ESPERANDO
 ReplyOriginalGone = Ese mensaje ya no está en el chat
+MilestoneReward = +{points} puntos del canal
 ChatAppearance = Aspecto del chat
 ChatAppearanceColour = Color del nombre
 ChatAppearanceColourHint = Con Turbo o Prime puedes escribir /color #RRGGBB en el chat para cualquier color.

@@ -159,6 +159,8 @@ data class ChatMessage(
     /** Loaded from the recent-messages service when chat opened, not seen live.
      *  Drawn slightly dimmed so the viewer can tell where live chat starts. */
     val isHistory: Boolean = false,
+    /** A viewer milestone notice (a shared watch streak): drawn as a highlighted banner rather than a plain system line. */
+    val isMilestone: Boolean = false,
 )
 
 /** A non-base emote drawn over a base emote (7TV zero-width / overlay cosmetics). */
@@ -195,7 +197,12 @@ enum class EmoteProvider { BTTV, FFZ, SEVENTV, TWITCH }
 
 sealed class ChatEvent {
     data class Message(val message: ChatMessage) : ChatEvent()
-    data class UserNotice(val systemMessage: String, val raw: ChatMessage?) : ChatEvent()
+    data class UserNotice(
+        val systemMessage: String,
+        val raw: ChatMessage?,
+        /** Set for a `viewermilestone` notice (a viewer sharing a watch streak and the like). */
+        val milestone: ViewerMilestone? = null,
+    ) : ChatEvent()
     data class ClearChat(val targetUser: String?, val durationSeconds: Int?) : ChatEvent()
     data class ClearMessage(val targetMessageId: String) : ChatEvent()
     /**
@@ -413,3 +420,18 @@ data class AppSettings(
     // Older settings files load following the system. See i18n.LanguageSetting.
     val language: String = "system",
 )
+
+/**
+ * A viewer milestone Twitch announced in chat (USERNOTICE `msg-id=viewermilestone`),
+ * for example someone sharing a watch streak. [category] is Twitch's own word for it
+ * (`watch-streak`), [value] the number it reached, and [rewardPoints] the channel
+ * points it earned them when Twitch says so.
+ */
+data class ViewerMilestone(
+    val login: String,
+    val category: String,
+    val value: Int?,
+    val rewardPoints: Int?,
+) {
+    val isWatchStreak: Boolean get() = category == "watch-streak"
+}

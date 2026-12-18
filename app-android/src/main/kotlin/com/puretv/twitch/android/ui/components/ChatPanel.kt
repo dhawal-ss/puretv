@@ -815,6 +815,23 @@ private fun ChatMessageRow(
     val c = PureTvTheme.colors
     // Subs, raids, "chat cleared" and Twitch's notices carry no user identity: one
     // centred, muted line instead of the name, badge and emote pipeline.
+    if (message.isSystem && message.isMilestone) {
+        // A shared watch streak: a filled banner so it stands out from sub and raid lines.
+        Text(
+            message.message,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = c.onPrimaryContainer,
+            textAlign = TextAlign.Center,
+            modifier = modifier
+                .alpha(if (message.isHistory) HISTORY_ALPHA else 1f)
+                .padding(horizontal = 4.dp, vertical = 4.dp)
+                .clip(PureTvTheme.shapes.mdShape)
+                .background(c.primaryContainer)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+        return
+    }
     if (message.isSystem) {
         Text(
             message.message,

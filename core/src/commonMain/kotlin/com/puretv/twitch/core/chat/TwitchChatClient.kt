@@ -453,6 +453,7 @@ object TwitchIrcParser {
                 // system-msg is already IRCv3-unescaped by parseTags.
                 systemMessage = tags["system-msg"].orEmpty(),
                 raw = trailing?.let { buildMessageEvent(tags, prefix, it, joinedChannel) },
+                milestone = viewerMilestoneOf(tags),
             )
             "CLEARCHAT" -> ChatEvent.ClearChat(
                 targetUser = trailing,
@@ -672,3 +673,14 @@ object TwitchIrcParser {
 internal fun isJoinableChannel(channel: String): Boolean = JOINABLE_CHANNEL.matches(channel)
 
 private val JOINABLE_CHANNEL = Regex("^[a-z0-9_]{1,25}$")
+
+/** The milestone a USERNOTICE announces, or null for any other notice. Tag names are Twitch's. */
+internal fun viewerMilestoneOf(tags: Map<String, String>): com.puretv.twitch.core.model.ViewerMilestone? {
+    if (tags["msg-id"] != "viewermilestone") return null
+    return com.puretv.twitch.core.model.ViewerMilestone(
+        login = tags["login"].orEmpty(),
+        category = tags["msg-param-category"].orEmpty(),
+        value = tags["msg-param-value"]?.toIntOrNull(),
+        rewardPoints = (tags["msg-param-copoReward"] ?: tags["msg-param-coporeward"])?.toIntOrNull(),
+    )
+}
