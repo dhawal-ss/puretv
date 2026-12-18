@@ -150,6 +150,46 @@ A separate build with a 10-foot layout you drive entirely with the remote. It in
 
 <br>
 
+## FAQ
+
+<details>
+<summary><b>Does PureTV earn Twitch Drops?</b></summary>
+
+<br>
+
+No. Twitch only counts Drops watched in its own player, so a stream watched in PureTV does not progress them, on any platform. What PureTV does: it marks live streams that have Drops turned on with a small **Drops** badge, offers an alert switch in Settings so go-live notifications can be limited to those channels, and has a button that opens Twitch's Drops page. Claim and progress happen on twitch.tv.
+
+</details>
+
+<details>
+<summary><b>Why is there a short gap or pause during some ad breaks?</b></summary>
+
+<br>
+
+PureTV cuts ads out of the stream on your device, using the playlists Twitch itself sends. Most breaks pass without you noticing. Sometimes Twitch has no ad-free copy of the stream for a moment, for example right at the start of a break. PureTV then waits rather than showing the ad, and the player shows an **AD BREAK, WAITING** pill while it does. The wait is up to about 40 seconds, and the picture comes back as soon as clean video is available. If a break really leaks an ad through, or the wait is much longer than that, use **Settings > Report a problem**, and if you can, turn on **Ad-break capture** first and attach the file it saves.
+
+</details>
+
+<details>
+<summary><b>How do I change the width of chat? (desktop)</b></summary>
+
+<br>
+
+Drag the edge between the video and chat. Double-click the edge to put it back to the default width. **Settings > Chat width** has a slider too, and it can go narrower than dragging used to allow.
+
+</details>
+
+<details>
+<summary><b>Something is broken. How do I report it?</b></summary>
+
+<br>
+
+Open **Settings > Report a problem** (desktop, phone or TV). On desktop and phone it copies the details of your setup (app version, system, player, a few settings) and opens a new GitHub issue for you to paste them into. On TV it shows a QR code that opens the same page on your phone. Nothing is sent by PureTV itself, and the details never include your password, sign-in code or Twitch tokens. The copied text is plain, so read it before you post.
+
+</details>
+
+<br>
+
 ## Build it yourself
 
 Kotlin Multiplatform. A shared `core` module holds the API client, sign-in, ad-block engine and chat; each app builds its own UI on top. The desktop app (Windows, macOS, Linux; the module is still called `app-windows`) uses Compose Multiplatform with VLC, Android and TV use Jetpack Compose with ExoPlayer.
