@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time. The fastest way is **Settings > Report a problem** in the app (desktop, Android and TV): it fills in the first four boxes for you and copies the details to paste into the last one. Nothing in them is a password, token or sign-in code.
+        Thanks for taking the time. The fastest way is **Settings > Report a problem** in the app (desktop, Android and TV): it fills in the short boxes for you and copies the details to paste into the last one. Nothing in them is a password, token or sign-in code.
   - type: input
     id: app
     attributes:
@@ -43,5 +43,5 @@ body:
     id: details
     attributes:
       label: Details from the app
-      description: Paste what Report a problem copied. If it is an ad break that got through, also attach the ad-break capture file the app saved (Settings > Ad-break capture).
+      description: Paste what Report a problem copied. If it is an ad break that got through, also attach the ad-break capture file the desktop app saved (Settings > Ad-break capture), if you had it on.
       render: text

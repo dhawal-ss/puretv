@@ -157,7 +157,7 @@ A separate build with a 10-foot layout you drive entirely with the remote. It in
 
 <br>
 
-No. Twitch only counts Drops watched in its own player, so a stream watched in PureTV does not progress them, on any platform. What PureTV does: it marks live streams that have Drops turned on with a small **Drops** badge, offers an alert switch in Settings so go-live notifications can be limited to those channels, and has a button that opens Twitch's Drops page. Claim and progress happen on twitch.tv.
+No. Twitch only counts Drops watched in its own player, so a stream watched in PureTV does not progress them, on any platform. What PureTV does on desktop and phone: it marks live streams that have Drops turned on with a small **Drops** badge, offers a switch in Settings so go-live alerts can be limited to those streams, and has a button that opens Twitch's Drops page. Claim and progress happen on twitch.tv.
 
 </details>
 
@@ -166,7 +166,7 @@ No. Twitch only counts Drops watched in its own player, so a stream watched in P
 
 <br>
 
-PureTV cuts ads out of the stream on your device, using the playlists Twitch itself sends. Most breaks pass without you noticing. Sometimes Twitch has no ad-free copy of the stream for a moment, for example right at the start of a break. PureTV then waits rather than showing the ad, and the player shows an **AD BREAK, WAITING** pill while it does. The wait is up to about 40 seconds, and the picture comes back as soon as clean video is available. If a break really leaks an ad through, or the wait is much longer than that, use **Settings > Report a problem**, and if you can, turn on **Ad-break capture** first and attach the file it saves.
+PureTV cuts ads out of the stream on your device, using the playlists Twitch itself sends. When it can, it switches to an ad-free copy of the stream for the length of the break. Sometimes Twitch offers no ad-free copy at all. PureTV then waits rather than showing the ad, and the player shows an **AD BREAK, WAITING** pill while it does. That wait can last as long as the break itself, often 30 seconds to a minute and sometimes longer, and the picture comes back as soon as clean video is available. If an ad gets through, or the picture stays black after the break is over, use **Settings > Report a problem**. On desktop, turning on **Settings > Ad-break capture** first lets you attach a file of what Twitch sent.
 
 </details>
 
