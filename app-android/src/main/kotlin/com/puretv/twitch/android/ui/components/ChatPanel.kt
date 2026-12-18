@@ -71,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -124,6 +125,7 @@ import com.puretv.twitch.core.chat.labels
 import com.puretv.twitch.core.chat.mentionNameFor
 import com.puretv.twitch.core.chat.missingRankChips
 import com.puretv.twitch.core.chat.recentChatters
+import com.puretv.twitch.core.chat.replyChain
 import com.puretv.twitch.core.chat.suggestionsUseChatters
 import com.puretv.twitch.core.chat.wordAtCursor
 import com.puretv.twitch.core.emotes.EmotePreview
@@ -330,6 +332,7 @@ fun ChatPanel(
     // can be gone (older than the 200 kept rows, or deleted), and then a note says so.
     var flashedId by remember { mutableStateOf<String?>(null) }
     var previewEmote by remember { mutableStateOf<EmotePreview?>(null) }
+    var replyChainFor by remember { mutableStateOf<ChatMessage?>(null) }
     var appearanceOpen by remember { mutableStateOf(false) }
     val latestShown by rememberUpdatedState(shown)
     val jumpToReplyParent: (ChatMessage) -> Unit = { reply ->
@@ -398,10 +401,15 @@ fun ChatPanel(
         onReplyParentClick = { m -> latestJump(m) },
         onEmoteClick = { previewEmote = it },
         onLongPress = { m ->
+            // A reply opens its conversation (with a copy button); anything else copies at once.
             if (!m.deleted) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                clipboard.setText(AnnotatedString(m.message))
-                notify(tr(Str.MessageCopied))
+                if (m.replyParentDisplayName != null) {
+                    replyChainFor = m
+                } else {
+                    clipboard.setText(AnnotatedString(m.message))
+                    notify(tr(Str.MessageCopied))
+                }
             }
         },
     ) }
@@ -439,6 +447,17 @@ fun ChatPanel(
                 onPickColor(command)
             },
             onDismiss = { appearanceOpen = false },
+        )
+    }
+    replyChainFor?.let { pressed ->
+        ReplyChainSheet(
+            chain = remember(pressed) { replyChain(pressed, latestShown) },
+            onCopy = {
+                clipboard.setText(AnnotatedString(pressed.message))
+                notify(tr(Str.MessageCopied))
+                replyChainFor = null
+            },
+            onDismiss = { replyChainFor = null },
         )
     }
     previewEmote?.let { shown ->
@@ -609,7 +628,10 @@ fun ChatPanel(
                             cursorBrush = SolidColor(c.primary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { send() }),
-                            modifier = Modifier.fillMaxWidth().focusRequester(composerFocus).onFocusChanged {
+                            modifier = Modifier.fillMaxWidth().focusRequester(composerFocus)
+                                // Shift+Backspace on a hardware keyboard (typing capitals) is a delete.
+                                .onPreviewKeyEvent { onShiftBackspace(it, draft) { next -> draft = next } }
+                                .onFocusChanged {
                                 fieldFocused = it.isFocused
                                 // Picker and keyboard take turns, like Twitch's app: tapping
                                 // back into the field brings the keyboard and folds the picker.

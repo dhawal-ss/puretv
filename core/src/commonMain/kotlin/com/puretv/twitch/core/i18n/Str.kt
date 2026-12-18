@@ -527,6 +527,8 @@ enum class Str(val en: String, val plural: Boolean = false) {
     MentionName("Mention @{name}"),
     ShowUserCard("Show user card"),
     CopyMessage("Copy message"),
+    ReplyChainTitle("Conversation"),
+    ReplyChainGone("No longer in chat"),
     ReplyingTo("replying to @{name}"),
     MessageDeleted("<message deleted>"),
     AlertsTurnOff("Turn off go-live alerts"),
