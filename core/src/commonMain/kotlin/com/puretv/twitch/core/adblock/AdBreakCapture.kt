@@ -151,6 +151,37 @@ class AdBreakCapture(
         }
     }
 
+    /**
+     * A short log for a report: what each stretch of refreshes ended in, runs of the same outcome
+     * folded into one line, with no channel and no playlist, so it is small and has nothing to
+     * redact. The full capture (the playlists themselves) is [render]; this is its table of contents.
+     */
+    @Synchronized
+    fun summary(maxLines: Int = 40): String {
+        if (refreshes.isEmpty() && events.isEmpty()) return "nothing captured yet"
+        val lines = ArrayList<Pair<Long, String>>()
+        var runStart: Refresh? = null
+        var runCount = 0
+        var runHeld = 0L
+        fun flush() {
+            val first = runStart ?: return
+            lines += first.atMs to "${runCount}x ${first.outcome} verdict=${first.verdict} stripped=${first.adSegmentsRemoved} served=${first.servedSegments}" +
+                (if (runHeld > 0) " held=${runHeld}ms" else "")
+            runStart = null; runCount = 0; runHeld = 0
+        }
+        for (r in refreshes) {
+            val same = runStart?.let { it.outcome == r.outcome && it.verdict == r.verdict } == true
+            if (!same) { flush(); runStart = r }
+            runCount++
+            runHeld += r.heldMs
+        }
+        flush()
+        events.forEach { lines += it.atMs to "event ${it.kind} ${it.detail}".trimEnd() }
+        val origin = lines.minOf { it.first }
+        return lines.sortedBy { it.first }.takeLast(maxLines)
+            .joinToString("\n") { (at, text) -> "+${(at - origin) / 1000}s $text" }
+    }
+
     private fun label(result: MediaPlaylistCleaner.Result): String = when (result.strategy) {
         MediaPlaylistCleaner.Strategy.BACKUP -> "BACKUP:${result.backupPlayerType.orEmpty()}"
         else -> result.strategy.name

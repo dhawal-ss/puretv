@@ -296,6 +296,19 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
                             "signed in: ${if (state.isLoggedIn) "yes" else "no"}",
                         "Stream proxy" to runCatching { koin.get<LocalStreamProxy>().diagnosticsSummary() }
                             .getOrDefault("(not started)"),
+                        "Ad blocking" to runCatching { koin.get<com.puretv.twitch.core.adblock.AdBlockEngine>().stats.summary() }
+                            .getOrDefault("(not available)"),
+                        "Compatibility" to "interface drawing ${state.settings.desktopRenderApi}, video output ${state.settings.desktopVideoOutput}",
+                    ) + (
+                        // The ad-break log (outcomes only: no channel, no playlist) when the capture is on. The
+                        // playlists themselves stay in the saved capture file, to attach by hand.
+                        if (state.settings.adBreakCapture) {
+                            listOf(
+                                "Ad-break log" to runCatching { koin.get<LocalStreamProxy>().adBreakCapture.summary() }.getOrDefault("(not available)"),
+                            )
+                        } else {
+                            emptyList()
+                        }
                     ),
                 )
                 val report = ProblemReport(

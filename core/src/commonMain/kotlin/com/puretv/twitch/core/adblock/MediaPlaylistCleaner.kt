@@ -178,6 +178,7 @@ class MediaPlaylistCleaner(
         )
         // What the player is given, next to what Twitch sent (opt-in, local only).
         capture?.record(channelLogin, variantUrl, raw, served)
+        adBlockEngine.stats.record(served)
         return served
     }
 

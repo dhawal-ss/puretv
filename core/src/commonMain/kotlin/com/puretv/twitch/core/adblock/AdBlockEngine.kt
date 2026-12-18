@@ -42,6 +42,9 @@ class AdBlockEngine(
     private val httpClient: HttpClient,
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
 ) {
+    /** What the blocker has done since the app started: counts for "Report a problem". */
+    val stats = AdBlockStats()
+
     private val _status = MutableStateFlow(AdBlockStatus.UNKNOWN)
     val status: StateFlow<AdBlockStatus> = _status.asStateFlow()
 

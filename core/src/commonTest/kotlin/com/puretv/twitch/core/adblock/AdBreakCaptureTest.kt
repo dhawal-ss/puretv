@@ -163,4 +163,18 @@ class AdBreakCaptureTest {
         val line = "#EXT-X-DATERANGE:ID=\"a\",X-TV-TWITCH-AD-CLICK-TRACKING-ID-LONGER-THAN-FORTY=\"b\""
         assertEquals(line, AdBreakCapture.redact(line))
     }
+
+    @Test
+    fun theSummaryFoldsRunsAndNamesNeitherChannelNorLinks() {
+        val c = capture()
+        repeat(3) { now += 2_000; c.record("secretchannel", "https://v.example/x.m3u8?token=T", playlist, result("#EXTM3U\n", MediaPlaylistCleaner.Strategy.BACKUP)) }
+        now += 2_000
+        c.record("secretchannel", "https://v.example/x.m3u8?token=T", playlist, result("#EXTM3U\n", MediaPlaylistCleaner.Strategy.STRIP, heldMs = 9_000))
+        c.event("secretchannel", "watchdog-restart", "same session")
+        val text = c.summary()
+        assertTrue("3x " in text, text)
+        assertTrue("held=9000ms" in text && "event watchdog-restart same session" in text, text)
+        assertFalse("secretchannel" in text || "token" in text.lowercase() || "http" in text, text)
+        assertEquals("nothing captured yet", capture().summary())
+    }
 }

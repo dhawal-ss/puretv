@@ -213,10 +213,13 @@ fun SettingsScreen(onBack: () -> Unit) {
             onGrantConsent = { updateManager.openInstallSettings() },
         )
         Spacer(Modifier.height(16.dp))
+        val adBlockStats = koinInject<com.puretv.twitch.core.adblock.AdBlockEngine>().stats
         ReportProblemPanel(
             version = updateManager.currentVersionName,
             settingsSummary = "low latency: ${state.settings.lowLatencyMode}, ad-block: ${state.settings.adBlockStrategy}, " +
                 "audio normalizer: ${state.settings.audioNormalizer}",
+            // Counts of what the ad blocker did: nothing that names a channel or a link.
+            adBlockSummary = { adBlockStats.summary() },
             signedIn = state.isLoggedIn,
         )
         Spacer(Modifier.height(24.dp))
@@ -1053,7 +1056,7 @@ private fun AboutPanel(
  * in. PureTV sends nothing itself.
  */
 @Composable
-private fun ReportProblemPanel(version: String, settingsSummary: String, signedIn: Boolean) {
+private fun ReportProblemPanel(version: String, settingsSummary: String, adBlockSummary: () -> String, signedIn: Boolean) {
     val c = PureTvTheme.colors
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
@@ -1077,7 +1080,10 @@ private fun ReportProblemPanel(version: String, settingsSummary: String, signedI
                         platform = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), " +
                             "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
                         engine = null,
-                        sections = listOf("Settings" to "signed in: ${if (signedIn) "yes" else "no"}\n$settingsSummary"),
+                        sections = listOf(
+                            "Settings" to "signed in: ${if (signedIn) "yes" else "no"}\n$settingsSummary",
+                            "Ad blocking" to adBlockSummary(),
+                        ),
                     )
                     clipboard.setText(androidx.compose.ui.text.AnnotatedString(report.text()))
                     runCatching { uriHandler.openUri(report.issueUrl()) }
