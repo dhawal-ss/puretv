@@ -238,7 +238,10 @@ val desktopModule = module {
     // player is on, and a change moves the players over (main() passes changes on).
     single {
         val store = get<DesktopSettingsStore>()
-        VlcEngines(levelling = { store.settings.value.audioLevellingInUse() })
+        VlcEngines(
+            levelling = { store.settings.value.audioLevellingInUse() },
+            boostPercent = { store.settings.value.audioBoostPercent },
+        )
     }
     // NVIDIA RTX Video runs on instances of its own, for the main player only (see
     // RtxVlcSupport). Without an RTX card the choice is always "nothing".

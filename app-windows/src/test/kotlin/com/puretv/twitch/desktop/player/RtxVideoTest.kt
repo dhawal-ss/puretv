@@ -41,13 +41,13 @@ class RtxVideoTest {
     @Test fun withoutAnRtxCardNothingIsAskedFor() {
         assertEquals(RtxVideoChoice.NONE, RtxVideoChoice.from(AppSettings(), rtxGpu = false))
         assertEquals(
-            RtxVideoChoice(superResolution = true, hdr = false),
+            RtxVideoChoice(superResolution = false, hdr = false),
             RtxVideoChoice.from(AppSettings(), rtxGpu = true),
-            "Super Resolution on by default for RTX owners, HDR their choice",
+            "nothing RTX is on until the viewer turns it on",
         )
         assertEquals(
-            RtxVideoChoice(superResolution = false, hdr = true),
-            RtxVideoChoice.from(AppSettings(rtxSuperResolution = false, rtxHdr = true), rtxGpu = true),
+            RtxVideoChoice(superResolution = true, hdr = true),
+            RtxVideoChoice.from(AppSettings(rtxSuperResolution = true, rtxHdr = true), rtxGpu = true),
         )
     }
 

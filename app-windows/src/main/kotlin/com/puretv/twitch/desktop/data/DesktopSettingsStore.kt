@@ -211,7 +211,8 @@ class DesktopSettingsStore(
         val browseSort: String = "viewers",
         // NVIDIA RTX Video. Missing from older files, which then load with Super
         // Resolution on and HDR off (see AppSettings).
-        val rtxSuperResolution: Boolean = true,
+        val audioBoostPercent: Int = 100,
+        val rtxSuperResolution: Boolean = false,
         val rtxHdr: Boolean = false,
         // Local ad-break capture. Missing from older files, which then load with it off.
         val adBreakCapture: Boolean = false,
@@ -270,6 +271,7 @@ class DesktopSettingsStore(
         audioNormalizer = audioNormalizer,
         audioLevelling = AudioLevelling.parse(audioLevelling),
         browseSort = CategorySort.parse(browseSort),
+        audioBoostPercent = com.puretv.twitch.core.audio.AudioBoost.clamp(audioBoostPercent),
         rtxSuperResolution = rtxSuperResolution,
         rtxHdr = rtxHdr,
         adBreakCapture = adBreakCapture,
@@ -323,6 +325,7 @@ class DesktopSettingsStore(
         audioNormalizer = audioNormalizer,
         audioLevelling = audioLevelling.key,
         browseSort = browseSort.key,
+        audioBoostPercent = com.puretv.twitch.core.audio.AudioBoost.clamp(audioBoostPercent),
         rtxSuperResolution = rtxSuperResolution,
         rtxHdr = rtxHdr,
         adBreakCapture = adBreakCapture,

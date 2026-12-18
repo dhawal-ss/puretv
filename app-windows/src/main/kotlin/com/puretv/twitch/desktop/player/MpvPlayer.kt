@@ -1,5 +1,6 @@
 package com.puretv.twitch.desktop.player
 
+import com.puretv.twitch.core.audio.AudioBoost
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.audio.AudioNormalizerProfile
 import com.puretv.twitch.core.i18n.Str
@@ -185,7 +186,12 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
     )
 
     /** Pre-`mpv_initialize` options, re-applied to every freshly-created context. */
+    /** What mpv is told for a slider at [volume]: the volume boost (Settings) multiplies it, up to 200. */
+    private fun engineVolume(volume: Int): Int = AudioBoost.engineVolume(volume, settingsStore.settings.value.audioBoostPercent)
+
     private fun applyPreInitOptions(l: MpvLibrary, c: Pointer) {
+        // mpv stops at 130 unless told otherwise; the boost goes to 200.
+        l.mpv_set_option_string(c, "volume-max", AudioBoost.MAX.toString())
         val mode = settingsStore.settings.value.upscalingMode
         // RTX Video starts fresh with every context. Read here, on the lifecycle
         // thread, because the first RtxGpu read can block briefly.
@@ -274,7 +280,7 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
                 // Assert the UI's volume as a pre-init option so mpv doesn't start at its
                 // own default (100) — this app has a documented "volume desync at startup"
                 // bug class; reading _status here captures any pre-init slider change.
-                l.mpv_set_option_string(c, "volume", _status.value.volume.toString())
+                l.mpv_set_option_string(c, "volume", engineVolume(_status.value.volume).toString())
                 val rc = l.mpv_initialize(c)
                 if (rc < 0) {
                     _status.update { it.copy(error = "mpv init failed: ${l.mpv_error_string(rc)}") }
@@ -528,14 +534,14 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
         val next = applyVolumeChange(VolumeState(_status.value.volume, _status.value.isMuted, preMuteVolume), volume)
         preMuteVolume = next.preMute
         _status.update { it.copy(volume = next.volume, isMuted = next.isMuted) }  // publish UI first (no lag)
-        withCtx { l, c -> runCatching { l.mpv_set_property_string(c, "volume", next.volume.toString()) }; Unit }
+        withCtx { l, c -> runCatching { l.mpv_set_property_string(c, "volume", engineVolume(next.volume).toString()) }; Unit }
     }
 
     override fun toggleMute() {
         val next = applyMuteToggle(VolumeState(_status.value.volume, _status.value.isMuted, preMuteVolume))
         preMuteVolume = next.preMute
         _status.update { it.copy(volume = next.volume, isMuted = next.isMuted) }
-        withCtx { l, c -> runCatching { l.mpv_set_property_string(c, "volume", next.volume.toString()) }; Unit }
+        withCtx { l, c -> runCatching { l.mpv_set_property_string(c, "volume", engineVolume(next.volume).toString()) }; Unit }
     }
 
     /**

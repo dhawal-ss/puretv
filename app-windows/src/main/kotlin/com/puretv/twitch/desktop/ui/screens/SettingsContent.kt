@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.isTraySupported
+import com.puretv.twitch.core.audio.AudioBoost
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.i18n.LanguageSetting
 import com.puretv.twitch.core.i18n.Str
@@ -168,6 +169,8 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
             onAudioNormalizerChange = viewModel::setAudioNormalizer,
             audioLevelling = state.settings.audioLevelling,
             onAudioLevellingSelect = viewModel::setAudioLevelling,
+            audioBoost = state.settings.audioBoostPercent,
+            onAudioBoost = { v -> settingsStore.updateSettings { it.copy(audioBoostPercent = AudioBoost.clamp(v)) } },
         )
         Spacer(Modifier.height(16.dp))
 
@@ -459,6 +462,8 @@ private fun PlaybackPanel(
     onAudioNormalizerChange: (Boolean) -> Unit,
     audioLevelling: AudioLevelling,
     onAudioLevellingSelect: (AudioLevelling) -> Unit,
+    audioBoost: Int,
+    onAudioBoost: (Int) -> Unit,
 ) {
     val c = PureTvTheme.colors
     ExpressivePanel {
@@ -526,6 +531,19 @@ private fun PlaybackPanel(
                         color = ink,
                     )
                 }
+            }
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+            SettingsRow(
+                label = tr(Str.SetAudioBoost),
+                description = tr(Str.SetAudioBoostHint) +
+                    if (AudioBoost.mayClip(audioBoost)) " " + tr(Str.SetAudioBoostWarn) else "",
+            ) {
+                SegmentedToggle(
+                    options = AudioBoost.CHOICES,
+                    selected = AudioBoost.clamp(audioBoost).let { v -> AudioBoost.CHOICES.minByOrNull { kotlin.math.abs(it - v) } ?: AudioBoost.OFF },
+                    label = { if (it == AudioBoost.OFF) tr(Str.AudioBoostOff) else "$it%" },
+                    onSelect = onAudioBoost,
+                )
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(

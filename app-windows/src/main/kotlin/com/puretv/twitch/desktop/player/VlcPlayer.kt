@@ -972,7 +972,7 @@ class VlcPlayer(
 
     private fun syncAudio(mp: MediaPlayer) = synchronized(audioLock) {
         val s = _status.value
-        val want = if (s.isMuted) 0 else s.volume
+        val want = if (s.isMuted) 0 else engines.engineVolume(s.volume)
         runCatching {
             val audio = mp.audio()
             val volumeOff = audio.volume() != want

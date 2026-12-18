@@ -403,7 +403,10 @@ data class AppSettings(
     // video when it is shown larger than it was sent (on by default). HDR turns SDR
     // streams into HDR on a display in Windows HDR mode; it changes the broadcaster's
     // look a lot, so it is the viewer's choice (off by default). mpv only.
-    val rtxSuperResolution: Boolean = true,
+    // Desktop: volume boost above 100%, as a percentage (100 = none, see AudioBoost).
+    val audioBoostPercent: Int = 100,
+    // Off until the viewer turns it on: its effect depends on the driver and the display, and it costs GPU.
+    val rtxSuperResolution: Boolean = false,
     val rtxHdr: Boolean = false,
 
     // Desktop only. Keeps a local, redacted record of recent ad breaks (see AdBreakCapture),
