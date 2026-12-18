@@ -217,11 +217,14 @@ class ManifestRewriter {
         var removed = 0
         var spliceDue = false
         var sawMarkers = false
+        // An ad marker since the last segment kept: what follows belongs to the ad, until a
+        // segment kept again (whose own tags, a fresh init segment included, then come along).
+        var adOpened = false
         for ((lineIndex, line) in lines.withIndex()) {
             val trimmed = line.trim()
             when {
                 isStructuralHeaderTag(line) -> cleaned += line
-                isAdMarker(trimmed) -> sawMarkers = true
+                isAdMarker(trimmed) -> { sawMarkers = true; adOpened = true }
                 trimmed.isEmpty() -> Unit
                 trimmed.startsWith("#") -> pending += line
                 else -> {
@@ -237,13 +240,16 @@ class ManifestRewriter {
                         pending.filterTo(cleaned) { it.trim() != DISCONTINUITY }
                         cleaned += line
                         retained += SegmentLocation(segmentIndex, lineIndex, cleaned.lastIndex)
+                        adOpened = false
                     }
                     pending.clear()
                 }
             }
         }
         // Whatever follows the last segment (prefetch hints, an end tag).
-        pending.filterTo(cleaned) { it.trim() != DISCONTINUITY }
+        // An ad that opens after it brings its own init segment (#EXT-X-MAP on fMP4 streams):
+        // that is the ad's, and stays out with the ad.
+        pending.filterTo(cleaned) { it.trim() != DISCONTINUITY && !(adOpened && it.trim().startsWith(MAP)) }
         val repaired = repairLiveSequenceAfterRemoval(lines, cleaned, lastRemoved, retained)
         return FilteredPlaylist(
             content = repaired.joinToString("\n"),
@@ -254,6 +260,7 @@ class ManifestRewriter {
 
     private companion object {
         const val DISCONTINUITY = "#EXT-X-DISCONTINUITY"
+        const val MAP = "#EXT-X-MAP"
 
         /** Ad-insertion markers: dropped wherever they are, since the segments decide. */
         fun isAdMarker(line: String): Boolean =

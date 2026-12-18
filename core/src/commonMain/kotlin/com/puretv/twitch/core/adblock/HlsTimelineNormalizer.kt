@@ -120,7 +120,13 @@ class HlsTimelineNormalizer(private val maxEntries: Int = 32) {
         }
 
         val suffix = lines.drop(cutAfter).filterNot(::isPersistentHeader)
-        return (headers + suffix).joinToString("\n") to dropCount
+        // fMP4 streams declare their init segment (#EXT-X-MAP) once, above the segments it
+        // applies to. When the trimmed part held the one the first kept segment depends on,
+        // carry it over: without it the player has no way to decode what follows.
+        val keptFirstUri = suffix.indexOfFirst { it.isNotBlank() && !it.trim().startsWith("#") }
+        val suffixHasOwnMap = suffix.take(if (keptFirstUri < 0) suffix.size else keptFirstUri).any { it.trim().startsWith(MAP) }
+        val carriedMap = if (suffixHasOwnMap) null else lines.take(cutAfter).lastOrNull { it.trim().startsWith(MAP) }
+        return (headers + listOfNotNull(carriedMap) + suffix).joinToString("\n") to dropCount
     }
 
 
@@ -219,6 +225,7 @@ class HlsTimelineNormalizer(private val maxEntries: Int = 32) {
 
     private companion object {
         const val MEDIA_SEQUENCE = "#EXT-X-MEDIA-SEQUENCE:"
+        const val MAP = "#EXT-X-MAP"
         const val DISCONTINUITY = "#EXT-X-DISCONTINUITY"
 
         /** Served segments remembered behind the window, for a window that slides back a little. */

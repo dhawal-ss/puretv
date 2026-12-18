@@ -61,6 +61,40 @@ class HlsTimelineNormalizerTest {
         assertEquals(1, backup.content.lineSequence().count { it.startsWith("#EXT-X-MEDIA-SEQUENCE:") })
     }
 
+    // fMP4 streams (seen live on 2026-12-18) declare their init segment once, above the
+    // segments. Trimming the leading segments of a backup's window used to take it away,
+    // leaving segments the player cannot decode.
+    @Test
+    fun trimmingAnFmp4WindowKeepsTheInitSegment() {
+        val normalizer = HlsTimelineNormalizer()
+        normalizer.normalize("variant-a", playlist(mediaSequence = 42, liveSequence = 100, elapsed = 200.0, firstSegment = 100, count = 4))
+        normalizer.normalize("variant-a", "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-TWITCH-ELAPSED-SECS:210.0")
+        val fmp4 = playlist(mediaSequence = 98, liveSequence = 98, elapsed = 196.0, firstSegment = 98, count = 11)
+            .replaceFirst("#EXT-X-TWITCH-ELAPSED-SECS:196.0", "#EXT-X-TWITCH-ELAPSED-SECS:196.0\n#EXT-X-MAP:URI=\"https://edge/init-content.mp4\"")
+        val backup = normalizer.normalize("variant-a", fmp4)
+        assertEquals(7, backup.segmentsTrimmed)
+        val lines = backup.content.lines()
+        val map = lines.indexOfFirst { it.startsWith("#EXT-X-MAP") }
+        val firstSegment = lines.indexOfFirst { it.isNotBlank() && !it.startsWith("#") }
+        assertTrue(map in 0 until firstSegment, "the init segment still comes before the first segment:\n${backup.content}")
+        assertEquals(1, lines.count { it.startsWith("#EXT-X-MAP") })
+    }
+
+    @Test
+    fun aWindowWhoseKeptPartHasItsOwnInitSegmentGetsNoSecondOne() {
+        val normalizer = HlsTimelineNormalizer()
+        normalizer.normalize("variant-a", playlist(mediaSequence = 42, liveSequence = 100, elapsed = 200.0, firstSegment = 100, count = 4))
+        normalizer.normalize("variant-a", "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-TWITCH-ELAPSED-SECS:210.0")
+        val plain = playlist(mediaSequence = 98, liveSequence = 98, elapsed = 196.0, firstSegment = 98, count = 11)
+        // A second init declared just before segment 105 (after a discontinuity).
+        val fmp4 = plain
+            .replaceFirst("#EXT-X-TWITCH-ELAPSED-SECS:196.0", "#EXT-X-TWITCH-ELAPSED-SECS:196.0\n#EXT-X-MAP:URI=\"https://edge/init-ad.mp4\"")
+            .replace("#EXTINF:2.000,live\nhttps://video-edge.ttvnw.net/segment-105.ts", "#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"https://edge/init-content.mp4\"\n#EXTINF:2.000,live\nhttps://video-edge.ttvnw.net/segment-105.ts")
+        val backup = normalizer.normalize("variant-a", fmp4)
+        assertFalse("init-ad.mp4" in backup.content)
+        assertTrue("init-content.mp4" in backup.content)
+    }
+
     @Test
     fun aSessionSwitchIsMarkedOnceAndStaysMarkedAsTheWindowSlides() {
         val normalizer = HlsTimelineNormalizer()
