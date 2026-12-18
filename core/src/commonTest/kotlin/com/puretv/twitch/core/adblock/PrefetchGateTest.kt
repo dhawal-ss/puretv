@@ -186,6 +186,72 @@ class PrefetchGateTest {
         assertTrue(cleaner.awaitPromoted(AD_0, variantUrl))
     }
 
+
+    // Twitch announces a segment under one URL and, on some channels, lists it under another
+    // (every hint on coopertv, 2026-12-18). Matched by URL alone, each such hint waited out the
+    // deadline and was refused: the picture froze on any fixed quality with low latency on.
+
+    @Test
+    fun aHintListedUnderAnotherAddressIsDecidedByItsPlace() {
+        val gate = PrefetchGate(route)
+        gate.observe(variantUrl, window(100, adFrom = null, hints = listOf("$CDN/hint-104", "$CDN/hint-105")), flags(BEFORE_POD), nowMs = 0)
+        assertNull(gate.verdict("$CDN/hint-104"))
+        val next = window(101, adFrom = null, hints = emptyList())
+        gate.observe(variantUrl, next, flags(next), nowMs = 2_000)
+        assertEquals(true, gate.verdict("$CDN/hint-104"), "listed as content-104 at the hint's place")
+        assertNull(gate.verdict("$CDN/hint-105"), "its place is not listed yet")
+    }
+
+    @Test
+    fun anAdAtTheHintsPlaceRefusesIt() {
+        val gate = PrefetchGate(route)
+        val before = window(100, adFrom = null, hints = listOf("$CDN/hint-104", "$CDN/hint-105"))
+        gate.observe(variantUrl, before, flags(before), nowMs = 0)
+        gate.observe(variantUrl, POD_STARTS, flags(POD_STARTS), nowMs = 2_000)
+        assertEquals(false, gate.verdict("$CDN/hint-104"), "ad-104 is listed where it stands")
+        // An ad once is an ad: a later listing of that place as content does not undo it.
+        val later = window(102, adFrom = null, hints = emptyList())
+        gate.observe(variantUrl, later, flags(later), nowMs = 4_000)
+        assertEquals(false, gate.verdict("$CDN/hint-104"))
+    }
+
+    @Test
+    fun anotherStreamsPlaceDoesNotDecideAHint() {
+        val gate = PrefetchGate(route)
+        val other = "https://video-weaver.example.hls.ttvnw.net/v1/playlist/other.m3u8"
+        gate.observe(variantUrl, window(100, adFrom = null, hints = listOf("$CDN/hint-104")), flags(BEFORE_POD), nowMs = 0)
+        val next = window(101, adFrom = null, hints = emptyList())
+        gate.observe(other, next, flags(next), nowMs = 2_000)
+        assertNull(gate.verdict("$CDN/hint-104"), "media sequences of two streams are not comparable")
+        // Backups are kept apart by their session the same way.
+        val backups = PrefetchGate(route)
+        backups.observe(null, window(100, adFrom = null, hints = listOf("$CDN/hint-104")), flags(BEFORE_POD), nowMs = 0, streamKey = "backup:a")
+        backups.observe(null, next, flags(next), nowMs = 2_000, streamKey = "backup:b")
+        assertNull(backups.verdict("$CDN/hint-104"))
+        backups.observe(null, next, flags(next), nowMs = 2_000, streamKey = "backup:a")
+        assertEquals(true, backups.verdict("$CDN/hint-104"))
+    }
+
+    @Test
+    fun aPlaylistWithoutAMediaSequenceMatchesByAddressOnly() {
+        val gate = PrefetchGate(route)
+        gate.observe(variantUrl, "#EXTM3U\n#EXTINF:2.000,live\n$CDN/a\n#EXT-X-TWITCH-PREFETCH:$CDN/hint\n", listOf(false), nowMs = 0)
+        gate.observe(variantUrl, "#EXTM3U\n#EXTINF:2.000,live\n$CDN/b\n", listOf(false), nowMs = 2_000)
+        assertNull(gate.verdict("$CDN/hint"))
+    }
+
+    @Test
+    fun aPromotedHintRelistedUnderAnotherAddressIsServed() = runTest {
+        val cleaner = cleaner(this) { BEFORE_POD }
+        cleaner.clean(variantUrl, window(100, adFrom = null, hints = listOf("$CDN/hint-104")), null, null, singleRendition = true)
+        val answer = async { cleaner.awaitPromoted("$CDN/hint-104", variantUrl) }
+        runCurrent()
+        assertFalse(answer.isCompleted)
+        cleaner.clean(variantUrl, window(101, adFrom = null, hints = emptyList()), null, null, singleRendition = true)
+        runCurrent()
+        assertTrue(answer.isCompleted, "answered by the next refresh, not the deadline")
+        assertTrue(answer.await())
+    }
     private fun cleaner(scope: TestScope, upstream: () -> String): MediaPlaylistCleaner {
         val http = HttpClient(
             MockEngine(

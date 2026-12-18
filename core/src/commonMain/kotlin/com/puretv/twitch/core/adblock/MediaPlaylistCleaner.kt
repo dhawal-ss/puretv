@@ -294,7 +294,7 @@ class MediaPlaylistCleaner(
     private fun backupResult(backup: BackupStreamResolver.BackupResult, refresh: Refresh, verdict: AdVerdict): Result {
         adBlockEngine.reportAdBlocked(refresh.channelLogin)
         // Hints promoted from a backup are answered by the backup's own listings.
-        observe(null, backup.mediaPlaylist)
+        observe(null, backup.mediaPlaylist, streamKey = "backup:${backup.session}")
         return Result(
             atLiveEdge(backup.mediaPlaylist, refresh, backup.session),
             Strategy.BACKUP,
@@ -324,9 +324,9 @@ class MediaPlaylistCleaner(
     }
 
     /** Tells the [prefetchGate] what [playlist] lists, and which of it is ad. */
-    private fun observe(variantUrl: String?, playlist: String) {
+    private fun observe(variantUrl: String?, playlist: String, streamKey: String? = variantUrl) {
         val gate = prefetchGate ?: return
-        gate.observe(variantUrl, playlist, adBlockEngine.adSegmentFlags(playlist), nowMs())
+        gate.observe(variantUrl, playlist, adBlockEngine.adSegmentFlags(playlist), nowMs(), streamKey)
     }
 
     /**

@@ -15,7 +15,8 @@ import kotlin.test.assertTrue
  * URL and token cut down: a pre-roll window (all ad) and the first window of a mid-roll
  * (one ad segment after fifteen of content), each with the backup playlist PureTV
  * served in its place. They pin the detector to what Twitch sends today, not to
- * hand-written shapes.
+ * hand-written shapes. Also two consecutive plain windows whose prefetch hint is listed
+ * under a different address.
  */
 class LiveCaptureFixturesTest {
     private fun fixture(name: String): String =
@@ -119,5 +120,20 @@ class LiveCaptureFixturesTest {
         assertTrue(mapBefore != null, "an init segment precedes the first content segment:\n$stripped")
         assertFalse(AdMarkers.containsAds(stripped))
         assertTrue(lines.filter { it.startsWith("#EXTINF") }.all { it.endsWith(",live") })
+    }
+
+    @Test fun aRealPrefetchHintRelistedUnderAnotherAddressIsDecidedByItsPlace() {
+        // Two consecutive coopertv playlists (2026-12-18, 1080p60): the first's prefetch hint is
+        // listed by the second under a different URL, the same bytes (checked live by hash).
+        val before = fixture("prefetch-relisted-before.m3u8")
+        val after = fixture("prefetch-relisted-after.m3u8")
+        val hint = TwitchPrefetch.hints(before).first()
+        assertFalse(hint in after.lines(), "Twitch lists it under another address")
+        val gate = PrefetchGate("http://127.0.0.1:7979/prefetch")
+        val variant = "https://example.invalid/v1/playlist/x.m3u8"
+        gate.observe(variant, before, engine.adSegmentFlags(before), nowMs = 0)
+        assertEquals(null, gate.verdict(hint))
+        gate.observe(variant, after, engine.adSegmentFlags(after), nowMs = 2_000)
+        assertEquals(true, gate.verdict(hint), "content at its place, so the player gets it")
     }
 }
