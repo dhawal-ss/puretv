@@ -116,6 +116,32 @@ class EmoteRetryTest {
     }
 
     @Test
+    fun theKnownSetSurvivesARestartSoTheFirstLoadAfterItCanFallBack() = runTest {
+        val files = HashMap<String, String>()
+        val store = object : com.puretv.twitch.core.storage.TextStore {
+            override suspend fun read(name: String): String? = files[name]
+            override suspend fun write(name: String, text: String) { files[name] = text }
+        }
+        fun engine(userUp: Boolean) = HttpClient(MockEngine { request ->
+            val url = request.url.toString()
+            when {
+                "7tv.io/v3/users/twitch" in url ->
+                    if (userUp) respond(userPayload, HttpStatusCode.OK, jsonHeaders) else respond("{}", HttpStatusCode.ServiceUnavailable, jsonHeaders)
+                "7tv.io/v3/emote-sets/set1" in url -> respond(setPayload, HttpStatusCode.OK, jsonHeaders)
+                "betterttv" in url || "frankerfacez" in url -> respond("""{"channelEmotes":[],"sharedEmotes":[],"sets":{}}""", HttpStatusCode.OK, jsonHeaders)
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        })
+        EmoteRepository(engine(userUp = true), PersistentEmoteCache(store)).loadChannelEmotes("123", "chan")
+        assertEquals("set1", files["emotes-7tv-set-123"])
+
+        // A new run (nothing in memory) whose 7TV user payload is down at once.
+        val afterRestart = EmoteRepository(engine(userUp = false), PersistentEmoteCache(store))
+        val loaded = afterRestart.refreshChannelEmotes("123", "chan")
+        assertEquals(setOf("peepoHey", "Clap"), loaded.map { it.name }.toSet())
+    }
+
+    @Test
     fun withNoKnownSetAFailingUserPayloadIsReportedAsDownAndCacheKeepsServing() = runTest {
         val cache = InMemoryEmoteCache()
         val cached = com.puretv.twitch.core.model.ChannelEmote("9", "peepoHey", "https://cdn.7tv.app/emote/9/3x.webp", EmoteProvider.SEVENTV, animated = false)

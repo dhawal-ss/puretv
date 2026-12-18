@@ -457,6 +457,7 @@ enum class Str(val en: String, val plural: Boolean = false) {
     SetCompatVideoHint("Compatible uses the older Direct3D 9 path in VLC and non-flip presentation in mpv, which capture software hooks more reliably. It is slower."),
     SetCompatOverlays("Overlays found in PureTV: {overlays}."),
     SetCompatNoOverlays("No overlay software is hooked into PureTV."),
+    ChatWidthHint("Drag this edge to change the width of chat. Double-click it to go back."),
     SetCompatRestart("Restart PureTV"),
     SetCompatNextStart("Applies the next time PureTV starts."),
     CompatAuto("Automatic"),

@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -42,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.ui.chat.ChatLayout
+import com.puretv.twitch.core.i18n.Str
+import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.ui.theme.PureTvMotion
 import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.sidePanelReveal
@@ -60,6 +64,17 @@ class ChatWidthState internal constructor(private val store: DesktopSettingsStor
     internal var savedDp by mutableFloatStateOf(store.settings.value.desktopChatWidthDp)
     private var dragDp by mutableStateOf<Float?>(null)
 
+    /** The one-time "drag the edge to resize" hint, until it has been seen or the viewer has used the handle. */
+    var hintVisible by mutableStateOf(!store.settings.value.desktopChatWidthHintSeen)
+        private set
+
+    /** The hint is done with: shown long enough, or the handle was used. Never shown again. */
+    fun dismissHint() {
+        if (!hintVisible) return
+        hintVisible = false
+        store.updateSettings { it.copy(desktopChatWidthHintSeen = true) }
+    }
+
     /** The widest the last layout allowed, so a drag stops where the video would get too narrow. */
     internal var maxDp: Float = ChatLayout.MAX_W
 
@@ -70,6 +85,7 @@ class ChatWidthState internal constructor(private val store: DesktopSettingsStor
 
     /** Widens chat by [deltaDp] (negative narrows it). */
     fun drag(deltaDp: Float) {
+        dismissHint()
         dragDp = ChatLayout.dragTo(widthDp, deltaDp, maxDp)
     }
 
@@ -84,6 +100,7 @@ class ChatWidthState internal constructor(private val store: DesktopSettingsStor
 
     /** Back to the default width (a double click on the handle). */
     fun reset() {
+        dismissHint()
         dragDp = null
         savedDp = ChatLayout.DEFAULT_W
         store.updateSettings { it.copy(desktopChatWidthDp = ChatLayout.DEFAULT_W) }
@@ -167,9 +184,32 @@ fun ChatSidePanel(
         }
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
             if (composed) content(Modifier.fillMaxSize().sidePanelReveal { reveal.value })
+            // First time only: say that the edge can be dragged. It goes after a few seconds
+            // of chat being open, or the moment the handle is used.
+            if (open && width.hintVisible) {
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.delay(HINT_MS)
+                    width.dismissHint()
+                }
+                val c = PureTvTheme.colors
+                Text(
+                    tr(Str.ChatWidthHint),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.onPrimaryContainer,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 10.dp, start = 10.dp, end = 10.dp)
+                        .clip(PureTvTheme.shapes.pillShape)
+                        .background(c.primaryContainer)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
         }
     }
 }
+
+/** How long the first-run resize hint stays up. */
+private const val HINT_MS = 9_000L
 
 private val HANDLE_HIT_WIDTH = 14.dp
 private val GRIP_WIDTH = 4.dp

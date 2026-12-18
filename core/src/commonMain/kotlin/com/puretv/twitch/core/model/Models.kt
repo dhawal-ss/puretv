@@ -364,6 +364,8 @@ data class AppSettings(
     val desktopRenderApi: String = "auto",
     /** Desktop: "auto" or "compatible" video output, for overlay and capture software. Applies after a restart. */
     val desktopVideoOutput: String = "auto",
+    /** Desktop: the one-time "drag the edge to resize chat" hint has been shown. */
+    val desktopChatWidthHintSeen: Boolean = false,
     val desktopChatOverlayOpacity: Float = 0.72f,
     val desktopChatOpen: Boolean = true,
     // The player's volume (0 to 100) and mute, kept between sessions. Desktop only for now.

@@ -420,6 +420,7 @@ SetCompatVideo = Uscita video
 SetCompatVideoHint = Compatibile usa il vecchio percorso Direct3D 9 in VLC e la presentazione senza flip in mpv, che il software di cattura aggancia in modo più affidabile. È più lento.
 SetCompatOverlays = Overlay trovati in PureTV: {overlays}.
 SetCompatNoOverlays = Nessun software di overlay è agganciato a PureTV.
+ChatWidthHint = Trascina questo bordo per cambiare la larghezza della chat. Doppio clic per tornare indietro.
 SetCompatRestart = Riavvia PureTV
 SetCompatNextStart = Vale al prossimo avvio di PureTV.
 CompatAuto = Automatico

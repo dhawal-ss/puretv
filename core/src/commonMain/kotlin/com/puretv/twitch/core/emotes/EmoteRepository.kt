@@ -230,7 +230,7 @@ class EmoteRepository(
             // The per-user payload is the heavy, failure-prone request. When an earlier
             // fetch this session told us which set the channel uses, ask for that set
             // directly instead of giving up; with no known set the failure stands.
-            val knownSet = channelFetchLock.withLock { sevenTvSets[channelId]?.id } ?: throw e
+            val knownSet = channelFetchLock.withLock { sevenTvSets[channelId]?.id } ?: cache.sevenTvSetId(channelId) ?: throw e
             return try {
                 sevenTvEmotes(
                     json.decodeFromString(
@@ -251,7 +251,10 @@ class EmoteRepository(
         val set = json.decodeFromString(SevenTvUserDto.serializer(), text).emoteSet
         when {
             set == null -> rememberSevenTvSet(channelId, SevenTvEmoteSetRef(null))
-            set.id != null -> rememberSevenTvSet(channelId, SevenTvEmoteSetRef(set.id))
+            set.id != null -> {
+                rememberSevenTvSet(channelId, SevenTvEmoteSetRef(set.id))
+                cache.putSevenTvSetId(channelId, set.id)
+            }
         }
         return sevenTvEmotes(set)
     }
@@ -298,6 +301,13 @@ interface EmoteCache {
     suspend fun putGlobalEmotes(emotes: List<ChannelEmote>)
     suspend fun channelEmotes(channelId: String): List<ChannelEmote>?
     suspend fun putChannelEmotes(channelId: String, emotes: List<ChannelEmote>)
+
+    /**
+     * The 7TV emote set id [channelId] used when last seen, kept across restarts so a 7TV user
+     * payload that times out on the first load can still fall back to the set by id. Null when unknown.
+     */
+    suspend fun sevenTvSetId(channelId: String): String? = null
+    suspend fun putSevenTvSetId(channelId: String, setId: String) {}
 }
 
 /**
@@ -338,6 +348,14 @@ class PersistentEmoteCache(
     override suspend fun channelEmotes(channelId: String): List<ChannelEmote>? = get(CHANNEL_PREFIX + channelId)
     override suspend fun putChannelEmotes(channelId: String, emotes: List<ChannelEmote>) = put(CHANNEL_PREFIX + channelId, emotes)
 
+    override suspend fun sevenTvSetId(channelId: String): String? =
+        runCatching { store.read(SET_PREFIX + channelId)?.trim()?.takeIf { it.isNotEmpty() && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } } }.getOrNull()
+
+    override suspend fun putSevenTvSetId(channelId: String, setId: String) {
+        if (setId.isBlank()) return
+        runCatching { store.write(SET_PREFIX + channelId, setId) }
+    }
+
     private suspend fun get(name: String): List<ChannelEmote>? {
         lock.withLock { memory[name] }?.let { return it }
         val text = store.read(name) ?: return null
@@ -355,5 +373,6 @@ class PersistentEmoteCache(
     private companion object {
         const val GLOBAL = "emotes-global.json"
         const val CHANNEL_PREFIX = "emotes-channel-"
+        const val SET_PREFIX = "emotes-7tv-set-"
     }
 }

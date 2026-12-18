@@ -233,6 +233,7 @@ class DesktopSettingsStore(
         val showRoomModes: Boolean = true,
         val desktopRenderApi: String = "auto",
         val desktopVideoOutput: String = "auto",
+        val desktopChatWidthHintSeen: Boolean = false,
         val desktopChatOverlayOpacity: Float = 0.72f,
         val desktopChatOpen: Boolean = true,
         // The player's sound. Missing from older files, which then start at half volume, unmuted.
@@ -291,6 +292,7 @@ class DesktopSettingsStore(
         showRoomModes = showRoomModes,
         desktopRenderApi = desktopRenderApi,
         desktopVideoOutput = desktopVideoOutput,
+        desktopChatWidthHintSeen = desktopChatWidthHintSeen,
         desktopChatOverlayOpacity = desktopChatOverlayOpacity.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.72f,
         desktopChatOpen = desktopChatOpen,
         playerVolume = playerVolume.coerceIn(0, 100),
@@ -348,6 +350,7 @@ class DesktopSettingsStore(
         showRoomModes = showRoomModes,
         desktopRenderApi = desktopRenderApi,
         desktopVideoOutput = desktopVideoOutput,
+        desktopChatWidthHintSeen = desktopChatWidthHintSeen,
         desktopChatOverlayOpacity = desktopChatOverlayOpacity,
         desktopChatOpen = desktopChatOpen,
         playerVolume = playerVolume,

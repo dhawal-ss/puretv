@@ -521,3 +521,22 @@ fun TvSectionHeading(title: String, modifier: Modifier = Modifier) {
 fun TvDivider(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(2.dp).background(PureTvTvTheme.colors.outlineVariant))
 }
+
+/**
+ * "Drops" over a live card: the stream has Drops switched on. Only a marker, since Twitch
+ * credits Drops from its own player and not from here.
+ */
+@Composable
+fun TvDropsPill(modifier: Modifier = Modifier, height: Dp = 28.dp) {
+    val c = PureTvTvTheme.colors
+    Box(
+        modifier
+            .height(height)
+            .clip(CircleShape)
+            .background(c.tertiaryContainer)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(tr(Str.DropsBadge), style = PureTvTvType.badge, color = c.onTertiaryContainer, maxLines = 1)
+    }
+}
