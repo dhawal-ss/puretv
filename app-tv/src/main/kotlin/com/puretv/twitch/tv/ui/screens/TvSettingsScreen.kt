@@ -20,6 +20,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -859,10 +864,17 @@ private fun ReportProblemSection(version: String) {
         Text(tr(Str.ReportProblemTvHint), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         if (qr != null) {
             Spacer(Modifier.height(16.dp))
+            // Focusable, so D-pad down reaches it and the page scrolls it into view: the page only
+            // scrolls when focus moves, and nothing else in this section takes focus.
+            var focused by remember { mutableStateOf(false) }
             androidx.compose.foundation.Image(
                 bitmap = qr,
                 contentDescription = tr(Str.SetReportProblem),
-                modifier = Modifier.size(180.dp),
+                modifier = Modifier
+                    .size(180.dp)
+                    .onFocusChanged { focused = it.isFocused }
+                    .then(if (focused) Modifier.border(3.dp, c.primary, RoundedCornerShape(8.dp)) else Modifier)
+                    .focusable(),
             )
         }
     }
