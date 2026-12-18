@@ -305,6 +305,12 @@ class ReplayBenchmarkTest {
         Scenario("midroll_titles_only", "Mid-roll with no DATERANGE at all, unknown-id titles; no clean backup.", 200_000) { roles ->
             everyType(roles) { type -> SessionSpec(type, pods = listOf(midroll(60_000, 1, TitleStyle.UNKNOWN_ID, DateRangeStyle.NONE))) }
         },
+        Scenario("midroll_renamed_class", "Mid-roll whose DATERANGE class is renamed inside the ad family; unrelated numeric titles; no clean backup.", 200_000) { roles ->
+            everyType(roles) { type -> SessionSpec(type, pods = listOf(Pod(OPEN_MS + 60_000, listOf(30.235, 15.0), TitleStyle.UNKNOWN_ID, DateRangeStyle.REPEATED, "twitch-ad-break"))) }
+        },
+        Scenario("long_pod_no_backup", "Five-spot, 2.5 minute mid-roll on every session: nothing clean to show for the whole pod.", 300_000) { roles ->
+            everyType(roles) { type -> SessionSpec(type, pods = listOf(midroll(40_000, 5))) }
+        },
         Scenario("six_spot_midroll", "Six-spot mid-roll on the primary; backups clean.", 300_000) { roles ->
             everyType(roles) { type -> SessionSpec(type, pods = if (type == roles.primary) listOf(midroll(40_000, 6)) else emptyList()) }
         },
@@ -509,13 +515,17 @@ class ReplayBenchmarkTest {
             gate(run, "backward_sequence_moves", 0.0)
             gate(run, "content_repeats", 0.0)
             gate(run, "unmarked_source_switches", 0.0)
-            gate(run, "empty_playlists", 0.0)
+            // A pod longer than one hold ends the hold with an empty playlist, by design: the player has nothing it may show.
+            if (!run.startsWith("long_pod_no_backup/")) gate(run, "empty_playlists", 0.0)
         }
         for (profile in PROFILES.map { it.name }) {
             // Nothing to do on a clean stream: no switches, stalls or drops.
             for (metric in listOf("source_switches", "longest_stall_ms", "content_segments_dropped", "discontinuities")) {
                 gate("clean/$profile", metric, 0.0)
             }
+            // Nothing clean to show: the picture waits out the pod and no longer (the pod is 120.2 s, the renamed-class one 45.2 s).
+            gate("long_pod_no_backup/$profile", "longest_stall_ms", 127_000.0)
+            gate("midroll_renamed_class/$profile", "longest_stall_ms", 52_000.0)
             // With a clean, quick backup available the picture never waits on the ad.
             for (scenario in listOf("preroll_backup_clean", "slow_first_backup_mint")) {
                 gate("$scenario/$profile", "time_to_first_content_ms", 5_000.0)

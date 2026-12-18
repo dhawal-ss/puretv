@@ -51,6 +51,8 @@ class SyntheticPodGenerator(
         val spotSeconds: List<Double> = listOf(PREROLL_SPOT_SECONDS),
         val titles: TitleStyle = TitleStyle.AMAZON,
         val dateRange: DateRangeStyle = DateRangeStyle.REPEATED,
+        /** The class Twitch puts on the pod's DATERANGE; anything but the stitched one also drops `stitched` from the id. */
+        val dateRangeClass: String = STITCHED_CLASS,
     )
 
     /** One player type's session and how its requests behave. */
@@ -192,12 +194,16 @@ class SyntheticPodGenerator(
         adSlots.getValue(playerType).entries
             .first { it.value.pod == ad.pod && it.value.spotIndex == ad.spotIndex && it.value.firstOfSpot }.key
 
-    private fun stitchedDateRange(slot: Long, ad: AdSlot): String =
-        "#EXT-X-DATERANGE:ID=\"stitched-ad-$slot-${ad.spotIndex}\",CLASS=\"twitch-stitched-ad\"," +
+    private fun stitchedDateRange(slot: Long, ad: AdSlot): String {
+        val renamed = ad.pod.dateRangeClass != STITCHED_CLASS
+        val id = (if (renamed) "break-" else "stitched-ad-") + "$slot-${ad.spotIndex}"
+        return "#EXT-X-DATERANGE:ID=\"$id\",CLASS=\"${ad.pod.dateRangeClass}\"," +
             "START-DATE=\"${pdt(slot)}\",DURATION=${fmt(ad.spotSeconds)},X-TV-TWITCH-AD-POD-POSITION=\"${ad.spotIndex}\""
+    }
 
     companion object {
         const val SLOT_MS = 2_000L
+        const val STITCHED_CLASS = "twitch-stitched-ad"
         const val PREROLL_SPOT_SECONDS = 30.235
 
         fun segmentUri(playerType: String, slot: Long, ad: Boolean): String =
