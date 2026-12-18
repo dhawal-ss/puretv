@@ -17,6 +17,10 @@ package com.puretv.twitch.core.stream
  *  - A re-check on 18 live channels (2026-12-13), minting exactly as the apps
  *    do: `embed`, `frontpage` and `popout` all served 1080p with no ad at
  *    entry; `site` served 1080p with an ad at entry on 5 of 18.
+ *  - The live soak (`LiveSoakTest`, 2026-12-18): 57 entries per type across the
+ *    top channels, ad in the first window on 0 `embed`, 0 `frontpage`, 1 `popout`,
+ *    27 `site`. Over about 160 channel-minutes on `embed` no break appeared at all,
+ *    and in 41 `site` breaks a cached `frontpage` backup was clean every time.
  *
  * Hence `embed` first, then `frontpage` (it shares fewer of `embed`'s rare
  * pods than `popout` does), then `popout`. `site` is left out: when the others
