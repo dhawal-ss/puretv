@@ -112,6 +112,7 @@ class VlcPlayer(
             }
 
             override fun paused(mediaPlayer: MediaPlayer) {
+                if (pausedAtMs == null) pausedAtMs = System.currentTimeMillis()
                 pausedByUser = true
                 _status.update { it.copy(isPlaying = false) }
             }
@@ -451,12 +452,17 @@ class VlcPlayer(
         private set
     @Volatile private var pauseAfterStart = false
 
+    // When the current pause began (null while playing), so a long pause on a live stream
+    // resumes at the live edge instead of where the window has moved on from (see LiveResume).
+    @Volatile private var pausedAtMs: Long? = null
+
     /** The per-media options for starting [currentUrl] again: a live stream as it was, a past video where it is now. */
     private fun optionsToReplay(): Array<String> =
         if (isVod) VodPlayback.startOptions(lastGoodMs) else currentOptions
 
     private fun start(requestedUrl: String, options: Array<String>) {
         if (mediaPlayer == null) return
+        pausedAtMs = null // a new stream starts unpaused
         // Tagged with this player, so its leaving below releases only its own held segments.
         val streamUrl = LocalStreamProxy.forPlayer(requestedUrl, playerId)
         // libVLC stops the old media before opening this one and waits on its open
@@ -517,6 +523,7 @@ class VlcPlayer(
 
     override fun pause() {
         val mp = mediaPlayer ?: return
+        pausedAtMs = System.currentTimeMillis()
         vlc { if (mp === mediaPlayer && mp.status().state() == State.PLAYING) mp.controls().pause() }
     }
 
@@ -550,9 +557,16 @@ class VlcPlayer(
         val options = if (isVod) {
             VodPlayback.startOptions(VodPlayback.replayStartMs(lastGoodMs, _status.value.durationMs))
         } else currentOptions
+        // A live stream paused for long has moved on: start again at the live edge (LiveResume).
+        // Live is what came through the proxy's /stream route: past broadcasts and clips play
+        // by play() too, so isVod alone does not say.
+        val live = !isVod && LocalStreamProxy.channelOfStreamUrl(url) != null
+        val restart = LiveResume.restartAtLiveEdge(live, pausedAtMs, System.currentTimeMillis())
+        pausedAtMs = null
+        if (restart) LocalStreamProxy.playerLeaving(url)
         vlc {
             if (mp !== mediaPlayer) return@vlc
-            if (mp.status().state() == State.PAUSED) mp.controls().play()
+            if (mp.status().state() == State.PAUSED && !restart) mp.controls().play()
             else if (url != null) {
                 pauseAfterStart = false
                 playOnWorker(mp, url, options, "Playback start failed")

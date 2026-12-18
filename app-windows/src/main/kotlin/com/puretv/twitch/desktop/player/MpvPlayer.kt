@@ -508,6 +508,7 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
     override fun play(streamUrl: String, lowLatency: Boolean) {
         pendingUrl = streamUrl
         pendingStartMs = 0
+        pausedAtMs = null
         speed = VodSpeed.NORMAL
         withCtx { l, c -> doPlay(l, c, streamUrl) } // else attachToPanel drains pendingUrl
     }
@@ -515,13 +516,35 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
     override fun playAt(streamUrl: String, startMs: Long) {
         pendingUrl = streamUrl
         pendingStartMs = startMs.coerceAtLeast(0)
+        pausedAtMs = null
         speed = VodSpeed.NORMAL
         withCtx { l, c -> doPlay(l, c, streamUrl, pendingStartMs) }
     }
 
-    override fun pause() = withCtx { l, c -> runCatching { l.mpv_set_property_string(c, "pause", "yes") }; Unit }
+    // When the current pause began (null while playing): a long pause on a live stream
+    // resumes at the live edge, not where the window has moved on from (see LiveResume).
+    @Volatile private var pausedAtMs: Long? = null
 
-    override fun resume() = withCtx { l, c -> runCatching { l.mpv_set_property_string(c, "pause", "no") }; Unit }
+    override fun pause() {
+        pausedAtMs = System.currentTimeMillis()
+        withCtx { l, c -> runCatching { l.mpv_set_property_string(c, "pause", "yes") }; Unit }
+    }
+
+    override fun resume() {
+        val url = pendingUrl
+        val live = pendingStartMs == 0L && LocalStreamProxy.channelOfStreamUrl(url) != null
+        val restart = LiveResume.restartAtLiveEdge(live, pausedAtMs, System.currentTimeMillis())
+        pausedAtMs = null
+        withCtx { l, c ->
+            runCatching { l.mpv_set_property_string(c, "pause", "no") }
+            // Load the stream again: mpv starts it near the end of the playlist, at live.
+            if (restart && url != null) {
+                LocalStreamProxy.playerLeaving(url)
+                doPlay(l, c, url)
+            }
+            Unit
+        }
+    }
 
     override fun togglePlayPause() { if (_status.value.isPlaying) pause() else resume() }
 
