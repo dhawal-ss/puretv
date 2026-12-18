@@ -117,7 +117,7 @@ Sideloaded, not on the Play Store. Needs Android 8.0 or newer.
 2. Android will ask to allow installs from your browser the first time. Turn it on, then tap **Install**.
 3. Open PureTV, tap **Copy code**, then go to **twitch.tv/activate** and paste it.
 
-You also get Picture-in-Picture and a fill-to-edge fullscreen that uses the whole display including the camera cutout. Double-tap the video to toggle it.
+You also get Picture-in-Picture and a fullscreen that can fill the whole display including the camera cutout (the aspect button in the controls switches fill and fit). Double-tap the video to go fullscreen and double-tap again to come back to the player with chat.
 
 </details>
 

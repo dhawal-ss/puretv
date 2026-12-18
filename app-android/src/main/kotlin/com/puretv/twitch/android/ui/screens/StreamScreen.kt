@@ -485,9 +485,10 @@ private fun PlayerArea(
             playableUrl = playableUrl,
             useController = !isInPip,
             resizeMode = resizeMode,
-            // Double-tap the video to toggle fill/fit, but only in fullscreen where
-            // filling the whole display (and cutout) is meaningful.
-            onDoubleTap = { if (fullscreen) onToggleFill() },
+            // Double-tap the video to go fullscreen, and again to come back to the player
+            // with chat, in portrait and landscape alike. Fill-to-edge is the aspect button
+            // in the fullscreen controls.
+            onDoubleTap = onToggleFullscreen,
             onControlsVisibilityChanged = { controlsVisible = it },
             metadata = metadata,
             lowLatency = lowLatency,
