@@ -22,6 +22,7 @@ import com.puretv.twitch.core.chat.ChatCommandHandler
 import com.puretv.twitch.core.chat.ChatCommandRoom
 import com.puretv.twitch.core.chat.ChatRoomModes
 import com.puretv.twitch.core.chat.ChatSendOutcome
+import com.puretv.twitch.core.chat.roomModeRejections
 import com.puretv.twitch.core.chat.ChatTimeline
 import com.puretv.twitch.core.chat.ChatTimelineState
 import com.puretv.twitch.core.chat.ChatUserCard
@@ -602,6 +603,8 @@ data class StreamChatState(
     val mentionMessages: List<ChatMessage> = emptyList(),
     /** Slow, emote-only, followers-only and sub-only, shown above the composer. */
     val roomModes: ChatRoomModes = ChatRoomModes(),
+    /** Messages refused because of a room mode (slow, subs-only, ...); brings the chips back. */
+    val roomModeRefusals: Int = 0,
     val emotes: List<PickableEmote> = emptyList(),
     /** Emote providers (7TV, BTTV, FFZ) that failed their last load, so the picker can say so. */
     val emoteProvidersDown: Set<EmoteProvider> = emptySet(),
@@ -1014,7 +1017,11 @@ class StreamViewModel(
                     },
                     decorate = { it.copy(parsedParts = applyThirdPartyEmotes(it.parsedParts, emoteIndex)) },
                 )
-                if (changes.isNotEmpty()) _chat.update { it.withChat(changes) }
+                val refusals = roomModeRejections(batch)
+                if (changes.isNotEmpty() || refusals > 0) _chat.update {
+                    val next = it.withChat(changes)
+                    if (refusals > 0) next.copy(roomModeRefusals = next.roomModeRefusals + refusals) else next
+                }
             }
         }
     }

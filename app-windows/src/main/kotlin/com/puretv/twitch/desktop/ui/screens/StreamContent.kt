@@ -154,6 +154,8 @@ import com.puretv.twitch.desktop.ui.StreamViewModel
 import com.puretv.twitch.desktop.ui.WindowDestination
 import com.puretv.twitch.desktop.ui.chat.ChatAppearance
 import com.puretv.twitch.desktop.ui.chat.ChatLayout
+import com.puretv.twitch.desktop.ui.chat.ChipsDismissal
+import com.puretv.twitch.desktop.ui.chat.roomModeChipsVisible
 import com.puretv.twitch.desktop.ui.chat.ChatPlacement
 import com.puretv.twitch.desktop.ui.chat.ChatScale
 import com.puretv.twitch.desktop.ui.chat.ComposerKeyAction
@@ -1241,7 +1243,7 @@ private fun StreamChatPanel(
             }
         }
 
-        RoomModeChips(chat.roomModes)
+        RoomModeChips(chat.roomModes, chat.roomModeRefusals, appSettings.showRoomModes)
 
         ChatInputBar(
             canChat = chat.canChat,
@@ -1268,14 +1270,15 @@ private fun StreamChatPanel(
  * is explained before it is typed. Takes no space when the room is open.
  */
 @Composable
-internal fun RoomModeChips(modes: ChatRoomModes) {
+internal fun RoomModeChips(modes: ChatRoomModes, refusals: Int = 0, showSetting: Boolean = true) {
     // Keyed on the language too: the labels are words, and a remembered list would
     // keep the old language until the room's modes next changed.
     val labels = remember(modes, L10n.language) { modes.labels() }
-    // Dismissed for these modes only: when the room changes its rules the row is back,
+    // Dismissed for these modes only: when the room changes its rules, or a message is refused
+    // because of one, the row is back,
     // since a rule that changed is news again.
-    var dismissedFor by remember { mutableStateOf<ChatRoomModes?>(null) }
-    if (labels.isEmpty() || dismissedFor == modes) return
+    var dismissedFor by remember { mutableStateOf<ChipsDismissal?>(null) }
+    if (!roomModeChipsVisible(modes, labels.isNotEmpty(), showSetting, refusals, dismissedFor)) return
     val c = PureTvTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1291,7 +1294,7 @@ internal fun RoomModeChips(modes: ChatRoomModes) {
         ExpressiveIconButton(
             icon = ExpressiveIcons.Close,
             contentDescription = tr(Str.Dismiss),
-            onClick = { dismissedFor = modes },
+            onClick = { dismissedFor = ChipsDismissal(modes, refusals) },
             boxSize = 28.dp,
             iconSize = 16.dp,
             tint = c.onSurfaceVariant,

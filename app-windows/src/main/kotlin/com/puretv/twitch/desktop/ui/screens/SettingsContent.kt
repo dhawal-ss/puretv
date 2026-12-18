@@ -69,6 +69,7 @@ import com.puretv.twitch.desktop.player.RtxVideoStatus
 import com.puretv.twitch.desktop.player.SuperResolutionState
 import com.puretv.twitch.desktop.ui.LocalAwtWindow
 import com.puretv.twitch.desktop.ui.SettingsViewModel
+import com.puretv.twitch.desktop.ui.LiveOpen
 import com.puretv.twitch.desktop.ui.chat.ChatLayout
 import com.puretv.twitch.desktop.ui.chat.ChatPlacement
 import com.puretv.twitch.desktop.ui.components.AnimatedReveal
@@ -141,6 +142,14 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
         )
         Spacer(Modifier.height(16.dp))
 
+        BrowsingPanel(
+            liveOpen = LiveOpen.parse(state.settings.desktopLiveOpen),
+            onLiveOpen = { v -> settingsStore.updateSettings { it.copy(desktopLiveOpen = v.key) } },
+            railLiveFirst = state.settings.desktopRailLiveFirst,
+            onRailLiveFirst = { on -> settingsStore.updateSettings { it.copy(desktopRailLiveFirst = on) } },
+        )
+        Spacer(Modifier.height(16.dp))
+
         PlaybackPanel(
             selectedQuality = StreamQuality.entries.firstOrNull {
                 state.settings.preferredQuality.equals(it.name, ignoreCase = true)
@@ -185,6 +194,8 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
             onTextSize = { size -> settingsStore.updateSettings { it.copy(chatFontSize = size.sp) } },
             showTimestamps = state.settings.chatTimestamps,
             onShowTimestamps = { on -> settingsStore.updateSettings { it.copy(chatTimestamps = on) } },
+            showRoomModes = state.settings.showRoomModes,
+            onShowRoomModes = { on -> settingsStore.updateSettings { it.copy(showRoomModes = on) } },
             showBadges = state.settings.showBadges,
             onShowBadges = { on -> settingsStore.updateSettings { it.copy(showBadges = on) } },
             compact = state.settings.compactMode,
@@ -586,6 +597,8 @@ private fun ChatPanel(
     onTextSize: (ChatTextSize) -> Unit,
     showTimestamps: Boolean,
     onShowTimestamps: (Boolean) -> Unit,
+    showRoomModes: Boolean,
+    onShowRoomModes: (Boolean) -> Unit,
     showBadges: Boolean,
     onShowBadges: (Boolean) -> Unit,
     compact: Boolean,
@@ -621,6 +634,10 @@ private fun ChatPanel(
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(label = tr(Str.SetTimestamps), description = tr(Str.SetTimestampsHint)) {
                 ExpressiveSwitch(checked = showTimestamps, onCheckedChange = onShowTimestamps)
+            }
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+            SettingsRow(label = tr(Str.SetRoomModes), description = tr(Str.SetRoomModesHint)) {
+                ExpressiveSwitch(checked = showRoomModes, onCheckedChange = onShowRoomModes)
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             SettingsRow(label = tr(Str.SetBadges), description = tr(Str.SetBadgesHint)) {
@@ -697,6 +714,42 @@ private fun ChatPanel(
                         enabled = chatWidthDp != ChatLayout.DEFAULT_W,
                     )
                 }
+            }
+        }
+    }
+}
+
+// ── Browsing ─────────────────────────────────────────────────────────────────────
+
+/** Where a click on a live channel goes, and which way round the sidebar is. */
+@Composable
+private fun BrowsingPanel(
+    liveOpen: LiveOpen,
+    onLiveOpen: (LiveOpen) -> Unit,
+    railLiveFirst: Boolean,
+    onRailLiveFirst: (Boolean) -> Unit,
+) {
+    val c = PureTvTheme.colors
+    ExpressivePanel {
+        Column {
+            Text(tr(Str.SetBrowsing), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Spacer(Modifier.height(20.dp))
+            SettingsRow(label = tr(Str.SetLiveOpen), description = tr(Str.SetLiveOpenHint)) {
+                SegmentedToggle(
+                    options = LiveOpen.entries,
+                    selected = liveOpen,
+                    label = { it.label },
+                    onSelect = onLiveOpen,
+                )
+            }
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+            SettingsRow(label = tr(Str.SetRailOrder), description = tr(Str.SetRailOrderHint)) {
+                SegmentedToggle(
+                    options = listOf(false, true),
+                    selected = railLiveFirst,
+                    label = { tr(if (it) Str.RailOrderLiveFirst else Str.RailOrderNavFirst) },
+                    onSelect = onRailLiveFirst,
+                )
             }
         }
     }

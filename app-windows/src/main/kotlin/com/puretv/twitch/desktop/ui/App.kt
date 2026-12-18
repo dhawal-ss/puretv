@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -386,12 +387,19 @@ fun App(
             }
             // Live cards, the hero, live rail rows and live follows play the stream directly.
             // Already watching, another live follow from the rail swaps the stream in place.
-            fun openStream(login: String) {
+            fun watchStream(login: String) {
                 when {
                     ctrlHeld() -> openInNewWindow(WindowDestination.Stream(login))
                     history.current.route is Route.Stream -> swap(Route.Stream(login))
                     else -> go(Route.Stream(login))
                 }
+            }
+            // What a click on a live channel in a list does is the viewer's call (Settings >
+            // Browsing). While a stream is already playing, another live follow swaps in
+            // place whatever the setting says: they are watching, and a page would stop it.
+            fun openStream(login: String) {
+                val pageFirst = LiveOpen.parse(settingsStore.settings.value.desktopLiveOpen) == LiveOpen.PAGE
+                if (pageFirst && history.current.route !is Route.Stream) openChannel(login) else watchStream(login)
             }
             DisposableEffect(registry, windowId) {
                 fun front() {
@@ -792,6 +800,10 @@ fun App(
                                         gridState = retained.browseGrid,
                                     )
                                     Destination.SEARCH -> SearchContent(
+                                        onOpenStream = { login ->
+                                            flipOrigin.record(emptyList())
+                                            openStream(login)
+                                        },
                                         koin = koin,
                                         onOpenChannel = { login ->
                                             flipOrigin.record(emptyList()) // search results are not a row to flip through
@@ -1231,56 +1243,70 @@ private fun NavigationRail(
             Spacer(Modifier.height(16.dp))
         }
 
-        Destination.entries.forEach { dest ->
-            val isSelected = dest == selected
-            val liveCount = railState.live.size
-            RailRow(
-                onClick = { onSelect(dest) },
-                expanded = expanded,
-                height = 56.dp,
-                restRadius = 28.dp,
-                hoverRadius = 16.dp,
-                color = if (isSelected) c.secondaryContainer else Color.Transparent,
-                hoverColor = if (isSelected) c.secondaryContainer else c.surfaceHigh,
-                icon = if (isSelected) dest.icon else dest.outlineIcon,
-                iconTint = if (isSelected) c.onSecondaryContainer else c.onSurfaceVariant,
-                contentDescription = dest.label,
-                trailing = {
-                    // The live count belongs to Following and only means something when
-                    // signed in with someone actually streaming.
-                    if (dest == Destination.FOLLOWING && liveCount > 0) CountBadge(liveCount.toString())
-                },
-            ) {
-                Text(
-                    dest.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) c.onSecondaryContainer else c.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    // Ellipsis, not a hard clip: "Einstellungen" or "Paramètres" may not fit the rail.
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
+        val navRows: @Composable () -> Unit = { Destination.entries.forEach { dest ->
+                val isSelected = dest == selected
+                val liveCount = railState.live.size
+                RailRow(
+                    onClick = { onSelect(dest) },
+                    expanded = expanded,
+                    height = 56.dp,
+                    restRadius = 28.dp,
+                    hoverRadius = 16.dp,
+                    color = if (isSelected) c.secondaryContainer else Color.Transparent,
+                    hoverColor = if (isSelected) c.secondaryContainer else c.surfaceHigh,
+                    icon = if (isSelected) dest.icon else dest.outlineIcon,
+                    iconTint = if (isSelected) c.onSecondaryContainer else c.onSurfaceVariant,
+                    contentDescription = dest.label,
+                    trailing = {
+                        // The live count belongs to Following and only means something when
+                        // signed in with someone actually streaming.
+                        if (dest == Destination.FOLLOWING && liveCount > 0) CountBadge(liveCount.toString())
+                    },
+                ) {
+                    Text(
+                        dest.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) c.onSecondaryContainer else c.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        // Ellipsis, not a hard clip: "Einstellungen" or "Paramètres" may not fit the rail.
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
             }
-            Spacer(Modifier.height(4.dp))
         }
 
         // The live-follow list is the rail's reason to be wide. Collapsed, it would
         // be a column of anonymous avatars, so it simply is not there.
-        if (expanded) {
-            FollowedRail(
-                state = railState,
-                onToggleOffline = { railVm.toggleOffline() },
-                onOpenChannel = onOpenChannel,
-                onOpenStream = onOpenStream,
-                onSignIn = onSignIn,
-                alertLogins = railSettings.notifyChannels,
-                onToggleAlerts = { login ->
-                    railSettingsStore.updateSettings { GoLiveAlerts.bellTapped(it, login) }
-                },
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 20.dp),
-            )
+        val followed: @Composable ColumnScope.() -> Unit = {
+            if (expanded) {
+                FollowedRail(
+                    state = railState,
+                    onToggleOffline = { railVm.toggleOffline() },
+                    onOpenChannel = onOpenChannel,
+                    onOpenStream = onOpenStream,
+                    onSignIn = onSignIn,
+                    alertLogins = railSettings.notifyChannels,
+                    onToggleAlerts = { login ->
+                        railSettingsStore.updateSettings { GoLiveAlerts.bellTapped(it, login) }
+                    },
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 20.dp),
+                )
+            }
+        }
+
+        // Live now above the navigation takes the room and the navigation sits under it; the
+        // other way round the navigation is on top and Live now fills what is left.
+        if (railSettings.desktopRailLiveFirst) {
+            followed()
+            Spacer(Modifier.height(8.dp))
+            navRows()
+        } else {
+            navRows()
+            followed()
         }
     }
 }

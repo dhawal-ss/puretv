@@ -554,7 +554,7 @@ private fun MultiChatColumn(
             )
             return@Column
         }
-        RoomModeChips(chat.modes)
+        RoomModeChips(chat.modes, chat.roomModeRefusals, appSettings.showRoomModes)
         ChatInputBar(
             canChat = chat.canChat,
             emotes = chat.emotes,

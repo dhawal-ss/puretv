@@ -352,6 +352,12 @@ data class AppSettings(
     // fullscreen), how solid it is over the video (0 to 1), and whether it was left open.
     val desktopChatWidthDp: Float = 340f,
     val desktopChatPlacement: String = "side",
+    /** Desktop: what opening a live channel does, "watch" or "page" (see LiveOpen). */
+    val desktopLiveOpen: String = "watch",
+    /** Desktop: the sidebar puts Live now above the navigation instead of below it. */
+    val desktopRailLiveFirst: Boolean = false,
+    /** Desktop: slow / emote-only / followers-only chips above the chat box. */
+    val showRoomModes: Boolean = true,
     val desktopChatOverlayOpacity: Float = 0.72f,
     val desktopChatOpen: Boolean = true,
     // The player's volume (0 to 100) and mute, kept between sessions. Desktop only for now.

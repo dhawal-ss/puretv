@@ -71,6 +71,7 @@ import org.koin.core.Koin
 fun SearchContent(
     koin: Koin,
     onOpenChannel: (String) -> Unit,
+    onOpenStream: (String) -> Unit,
     initialQuery: String? = null,
     // A category picked from the results, with the query that found it, so coming back
     // from the category finds the same search still there.
@@ -180,7 +181,7 @@ fun SearchContent(
                             items(state.results, key = { it.id }) { result ->
                                 SearchResultRow(
                                     result = result,
-                                    onClick = { onOpenChannel(result.broadcaster_login) },
+                                    onClick = { if (result.is_live) onOpenStream(result.broadcaster_login) else onOpenChannel(result.broadcaster_login) },
                                     modifier = Modifier.animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut()),
                                 )
                             }

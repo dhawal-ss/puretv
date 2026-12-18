@@ -9,6 +9,7 @@ import com.puretv.twitch.core.chat.ChatRoomModes
 import com.puretv.twitch.core.chat.ChatSendOutcome
 import com.puretv.twitch.core.chat.ChatTimeline
 import com.puretv.twitch.core.chat.ChatTimelineState
+import com.puretv.twitch.core.chat.roomModeRejections
 import com.puretv.twitch.core.chat.ChatUserCard
 import com.puretv.twitch.core.chat.ChatUserCardLoader
 import com.puretv.twitch.core.chat.TwitchChatClient
@@ -54,6 +55,8 @@ data class MultiChatState(
     val channel: String? = null,
     val messages: List<ChatMessage> = emptyList(),
     val modes: ChatRoomModes = ChatRoomModes(),
+    /** Messages refused because of a room mode; brings the chips back (see RoomModeChips). */
+    val roomModeRefusals: Int = 0,
     val emotes: List<PickableEmote> = emptyList(),
     val badges: BadgeIndex = BadgeIndex.EMPTY,
     val canChat: Boolean = false,
@@ -247,10 +250,11 @@ class MultiChatSession(
                         },
                         decorate = { it.copy(parsedParts = applyThirdPartyEmotes(it.parsedParts, emoteIndex)) },
                     )
-                    if (changes.isNotEmpty()) {
+                    val refusals = roomModeRejections(mine)
+                    if (changes.isNotEmpty() || refusals > 0) {
                         update {
                             val after = ChatTimelineState(it.messages, emptyList(), it.modes).applying(changes)
-                            it.copy(messages = after.messages, modes = after.modes)
+                            it.copy(messages = after.messages, modes = after.modes, roomModeRefusals = it.roomModeRefusals + refusals)
                         }
                     }
                 }
