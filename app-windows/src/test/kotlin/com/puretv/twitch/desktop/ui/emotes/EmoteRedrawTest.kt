@@ -39,8 +39,8 @@ class EmoteRedrawTest {
         val cache = EmoteFrameCache(HttpClient(MockEngine { respondError(HttpStatusCode.NotFound) }))
         // Twelve copies of one emote at 100 ms a frame: ten frame changes a second.
         cache.putForTest("e", AnimatedEmoteFrames(listOf(solid(Color.Red), solid(Color.Blue)), listOf(100, 100)))
-        val before = redrawsPerSecond { Column { repeat(12) { OldClockEmote() } } }
-        val after = redrawsPerSecond {
+        val before = redrawsPerSecond(perWallSecond = true) { Column { repeat(12) { OldClockEmote() } } }
+        val after = redrawsPerSecond(perWallSecond = true) {
             val clock = rememberEmoteClock()
             CompositionLocalProvider(LocalEmoteFrameCache provides cache, LocalEmoteClock provides clock) {
                 Column { repeat(12) { AnimatedEmote("e", "e", Modifier.size(8.dp)) { _, _, _, _ -> } } }

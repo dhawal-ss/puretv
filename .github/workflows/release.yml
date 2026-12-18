@@ -303,13 +303,6 @@ jobs:
           name: linux-amd64
           path: artifacts/linux-amd64
 
-      # The Flatpak job is allowed to fail without stopping a release: attach it only if it built.
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        continue-on-error: true
-        with:
-          name: flatpak-amd64
-          path: artifacts/flatpak-amd64
-
       - name: Resolve version (strip leading v from the tag)
         id: vars
         run: |
@@ -359,7 +352,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/sums
-          (cd artifacts && sha256sum windows-release/*.exe macos-arm64/*.dmg linux-amd64/*.deb $(ls flatpak-amd64/*.flatpak 2>/dev/null) | sed "s#  [^ ]*/#  #") > artifacts/sums/SHA256SUMS.txt
+          (cd artifacts && sha256sum windows-release/*.exe macos-arm64/*.dmg linux-amd64/*.deb | sed "s#  [^ ]*/#  #") > artifacts/sums/SHA256SUMS.txt
           cat artifacts/sums/SHA256SUMS.txt
 
       # Turn the top CHANGELOG.md section into the user-facing release notes —
@@ -388,12 +381,6 @@ jobs:
 
           `SHA256SUMS.txt` lists the checksum of every download.
           DL
-          if ls artifacts/flatpak-amd64/*.flatpak >/dev/null 2>&1; then
-            cat >> notes.md <<'FP'
-
-          **Linux (Flatpak, experimental):** download the `.flatpak` and install it with `flatpak install --user ./PureTV-for-Twitch-*.flatpak`. Start-at-login and update checks are off inside it, and the mpv engine is not included.
-          FP
-          fi
           echo "----- release notes -----"; cat notes.md
 
       - name: Create draft release with artifacts
@@ -407,5 +394,4 @@ jobs:
             artifacts/windows-release/**/*.exe.sig
             artifacts/macos-arm64/*.dmg
             artifacts/linux-amd64/*.deb
-            artifacts/flatpak-amd64/*.flatpak
             artifacts/sums/SHA256SUMS.txt

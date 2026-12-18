@@ -255,16 +255,13 @@ jobs:
             smoke-linux/
           retention-days: 14
 
-  # The Flatpak bundle (io.github.dhawal_ss.PureTV): the jpackage app image plus a libVLC
-  # built from source, in app-windows/packaging/flatpak. New and not yet proven on CI, so a
-  # failure here shows as a red job but does not stop a release (continue-on-error); the
-  # release only attaches the bundle when this job produced one. Until it has built cleanly at
-  # least once it stays out of release builds (inputs.release), so a release never waits on it
-  # or ships it untested. docs/FLATPAK.md has the
-  # details and what the Flathub submission still needs.
+  # The Flatpak bundle (io.github.dhawal_ss.PureTV), in app-windows/packaging/flatpak. Off for
+  # now: it has not been worked on or built cleanly yet, and CI only builds the platforms
+  # PureTV ships (Windows, macOS, the Linux .deb). To bring it back, drop the `if: false` here
+  # and attach its bundle in release.yml again. docs/FLATPAK.md has the details.
   flatpak:
     name: Linux (Flatpak bundle)
-    if: ${{ !inputs.release }}
+    if: false
     runs-on: ubuntu-24.04
     continue-on-error: true
     env:

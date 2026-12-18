@@ -16,7 +16,17 @@ import java.util.concurrent.atomic.AtomicBoolean
  * frame; on Compose Desktop each of those redraws the whole window.
  */
 @OptIn(InternalComposeUiApi::class)
-fun redrawsPerSecond(content: @Composable () -> Unit): Int {
+fun redrawsPerSecond(
+    /**
+     * Divide by the wall time that really passed. For content that changes with real time
+     * (an emote's frames follow System.nanoTime): on a slow machine the 60 sleeps below take
+     * longer than a second, more frame changes land in them, and an unscaled count read high
+     * (it failed CI on a macOS runner). Content driven by the scene's frame clock is counted
+     * per pass, as before.
+     */
+    perWallSecond: Boolean = false,
+    content: @Composable () -> Unit,
+): Int {
     val dirty = AtomicBoolean(true)
     val scene = CanvasLayersComposeScene(
         density = Density(1f),
@@ -29,9 +39,13 @@ fun redrawsPerSecond(content: @Composable () -> Unit): Int {
     try {
         var time = 0L
         var frames = 0
+        var countedFrom = 0L
         // The first ten frames let composition, layout and loads settle; then a second is counted.
         repeat(70) { i ->
-            if (i == 10) frames = 0
+            if (i == 10) {
+                frames = 0
+                countedFrom = System.nanoTime()
+            }
             if (dirty.getAndSet(false)) {
                 frames++
                 scene.render(canvas, time)
@@ -39,7 +53,9 @@ fun redrawsPerSecond(content: @Composable () -> Unit): Int {
             time += 16_666_667L
             Thread.sleep(16)
         }
-        return frames
+        if (!perWallSecond) return frames
+        val elapsedMs = (System.nanoTime() - countedFrom) / 1_000_000
+        return (frames * 1000L / elapsedMs.coerceAtLeast(1)).toInt()
     } finally {
         scene.close()
     }
