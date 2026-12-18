@@ -142,6 +142,8 @@ fun AnimatedEmote(
     name: String,
     modifier: Modifier,
     probe: Boolean = false,
+    /** Shown until the frames are ready; see the comment where it is used. */
+    stillUrl: String? = null,
     staticFallback: @Composable (url: String, name: String, modifier: Modifier, onLoaded: () -> Unit) -> Unit,
 ) {
     val cache = LocalEmoteFrameCache.current
@@ -157,6 +159,28 @@ fun AnimatedEmote(
     // Frames decoded earlier (the emote scrolled back in, or another row has it) show at once.
     var frames by remember(url) { mutableStateOf(cache.peek(url)) }
     var loaded by remember(url) { mutableStateOf(false) }
+    // A still to show while the animated file downloads (the emote picker): with one, the
+    // tile is never blank while hundreds of KB arrive, and the animated file is fetched
+    // into the disk cache right away instead of after a first load of it through Coil.
+    if (stillUrl != null && !probe) {
+        LaunchedEffect(url) {
+            if (frames == null) {
+                try {
+                    CoilEmoteDownloader.download(url)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // frames() below downloads it itself.
+                }
+                frames = cache.frames(url, download = true)
+            }
+        }
+        val shown = frames
+        if (shown == null || shown.frames.isEmpty()) {
+            staticFallback(stillUrl, name, modifier) {}
+            return
+        }
+    }
     LaunchedEffect(url, loaded) {
         if (loaded && frames == null) frames = cache.frames(url, download = !probe)
     }

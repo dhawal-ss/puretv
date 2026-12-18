@@ -37,6 +37,7 @@ Smoother playback on Source, stronger ad blocking, clips, a mini player, and fiv
 - Streams come back on their own as soon as your network does.
 - The app starts faster and uses less CPU while browsing and chatting.
 - 7TV, BTTV and FFZ emotes load faster, retry on their own, and tell you when a provider is down.
+- The emote picker opens already filled: its emotes load in the background while you watch, and animated ones show a still until they start moving.
 - Clicking the video no longer pauses it. Use the play button or Space. Double-click still goes fullscreen.
 - NVIDIA RTX Super Resolution now starts off, including after this update, because it made some streams look washed out. Turn it back on in Settings if you liked it.
 - Volume, mute and your chat layout are remembered between sessions.

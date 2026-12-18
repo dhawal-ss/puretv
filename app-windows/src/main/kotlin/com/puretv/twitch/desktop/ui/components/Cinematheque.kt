@@ -703,10 +703,12 @@ internal fun EmoteGlyph(
     mayBeAnimated: Boolean = false,
     staticUrl: String? = null,
     textOnError: Boolean = naturalAspect,
+    /** Show [staticUrl] while the animated file loads, then animate (the emote picker). */
+    stillWhileLoading: Boolean = false,
 ) {
     val sizing = if (naturalAspect) Modifier.height(size) else Modifier.size(size)
     if ((animated || mayBeAnimated) && LocalEmoteAnimation.current) {
-        AnimatedEmote(url, name, sizing, probe = !animated) { u, n, m, onLoaded ->
+        AnimatedEmote(url, name, sizing, probe = !animated, stillUrl = staticUrl.takeIf { stillWhileLoading && animated }) { u, n, m, onLoaded ->
             EmoteStill(u, n, m, size, reserveWidth = naturalAspect, textOnError = textOnError, onLoaded = onLoaded)
         }
     } else {

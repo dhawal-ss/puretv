@@ -94,6 +94,7 @@ import com.puretv.twitch.desktop.player.ProxyUnavailableException
 import com.puretv.twitch.desktop.player.audioLevellingInUse
 import com.puretv.twitch.desktop.player.liveStreamTroubled
 import com.puretv.twitch.desktop.ui.emotes.ChatEmotePrefetcher
+import com.puretv.twitch.desktop.ui.emotes.PickerEmoteWarmer
 import com.puretv.twitch.desktop.ui.emotes.EmoteDownloader
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
@@ -632,6 +633,9 @@ data class StreamChatState(
 /** How often learned 7TV name paints reach the chat: at most twice a second. */
 private const val NAME_PAINT_BATCH_MS = 500L
 
+/** How long after a stream opens the emote picker starts loading in the background. */
+private const val PICKER_WARM_DELAY_MS = 3_000L
+
 /** Stream failures no retry can fix: say why straight away. */
 internal val FINAL_FAILURES = setOf(FailureKind.OFFLINE, FailureKind.RESTRICTED, FailureKind.REGION_BLOCKED)
 
@@ -865,6 +869,17 @@ class StreamViewModel(
             scope.launch {
                 chat.map { it.chatMessages }.distinctUntilChanged { a, b -> a === b }
                     .collect { prefetcher.offer(it, settingsStore.settings.value.animateEmotes) }
+            }
+        }
+        // The emote picker's images load in the background while the stream plays, so the
+        // picker opens full (stills only; see PickerEmoteWarmer). After a short wait, so
+        // the stream's own start and the chat's first emotes go first.
+        emoteDownloader?.let { downloader ->
+            val warmer = PickerEmoteWarmer(scope, downloader)
+            scope.launch {
+                delay(PICKER_WARM_DELAY_MS)
+                chat.map { it.emotes }.distinctUntilChanged { a, b -> a === b }
+                    .collect { warmer.offer(it) }
             }
         }
         // 7TV name paints: this one collector owns the store (the scope is
