@@ -261,6 +261,7 @@ SetChatPlacementHint = Ao lado do vídeo, flutuando sobre ele ou sobre ele só n
 SetChatPlacementUnsupported = O chat sobre o vídeo precisa de um ambiente que consiga mesclar janelas (um compositor), então aqui ele fica ao lado do vídeo.
 SetChatOverlayOpacity = Chat sobre o vídeo
 SetChatOverlayOpacityHint = O quanto ele é opaco. Fica mais opaco quando o ponteiro está sobre ele.
+ChatOpacity = Opacidade do chat
 SetChatWidth = Largura do chat
 SetChatWidthHint = Arraste a borda do chat ao lado do vídeo para mudar, ou clique duas vezes na borda para voltar ao padrão.
 SetNotifications = Notificações

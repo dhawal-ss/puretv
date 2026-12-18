@@ -261,6 +261,7 @@ SetChatPlacementHint = Accanto al video, sovrapposta o sovrapposta solo in modal
 SetChatPlacementUnsupported = La chat sul video richiede un desktop in grado di fondere le finestre (un compositor), quindi qui resta accanto al video.
 SetChatOverlayOpacity = Chat sul video
 SetChatOverlayOpacityHint = Quanto è opaca. Diventa più opaca quando il puntatore è sopra.
+ChatOpacity = Opacità della chat
 SetChatWidth = Larghezza della chat
 SetChatWidthHint = Trascina il bordo della chat accanto al video per cambiarla, oppure fai doppio clic sul bordo per ripristinarla.
 SetNotifications = Notifiche

@@ -289,6 +289,7 @@ enum class Str(val en: String, val plural: Boolean = false) {
     SetChatPlacementUnsupported("Chat over the video needs a desktop that can blend windows (a compositor), so it stays beside the video here."),
     SetChatOverlayOpacity("Chat over the video"),
     SetChatOverlayOpacityHint("How solid it is. It turns more solid while the pointer is on it."),
+    ChatOpacity("Chat opacity"),
     SetChatWidth("Chat width"),
     SetChatWidthHint("Drag the edge of chat beside the video to change it, or double-click the edge to go back."),
     SetNotifications("Notifications"),

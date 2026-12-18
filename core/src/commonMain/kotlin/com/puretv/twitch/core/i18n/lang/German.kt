@@ -261,6 +261,7 @@ SetChatPlacementHint = Neben dem Video, schwebend darüber oder nur im Kino- und
 SetChatPlacementUnsupported = Chat über dem Video braucht einen Desktop, der Fenster überblenden kann (einen Compositor), deshalb bleibt er hier neben dem Video.
 SetChatOverlayOpacity = Chat über dem Video
 SetChatOverlayOpacityHint = Wie deckend er ist. Er wird deckender, solange der Mauszeiger darauf ist.
+ChatOpacity = Chat-Deckkraft
 SetChatWidth = Chatbreite
 SetChatWidthHint = Zieh den Rand des Chats neben dem Video, um sie zu ändern, oder doppelklick auf den Rand, um sie zurückzusetzen.
 SetNotifications = Benachrichtigungen

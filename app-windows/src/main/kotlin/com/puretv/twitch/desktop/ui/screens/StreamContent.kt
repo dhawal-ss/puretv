@@ -800,6 +800,10 @@ private fun StreamScreen(
     )
     val latestOverlayChatOpen = rememberUpdatedState(overlayChatOpen)
     val overlayChatShown by remember { derivedStateOf { latestOverlayChatOpen.value || overlayChatReveal.value > 0f } }
+    // The opacity slider inside chat-over-video: open or not, and the value while it is dragged
+    // (saved once when it is let go, as in Settings, so no screen gets new settings at pointer rate).
+    var overlayOpacityOpen by remember { mutableStateOf(false) }
+    var overlayOpacityDrag by remember { mutableStateOf<Float?>(null) }
     // While its edge is dragged the window stays at the widest it may be and the panel
     // inside follows the pointer: resizing a see-through window on every frame would
     // flicker. It takes its final size once, when the drag ends.
@@ -821,9 +825,10 @@ private fun StreamScreen(
                 CompositionLocalProvider(LocalContextMenuHost provides menus) {
                     ChatOverlayPanel(
                         width = chatWidth,
-                        opacity = appSettings.desktopChatOverlayOpacity,
+                        opacity = overlayOpacityDrag ?: appSettings.desktopChatOverlayOpacity,
                         reveal = overlayChatReveal,
-                        keepHeader = chatInputFocused || chatTab != ChatTab.Chat,
+                        keepHeader = chatInputFocused || chatTab != ChatTab.Chat || overlayOpacityOpen,
+                        adjustingOpacity = overlayOpacityOpen,
                     ) { headerShown, panelModifier ->
                         StreamChatPanel(
                             viewModel = viewModel,
@@ -838,6 +843,14 @@ private fun StreamScreen(
                             showHeader = headerShown,
                             onTogglePlacement = ::toggleChatPlacement,
                             onComposerBlur = ::returnKeysToPlayer,
+                            opacityOpen = overlayOpacityOpen,
+                            onToggleOpacity = { overlayOpacityOpen = !overlayOpacityOpen },
+                            opacity = overlayOpacityDrag ?: appSettings.desktopChatOverlayOpacity,
+                            onOpacityChange = { overlayOpacityDrag = it },
+                            onOpacityCommit = {
+                                overlayOpacityDrag?.let { v -> settingsStore.updateSettings { it.copy(desktopChatOverlayOpacity = v.coerceIn(0f, 1f)) } }
+                                overlayOpacityDrag = null
+                            },
                             modifier = panelModifier,
                         )
                     }
@@ -1031,6 +1044,8 @@ private fun ChatOverlayPanel(
     opacity: Float,
     reveal: State<Float>,
     keepHeader: Boolean,
+    /** The opacity control is open: show the real opacity, not the more solid one a hover gets. */
+    adjustingOpacity: Boolean = false,
     content: @Composable (headerShown: Boolean, modifier: Modifier) -> Unit,
 ) {
     val c = PureTvTheme.colors
@@ -1045,7 +1060,7 @@ private fun ChatOverlayPanel(
         }
     }
     val fill = animateFloatAsState(
-        targetValue = if (hovered || keepHeader) maxOf(opacity, OVERLAY_HOVER_OPACITY) else opacity,
+        targetValue = if (!adjustingOpacity && (hovered || keepHeader)) maxOf(opacity, OVERLAY_HOVER_OPACITY) else opacity,
         animationSpec = PureTvMotion.effects(),
         label = "overlayChatFill",
     )
@@ -1131,6 +1146,13 @@ private fun StreamChatPanel(
     onTogglePlacement: (() -> Unit)? = null,
     /** Esc left the composer. */
     onComposerBlur: () -> Unit = {},
+    /** Chat over the video: the opacity slider row is open under the header. */
+    opacityOpen: Boolean = false,
+    onToggleOpacity: (() -> Unit)? = null,
+    /** The opacity now (0 to 1), moved live while the slider is dragged and kept when it is let go. */
+    opacity: Float = 1f,
+    onOpacityChange: (Float) -> Unit = {},
+    onOpacityCommit: () -> Unit = {},
 ) {
     val chat by viewModel.chat.collectAsState()
     val c = PureTvTheme.colors
@@ -1170,6 +1192,7 @@ private fun StreamChatPanel(
                 color = card,
                 overVideo = overVideo,
                 onTogglePlacement = onTogglePlacement,
+                onToggleOpacity = if (overVideo) onToggleOpacity else null,
             )
         }
         if (overVideo) {
@@ -1180,6 +1203,29 @@ private fun StreamChatPanel(
             ) { header() }
         } else {
             header()
+        }
+
+        // The opacity control: under the header, only over the video and only when asked for. The
+        // preview is exact (no hover boost, see ChatOverlayPanel) so the change can be seen as it is made.
+        if (overVideo && opacityOpen) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(CHAT_PANEL_RADIUS))
+                    .background(c.surfaceContainer)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(tr(Str.ChatOpacity), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+                ExpressiveSlider(
+                    value = opacity,
+                    onValueChange = onOpacityChange,
+                    onValueChangeFinished = onOpacityCommit,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("${(opacity * 100).roundToInt()}%", style = PureTvType.data, color = c.onSurfaceVariant)
+            }
         }
 
         Box(
@@ -1678,6 +1724,8 @@ private fun ChatHeader(
     color: Color,
     overVideo: Boolean = false,
     onTogglePlacement: (() -> Unit)? = null,
+    /** Opens the opacity slider (chat over the video only); null hides the button. */
+    onToggleOpacity: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -1690,6 +1738,15 @@ private fun ChatHeader(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ChatTabToggle(selected = selected, mentionCount = mentionCount, onSelect = onSelectTab, modifier = Modifier.weight(1f))
+        if (onToggleOpacity != null) {
+            ExpressiveIconButton(
+                icon = ExpressiveIcons.Tune,
+                contentDescription = tr(Str.ChatOpacity),
+                onClick = onToggleOpacity,
+                boxSize = 48.dp,
+                iconSize = 22.dp,
+            )
+        }
         if (onTogglePlacement != null) {
             ExpressiveIconButton(
                 icon = if (overVideo) ExpressiveIcons.ChatDock else ExpressiveIcons.ChatOverVideo,
