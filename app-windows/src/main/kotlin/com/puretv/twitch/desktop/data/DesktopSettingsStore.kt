@@ -210,9 +210,13 @@ class DesktopSettingsStore(
         // Browse order (1.17.0). Missing from older files, which then load most viewers first.
         val browseSort: String = "viewers",
         // NVIDIA RTX Video. Missing from older files, which then load with Super
-        // Resolution and HDR off (see AppSettings). A file saved before this keeps its own value.
+        // Resolution and HDR off (see AppSettings).
         val audioBoostPercent: Int = 100,
         val rtxSuperResolution: Boolean = false,
+        // Which RTX defaults the file was written under. Super Resolution used to default
+        // to on, so a file from before [RTX_DEFAULTS_VERSION] loads with it off once; a
+        // viewer who turns it back on after that keeps it (every save writes the current version).
+        val rtxDefaultsVersion: Int = 0,
         val rtxHdr: Boolean = false,
         // Local ad-break capture. Missing from older files, which then load with it off.
         val adBreakCapture: Boolean = false,
@@ -272,7 +276,7 @@ class DesktopSettingsStore(
         audioLevelling = AudioLevelling.parse(audioLevelling),
         browseSort = CategorySort.parse(browseSort),
         audioBoostPercent = com.puretv.twitch.core.audio.AudioBoost.clamp(audioBoostPercent),
-        rtxSuperResolution = rtxSuperResolution,
+        rtxSuperResolution = rtxSuperResolutionAfterReset(rtxSuperResolution, rtxDefaultsVersion),
         rtxHdr = rtxHdr,
         adBreakCapture = adBreakCapture,
         notifyChannels = notifyChannels.mapTo(LinkedHashSet()) { it.lowercase() },
@@ -327,6 +331,7 @@ class DesktopSettingsStore(
         browseSort = browseSort.key,
         audioBoostPercent = com.puretv.twitch.core.audio.AudioBoost.clamp(audioBoostPercent),
         rtxSuperResolution = rtxSuperResolution,
+        rtxDefaultsVersion = RTX_DEFAULTS_VERSION,
         rtxHdr = rtxHdr,
         adBreakCapture = adBreakCapture,
         notifyChannels = notifyChannels.sorted(),
@@ -579,3 +584,13 @@ internal fun parseUpscalingMode(raw: String?): UpscalingMode =
 /** Lenient string -> enum: anything unrecognized (or null/legacy-missing) falls back to VLC. */
 internal fun parsePlaybackBackend(raw: String?): PlaybackBackend =
     PlaybackBackend.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: PlaybackBackend.VLC
+
+/**
+ * Bumped when an RTX Video default changes in a way existing installs should get too.
+ * 1: Super Resolution off by default (it looked over-exposed on some SDR displays).
+ */
+internal const val RTX_DEFAULTS_VERSION = 1
+
+/** Super Resolution as saved, switched off once for a file written before [RTX_DEFAULTS_VERSION]. */
+internal fun rtxSuperResolutionAfterReset(saved: Boolean, fileVersion: Int): Boolean =
+    saved && fileVersion >= RTX_DEFAULTS_VERSION
