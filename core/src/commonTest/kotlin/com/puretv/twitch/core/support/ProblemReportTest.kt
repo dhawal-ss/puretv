@@ -58,4 +58,15 @@ class ProblemReportTest {
         assertTrue(text.trimEnd().endsWith("END"))
         assertTrue("PureTV problem report" in text)
     }
+
+    @Test fun quotedAndJsonTokensAreRemovedToo() {
+        val text = Redaction.scrub(
+            """{"access_token":"tok123secret","refresh_token": "ref456secret","expires_in":3600} """ +
+                """X-TV-TWITCH-AD-RADS-TOKEN="rads789secret" X-TV-TWITCH-SESSIONID="sess000secret"""",
+        )
+        for (secret in listOf("tok123secret", "ref456secret", "rads789secret", "sess000secret")) {
+            assertFalse(secret in text, "$secret leaked: $text")
+        }
+        assertTrue("\"expires_in\":3600" in text, "harmless values stay")
+    }
 }

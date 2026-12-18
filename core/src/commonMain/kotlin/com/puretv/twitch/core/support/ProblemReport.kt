@@ -78,11 +78,18 @@ object Redaction {
     )
     private val BEARER = Regex("""(?i)(bearer|oauth)\s+[a-z0-9]{10,}""")
 
+    // The same names as JSON (`"access_token":"..."`) or a quoted attribute (`TOKEN="..."`), which
+    // the pattern above does not reach because the value starts with a quote.
+    private val QUOTED_SECRET = Regex(
+        """(?i)("?[a-z0-9_-]*(?:token|signature|secret|device_code|user_code|session)[a-z0-9_-]*"?\s*[:=]\s*)"[^"]*"""",
+    )
+
     // Twitch playback URLs carry signed tokens in the query; drop the whole query.
     private val SIGNED_URL = Regex("""(https?://[^\s"'?]*ttvnw\.net[^\s"'?]*)\?[^\s"']*""")
 
     fun scrub(text: String): String =
         text.replace(SIGNED_URL) { it.groupValues[1] + "?<removed>" }
+            .replace(QUOTED_SECRET) { it.groupValues[1] + "\"<removed>\"" }
             .replace(SECRET_PARAMS) { "${it.groupValues[1]}=<removed>" }
             .replace(BEARER) { "${it.groupValues[1]} <removed>" }
 }

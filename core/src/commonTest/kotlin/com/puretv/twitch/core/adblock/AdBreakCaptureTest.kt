@@ -135,4 +135,32 @@ class AdBreakCaptureTest {
         assertTrue(text.contains("app 1.2.3"))
         assertFalse("SECRETVALUE" in text)
     }
+
+    @Test
+    fun redactBlanksQuotedTokenSessionAndUserAttributes() {
+        val line = "#EXT-X-DATERANGE:ID=\"stitched-ad-1\",CLASS=\"twitch-stitched-ad\",START-DATE=\"2026-01-01T00:00:00Z\"," +
+            "X-TV-TWITCH-AD-RADS-TOKEN=\"eyJhbGciOiJIUzI1NiJ9.payload.secretpart\",X-TV-TWITCH-SESSIONID=\"sess123\"," +
+            "X-TV-TWITCH-AD-ROLL-TYPE=\"MIDROLL\",X-TV-TWITCH-AD-POD-LENGTH=\"3\"\n#EXT-X-TWITCH-INFO:USER-IP=\"203.0.113.7\""
+        val out = AdBreakCapture.redact(line)
+        for (secret in listOf("eyJhbGci", "secretpart", "sess123", "203.0.113.7")) {
+            assertFalse(secret in out, "$secret leaked: $out")
+        }
+        assertTrue("X-TV-TWITCH-AD-ROLL-TYPE=\"MIDROLL\"" in out, "harmless attributes stay readable")
+        assertTrue("X-TV-TWITCH-AD-POD-LENGTH=\"3\"" in out)
+        assertTrue(AdMarkers.isAdDateRange(out.lineSequence().first()), "still reads as an ad marker")
+    }
+
+    @Test
+    fun redactShortensLongOpaqueQuotedValues() {
+        val blob = "A".repeat(60)
+        val out = AdBreakCapture.redact("X-TV-TWITCH-AD-COMMERCIAL-ID=\"$blob\"")
+        assertFalse(blob in out)
+        assertTrue("AAAAAA~60" in out, out)
+    }
+
+    @Test
+    fun redactLeavesAttributeNamesBetweenShortValuesAlone() {
+        val line = "#EXT-X-DATERANGE:ID=\"a\",X-TV-TWITCH-AD-CLICK-TRACKING-ID-LONGER-THAN-FORTY=\"b\""
+        assertEquals(line, AdBreakCapture.redact(line))
+    }
 }

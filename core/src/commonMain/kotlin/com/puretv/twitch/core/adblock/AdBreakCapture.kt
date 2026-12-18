@@ -178,15 +178,27 @@ class AdBreakCapture(
         // `token=...` in free text); these key names are removed wherever they appear.
         private val SECRET = Regex("""(?i)\b(token|sig|oauth|authorization|bearer|client-id|api_key)\b\s*[=:]\s*[^\s&"',]+""")
 
+        // Playlist attributes carry their values in quotes (`X-TV-TWITCH-AD-RADS-TOKEN="..."`),
+        // which the plain pattern above does not reach: any quoted value of an attribute whose
+        // name says token, session, user or device is blanked.
+        private val QUOTED_SECRET = Regex("""(?i)([A-Z0-9-]*(?:TOKEN|SESSION|USER|DEVICE|SIGNATURE)[A-Z0-9-]*)="[^"]*"""")
+
+        // Any other long opaque quoted value is cut like a long path segment.
+        // Anchored on `="` so a stretch between two quoted values is never mistaken for one.
+        private val LONG_QUOTED = Regex("""="([^"\s]{40,})"""")
+
         /**
          * [text] with every URL cut to scheme, host and path (the query and
-         * fragment, where Twitch puts its signatures, are dropped) and any
-         * `token=`-style value blanked.
+         * fragment, where Twitch puts its signatures, are dropped), any
+         * `token=`-style value blanked, quoted token/session/user/device
+         * attributes blanked, and other long opaque quoted values shortened.
          */
-        fun redact(text: String): String =
-            SECRET.replace(URL.replace(text) { m -> shortenPath(m.value.substringBefore('?').substringBefore('#')) }) {
-                "${it.groupValues[1]}=<redacted>"
-            }
+        fun redact(text: String): String {
+            val urlsCut = URL.replace(text) { m -> shortenPath(m.value.substringBefore('?').substringBefore('#')) }
+            val quoted = QUOTED_SECRET.replace(urlsCut) { "${it.groupValues[1]}=\"<redacted>\"" }
+            val opaque = LONG_QUOTED.replace(quoted) { m -> "=\"" + shortenPath(m.groupValues[1]) + "\"" }
+            return SECRET.replace(opaque) { "${it.groupValues[1]}=<redacted>" }
+        }
 
         /**
          * Twitch signs playlist and segment URLs inside the path as well as in the
