@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.puretv.twitch.core.api.TwitchConfig
+import com.puretv.twitch.core.api.signInDetails
+import com.puretv.twitch.desktop.AppBuildConfig
 import com.puretv.twitch.core.i18n.Str
 import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.desktop.platform.openInBrowser
@@ -194,6 +196,18 @@ fun LoginContent(koin: Koin) {
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = c.onErrorContainer,
                                     textAlign = TextAlign.Center,
+                                )
+                            }
+                            state.failure?.let { failure ->
+                                Spacer(Modifier.height(8.dp))
+                                ExpressiveButton(
+                                    text = tr(Str.SignInCopyDetails),
+                                    onClick = {
+                                        val version = AppBuildConfig.VERSION
+                                        copyToClipboard(signInDetails(failure, "PureTV $version", System.getProperty("os.name").orEmpty()))
+                                    },
+                                    style = ExpressiveButtonStyle.Text,
+                                    size = ExpressiveButtonSize.Small,
                                 )
                             }
                         }

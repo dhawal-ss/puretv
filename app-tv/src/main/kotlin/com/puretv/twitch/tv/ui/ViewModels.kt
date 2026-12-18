@@ -8,7 +8,12 @@ import com.puretv.twitch.core.adblock.AdBlockEngine
 import com.puretv.twitch.core.adblock.AdBlockStatus
 import com.puretv.twitch.core.api.ChannelSearchResult
 import com.puretv.twitch.core.api.DeviceAuth
-import com.puretv.twitch.core.api.DevicePollResult
+import com.puretv.twitch.core.api.SignInOutcome
+import com.puretv.twitch.core.api.SignInProblem
+import com.puretv.twitch.core.api.TokenResponse
+import com.puretv.twitch.core.api.retryLookup
+import com.puretv.twitch.core.api.runDeviceSignIn
+import com.puretv.twitch.core.api.viewerMessage
 import com.puretv.twitch.core.api.GamesPage
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.chat.BadgeIndex
@@ -1608,6 +1613,8 @@ data class LoginUiState(
     val isAuthenticating: Boolean = false,
     val userCode: String? = null,
     val verificationUri: String? = null,
+    /** Why the last sign-in failed, for "Copy sign-in details"; null when it has not. */
+    val failure: com.puretv.twitch.core.api.SignInOutcome.Failed? = null,
     val error: String? = null,
     val isLoggedIn: Boolean = false,
 )
@@ -1637,53 +1644,50 @@ class LoginViewModel(
         if (loginJob?.isActive == true) return
         loginJob = viewModelScope.launch {
             _state.value = LoginUiState(isAuthenticating = true)
-
-            val device = runCatching { DeviceAuth.requestDeviceCode(httpClient) }.getOrElse { e ->
-                _state.update { it.copy(isAuthenticating = false, error = e.message ?: tr(Str.SignInStartFailedShort)) }
-                return@launch
-            }
-            _state.update { it.copy(userCode = device.userCode, verificationUri = device.verificationUri) }
-
-            var intervalMs = device.intervalSeconds.coerceAtLeast(1) * 1_000
-            val expiresMs = device.expiresInSeconds.coerceAtLeast(1) * 1_000
-            var elapsedMs = 0L
-            while (elapsedMs < expiresMs) {
-                delay(intervalMs)
-                elapsedMs += intervalMs
-                when (val result = runCatching { DeviceAuth.pollOnce(httpClient, device.deviceCode) }.getOrNull()) {
-                    is DevicePollResult.Success -> {
-                        val token = result.token
-                        // Persist token-first so the API client is authenticated, then
-                        // look up the account identity and persist it so chat sends
-                        // under the right name and Settings shows the username.
-                        settingsStore.setSession(accessToken = token.accessToken, refreshToken = token.refreshToken)
-                        val me = runCatching { userRepository.getCurrentUser() }.getOrNull()
-                        if (me != null) {
-                            settingsStore.setSession(
-                                accessToken = token.accessToken,
-                                refreshToken = token.refreshToken,
-                                username = me.login,
-                                userId = me.id,
-                            )
-                        }
-                        _state.update { it.copy(isAuthenticating = false, isLoggedIn = true) }
-                        return@launch
-                    }
-                    is DevicePollResult.SlowDown -> intervalMs += 5_000
-                    is DevicePollResult.Expired -> {
-                        _state.update {
-                            it.copy(isAuthenticating = false, userCode = null, verificationUri = null, error = tr(Str.SignInCodeExpired))
-                        }
-                        return@launch
-                    }
-                    // Pending, or a transient null from a network hiccup: keep polling.
-                    else -> {}
-                }
-            }
-            _state.update {
-                it.copy(isAuthenticating = false, userCode = null, verificationUri = null, error = tr(Str.SignInTimedOut))
+            val outcome = runDeviceSignIn(
+                onCode = { device -> _state.update { it.copy(userCode = device.userCode, verificationUri = device.verificationUri) } },
+                requestCode = { DeviceAuth.requestDeviceCode(httpClient) },
+                poll = { code -> DeviceAuth.pollOnce(httpClient, code) },
+            )
+            when (outcome) {
+                is SignInOutcome.Failed -> fail(outcome, outcome.viewerMessage())
+                is SignInOutcome.Signed -> finishSignIn(outcome.token)
             }
         }
+    }
+
+    private fun fail(outcome: SignInOutcome.Failed, message: String) {
+        // Clear the now-dead code so the screen returns to the start state and the
+        // "Continue with Twitch" retry button reappears.
+        _state.update {
+            it.copy(isAuthenticating = false, userCode = null, verificationUri = null, error = message, failure = outcome)
+        }
+    }
+
+    private suspend fun finishSignIn(token: TokenResponse) {
+        // Persist the token first so the API client is authenticated, then look up the
+        // account identity (Helix /users with no params returns the current user) so
+        // chat sends under the right name and Settings shows the username. Without a
+        // name the session would chat anonymously, so a blip is retried, and a lookup
+        // that still fails leaves the viewer signed out with the reason, not half signed in.
+        settingsStore.setSession(
+            accessToken = token.accessToken,
+            refreshToken = token.refreshToken,
+            
+        )
+        val me = retryLookup { runCatching { userRepository.getCurrentUser() }.getOrNull() }
+        if (me == null) {
+            settingsStore.clearSession()
+            fail(SignInOutcome.Failed(SignInProblem.SERVER, twitchMessage = "account lookup failed"), tr(Str.SignInNoAccount))
+            return
+        }
+        settingsStore.setSession(
+            accessToken = token.accessToken,
+            refreshToken = token.refreshToken,
+            username = me.login,
+            userId = me.id,
+        )
+        _state.update { it.copy(isAuthenticating = false, isLoggedIn = true) }
     }
 
     override fun onCleared() {

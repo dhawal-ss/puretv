@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.parameters
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -25,6 +26,14 @@ sealed interface DevicePollResult {
     data object Pending : DevicePollResult            // authorization_pending — keep polling
     data object SlowDown : DevicePollResult           // defensive: widen the interval
     data class Expired(val reason: String) : DevicePollResult  // invalid/expired — restart
+    /** The viewer pressed Cancel (or Deny) on twitch.tv/activate. */
+    data object Denied : DevicePollResult
+    /** Twitch refused the request itself (bad client, bad scope, ...): not worth polling on. */
+    data class Rejected(val status: Int?, val message: String) : DevicePollResult
+    /** A 5xx or a reply that is not Twitch's JSON at all (an error page): worth a few more tries. */
+    data class ServerError(val status: Int?, val message: String) : DevicePollResult
+    /** The request never got an answer (offline, DNS, timeout): worth a few more tries. */
+    data object NetworkError : DevicePollResult
 }
 
 /**
@@ -52,7 +61,7 @@ object DeviceAuth {
         return DeviceCodeResponse(dto.deviceCode, dto.userCode, dto.verificationUri, dto.expiresIn, dto.interval)
     }
 
-    fun parsePollResult(body: String): DevicePollResult {
+    fun parsePollResult(body: String, httpStatus: Int? = null): DevicePollResult {
         // Success bodies carry a token (access_token is required on TokenResponse,
         // so decoding a {status,message} envelope throws and falls through).
         runCatching { json.decodeFromString(TokenResponse.serializer(), body) }
@@ -60,16 +69,33 @@ object DeviceAuth {
             ?.takeIf { it.accessToken.isNotBlank() }
             ?.let { return DevicePollResult.Success(it) }
 
-        val message = runCatching {
-            json.parseToJsonElement(body).jsonObject["message"]?.jsonPrimitive?.content
-        }.getOrNull().orEmpty().lowercase()
-
+        val envelope = parseEnvelope(body)
+        // Not Twitch's JSON at all (an error page from a proxy or an outage), or a 5xx.
+        if (envelope == null || (httpStatus ?: envelope.status ?: 0) >= 500) {
+            return DevicePollResult.ServerError(httpStatus ?: envelope?.status, envelope?.message.orEmpty())
+        }
+        val message = envelope.message.lowercase()
         return when {
             message.contains("authorization_pending") -> DevicePollResult.Pending
             message.contains("slow") -> DevicePollResult.SlowDown
-            else -> DevicePollResult.Expired(message.ifBlank { "device authorization expired" })
+            message.contains("access_denied") || message.contains("denied") -> DevicePollResult.Denied
+            // Twitch words these "invalid device code" / "expired_token" (and the RFC's expired_token).
+            message.contains("expired") || message.contains("invalid device code") || message.contains("invalid_grant") ->
+                DevicePollResult.Expired(message.ifBlank { "device authorization expired" })
+            else -> DevicePollResult.Rejected(httpStatus ?: envelope.status, envelope.message.ifBlank { "request refused" })
         }
     }
+
+    /** Twitch's `{"status":400,"message":"..."}` error body, or null when [body] is not that. */
+    internal fun parseEnvelope(body: String): TwitchErrorEnvelope? = runCatching {
+        val obj = json.parseToJsonElement(body).jsonObject
+        TwitchErrorEnvelope(
+            status = obj["status"]?.jsonPrimitive?.content?.toIntOrNull(),
+            message = obj["message"]?.jsonPrimitive?.content.orEmpty(),
+        )
+    }.getOrNull()
+
+    internal data class TwitchErrorEnvelope(val status: Int?, val message: String)
 
     fun deviceCodeForm(clientId: String, scopes: String): List<Pair<String, String>> =
         listOf("client_id" to clientId, "scopes" to scopes)
@@ -102,29 +128,55 @@ object DeviceAuth {
             "refresh_token" to refreshToken,
         )
 
+    /**
+     * Asks Twitch for a device code. A failure is a [DeviceAuthException] naming what
+     * went wrong ([SignInProblem]) with Twitch's own words, never a serialization error.
+     */
     suspend fun requestDeviceCode(
         http: HttpClient,
         clientId: String = TwitchConfig.CLIENT_ID,
         scopes: String = TwitchConfig.SCOPES,
     ): DeviceCodeResponse {
-        val response = http.submitForm(
-            url = "${TwitchConfig.AUTH_BASE}/device",
-            formParameters = parameters { deviceCodeForm(clientId, scopes).forEach { (k, v) -> append(k, v) } },
-        )
-        return parseDeviceCode(response.bodyAsText())
+        val response = try {
+            http.submitForm(
+                url = "${TwitchConfig.AUTH_BASE}/device",
+                formParameters = parameters { deviceCodeForm(clientId, scopes).forEach { (k, v) -> append(k, v) } },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw DeviceAuthException(SignInProblem.NETWORK, null, e.message)
+        }
+        return parseDeviceCodeResponse(response.bodyAsText(), response.status.value)
     }
 
+    /** [parseDeviceCode] for a whole reply: a readable [DeviceAuthException] instead of a decoding error. */
+    internal fun parseDeviceCodeResponse(body: String, httpStatus: Int): DeviceCodeResponse {
+        runCatching { parseDeviceCode(body) }.getOrNull()?.takeIf { it.deviceCode.isNotBlank() }?.let { return it }
+        val envelope = parseEnvelope(body)
+        val status = envelope?.status ?: httpStatus
+        val problem = if (envelope == null || status >= 500) SignInProblem.SERVER else SignInProblem.REJECTED
+        throw DeviceAuthException(problem, status, envelope?.message)
+    }
+
+    /** One poll. Never throws: a reply that cannot be read or sent comes back as a [DevicePollResult]. */
     suspend fun pollOnce(
         http: HttpClient,
         deviceCode: String,
         clientId: String = TwitchConfig.CLIENT_ID,
         scopes: String = TwitchConfig.SCOPES,
     ): DevicePollResult {
-        val response = http.submitForm(
-            url = "${TwitchConfig.AUTH_BASE}/token",
-            formParameters = parameters { pollForm(clientId, deviceCode, scopes).forEach { (k, v) -> append(k, v) } },
-        )
-        return parsePollResult(response.bodyAsText())
+        val response = try {
+            http.submitForm(
+                url = "${TwitchConfig.AUTH_BASE}/token",
+                formParameters = parameters { pollForm(clientId, deviceCode, scopes).forEach { (k, v) -> append(k, v) } },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return DevicePollResult.NetworkError
+        }
+        return parsePollResult(response.bodyAsText(), response.status.value)
     }
 
     suspend fun refreshToken(

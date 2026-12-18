@@ -50,6 +50,7 @@ import com.puretv.twitch.android.ui.components.pureTvMark
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
 import com.puretv.twitch.core.api.TwitchConfig
+import com.puretv.twitch.core.api.signInDetails
 import com.puretv.twitch.core.i18n.Str
 import com.puretv.twitch.core.i18n.tr
 import kotlinx.coroutines.delay
@@ -154,6 +155,20 @@ fun LoginScreen(onLoggedIn: () -> Unit, onBack: () -> Unit) {
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
                         Text(error, style = MaterialTheme.typography.bodyMedium, color = c.onErrorContainer, textAlign = TextAlign.Center)
+                    }
+                    state.failure?.let { failure ->
+                        var copied by remember { mutableStateOf(false) }
+                        Spacer(Modifier.height(8.dp))
+                        ExpressiveButton(
+                            text = tr(if (copied) Str.SignInDetailsCopied else Str.SignInCopyDetails),
+                            onClick = {
+                                val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+                                clipboard.setText(AnnotatedString(signInDetails(failure, "PureTV $version", "Android ${android.os.Build.VERSION.RELEASE}")))
+                                copied = true
+                            },
+                            style = ExpressiveButtonStyle.Text,
+                            size = ExpressiveButtonSize.Small,
+                        )
                     }
                 }
 

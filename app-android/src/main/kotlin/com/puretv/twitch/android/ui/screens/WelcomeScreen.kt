@@ -28,6 +28,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -57,6 +59,7 @@ import com.puretv.twitch.android.ui.components.streamThumbUrl
 import com.puretv.twitch.android.ui.theme.PureTvTheme
 import com.puretv.twitch.android.ui.theme.PureTvType
 import com.puretv.twitch.core.api.TwitchConfig
+import com.puretv.twitch.core.api.signInDetails
 import com.puretv.twitch.core.i18n.Str
 import com.puretv.twitch.core.i18n.tr
 import org.koin.androidx.compose.koinViewModel
@@ -202,6 +205,20 @@ fun WelcomeScreen(
                 ) {
                     Text(error, style = MaterialTheme.typography.bodyMedium, color = c.onErrorContainer, textAlign = TextAlign.Center)
                 }
+            login.failure?.let { failure ->
+                var copied by remember { mutableStateOf(false) }
+                Spacer(Modifier.height(8.dp))
+                ExpressiveButton(
+                    text = tr(if (copied) Str.SignInDetailsCopied else Str.SignInCopyDetails),
+                    onClick = {
+                        val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+                        clipboard.setText(AnnotatedString(signInDetails(failure, "PureTV $version", "Android ${android.os.Build.VERSION.RELEASE}")))
+                        copied = true
+                    },
+                    style = ExpressiveButtonStyle.Text,
+                    size = ExpressiveButtonSize.Small,
+                )
+            }
             }
 
             ShieldPill(text = tr(Str.LoginAdBlockPill))

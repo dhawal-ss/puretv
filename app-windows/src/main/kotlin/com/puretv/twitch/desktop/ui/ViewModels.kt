@@ -6,7 +6,11 @@ import com.puretv.twitch.core.adblock.AdBlockStrategy
 import com.puretv.twitch.core.api.ChannelSearchResult
 import com.puretv.twitch.core.api.DeviceAuth
 import com.puretv.twitch.core.api.DeviceCodeResponse
-import com.puretv.twitch.core.api.DevicePollResult
+import com.puretv.twitch.core.api.SignInOutcome
+import com.puretv.twitch.core.api.SignInProblem
+import com.puretv.twitch.core.api.retryLookup
+import com.puretv.twitch.core.api.runDeviceSignIn
+import com.puretv.twitch.core.api.viewerMessage
 import com.puretv.twitch.core.api.TokenResponse
 import com.puretv.twitch.core.api.TwitchApiClient
 import com.puretv.twitch.core.api.TwitchConfig
@@ -1466,6 +1470,8 @@ data class LoginUiState(
     val verificationUri: String? = null,
     /** False when no browser could be launched, so the screen must not claim it opened one. */
     val browserOpened: Boolean = true,
+    /** Why the last sign-in failed, for "Copy sign-in details"; null when it has not. */
+    val failure: com.puretv.twitch.core.api.SignInOutcome.Failed? = null,
     val error: String? = null,
     val isLoggedIn: Boolean = false,
 )
@@ -1488,41 +1494,30 @@ class LoginViewModel(
 
     fun beginLogin() {
         if (_state.value.isAuthenticating) return
-        _state.update { it.copy(isAuthenticating = true, error = null, userCode = null, verificationUri = null) }
+        _state.update { it.copy(isAuthenticating = true, error = null, failure = null, userCode = null, verificationUri = null) }
 
         scope.launch {
-            val device = runCatching { DeviceAuth.requestDeviceCode(httpClient) }.getOrNull()
-            if (device == null) {
-                _state.update { it.copy(isAuthenticating = false, error = tr(Str.SignInStartFailed)) }
-                return@launch
+            val outcome = runDeviceSignIn(
+                onCode = { device ->
+                    // The bare activate page, as on phone and TV (see TwitchConfig.ACTIVATE_URL).
+                    // This used to append `?public_code=` to verification_uri, which already
+                    // carries a query string, so the pre-fill was malformed and the page often
+                    // failed to take the code. The screen copies the code for pasting instead.
+                    val opened = oauthManager.openInBrowser(TwitchConfig.ACTIVATE_URL)
+                    _state.update { it.copy(userCode = device.userCode, verificationUri = device.verificationUri, browserOpened = opened) }
+                },
+                requestCode = { DeviceAuth.requestDeviceCode(httpClient) },
+                poll = { code -> DeviceAuth.pollOnce(httpClient, code) },
+            )
+            when (outcome) {
+                is SignInOutcome.Failed -> fail(outcome, outcome.viewerMessage())
+                is SignInOutcome.Signed -> onAuthenticated(outcome.token)
             }
-            // The bare activate page, as on phone and TV (see TwitchConfig.ACTIVATE_URL).
-            // This used to append `?public_code=` to verification_uri, which already
-            // carries a query string, so the pre-fill was malformed and the page often
-            // failed to take the code. The screen copies the code for pasting instead.
-            val opened = oauthManager.openInBrowser(TwitchConfig.ACTIVATE_URL)
-            _state.update { it.copy(userCode = device.userCode, verificationUri = device.verificationUri, browserOpened = opened) }
-            pollForToken(device)
         }
     }
 
-    private suspend fun pollForToken(device: DeviceCodeResponse) {
-        val deadline = System.currentTimeMillis() + device.expiresInSeconds * 1000
-        var intervalMs = device.intervalSeconds.coerceAtLeast(1) * 1000
-        while (System.currentTimeMillis() < deadline) {
-            kotlinx.coroutines.delay(intervalMs)
-            when (val result = runCatching { DeviceAuth.pollOnce(httpClient, device.deviceCode) }
-                .getOrDefault(DevicePollResult.Pending)) {
-                is DevicePollResult.Success -> { onAuthenticated(result.token); return }
-                is DevicePollResult.Pending -> {}
-                is DevicePollResult.SlowDown -> intervalMs += 5_000
-                is DevicePollResult.Expired -> {
-                    _state.update { it.copy(isAuthenticating = false, userCode = null, error = tr(Str.SignInCodeExpired)) }
-                    return
-                }
-            }
-        }
-        _state.update { it.copy(isAuthenticating = false, userCode = null, error = tr(Str.SignInTimedOut)) }
+    private fun fail(outcome: SignInOutcome.Failed, message: String) {
+        _state.update { it.copy(isAuthenticating = false, userCode = null, verificationUri = null, error = message, failure = outcome) }
     }
 
     private suspend fun onAuthenticated(token: TokenResponse) {
@@ -1541,13 +1536,21 @@ class LoginViewModel(
         //     with userId=null fired the rail load against a null id (empty rail) and
         //     the later id-bearing save did NOT re-emit (StateFlow dedupes true==true),
         //     so the rail never populated on sign-in.
-        val me = runCatching { apiClient.getUsers().firstOrNull() }.getOrNull()
+        // Without a username the session would chat as an anonymous viewer, so a blip is
+        // retried, and a lookup that still fails ends the sign-in with the reason rather
+        // than saving a half-configured session.
+        val me = retryLookup { runCatching { apiClient.getUsers().firstOrNull() }.getOrNull() }
+        if (me == null) {
+            tokenHolder.update(null)
+            fail(SignInOutcome.Failed(SignInProblem.SERVER, twitchMessage = "account lookup failed"), tr(Str.SignInNoAccount))
+            return
+        }
         settingsStore.saveTokens(
             accessToken = token.accessToken,
             refreshToken = token.refreshToken,
             expiresAtEpochSeconds = expiresAt,
-            userId = me?.id,
-            login = me?.login,
+            userId = me.id,
+            login = me.login,
         )
         _state.update { it.copy(isAuthenticating = false, userCode = null, isLoggedIn = true) }
     }
