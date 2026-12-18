@@ -394,7 +394,6 @@ private fun VodPlayerScreen(
                         false
                     }
                 },
-                onTogglePlayPause = viewModel::togglePlayPause,
                 onToggleFullscreen = toggleFullscreen,
                 // The wheel over the video sets the volume, as on the live player.
                 onWheel = { up ->

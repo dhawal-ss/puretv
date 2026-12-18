@@ -3,7 +3,6 @@ package com.puretv.twitch.desktop.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,10 +33,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeDialog
@@ -45,8 +42,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -77,9 +72,7 @@ import javax.swing.RootPaneContainer
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Controls that float over the video, the way Twitch's do.
@@ -304,8 +297,6 @@ private fun floatExit(fromTop: Boolean): ExitTransition =
 
 private const val FLOAT_EXIT_MS = 180
 
-/** How long a double click may wait for the first click's play or pause to show before it is undone anyway. */
-private const val UNDO_TOGGLE_WAIT_MS = 400L
 
 /** How long playback must stall before the spinner shows: a blip never flashes one. */
 private const val BUFFERING_SPINNER_DELAY_MS = 450L
@@ -313,15 +304,15 @@ private const val BUFFERING_SPINNER_DELAY_MS = 450L
 /**
  * What the overlay window shows over the video.
  *
- * Always: a click on the picture plays or pauses (with a brief icon so the click reads),
- * a double click toggles fullscreen, and a spinner while playback is stalled.
+ * Always: a double click on the picture toggles fullscreen (a single click does nothing: the
+ * button plays and pauses), and a spinner while playback is stalled.
  * When [floating]: the top bar and the controls over soft scrims, shown while
  * [controlsVisible] and hidden with the pointer otherwise.
  *
  * [onActivity] runs on any pointer movement over the video; [onHold] reports the pointer
  * resting on the bars, which keeps them up. [onVideoPress] sees a click on the picture
  * first and returns true when it dealt with it (leaving chat, closing a menu), so the
- * click does not also play or pause.
+ * click does not also count towards a double click.
  */
 @Composable
 fun BoxScope.PlayerOverlayContent(
@@ -331,7 +322,6 @@ fun BoxScope.PlayerOverlayContent(
     isPlaying: Boolean,
     onActivity: () -> Unit,
     onHold: (Boolean) -> Unit,
-    onTogglePlayPause: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onVideoPress: () -> Boolean = { false },
     /** The mouse wheel over the video, one call per notch: true for up (louder). Null leaves the wheel alone. */
@@ -341,15 +331,9 @@ fun BoxScope.PlayerOverlayContent(
     controls: @Composable () -> Unit,
 ) {
     val latestActivity by rememberUpdatedState(onActivity)
-    val latestToggle by rememberUpdatedState(onTogglePlayPause)
     val latestFullscreen by rememberUpdatedState(onToggleFullscreen)
     val latestVideoPress by rememberUpdatedState(onVideoPress)
     val latestWheel by rememberUpdatedState(onWheel)
-    // The icon that answers a click: which one is decided when the click lands.
-    var flashIcon by remember { mutableStateOf<ImageVector?>(null) }
-    var flashes by remember { mutableIntStateOf(0) }
-    val latestPlaying by rememberUpdatedState(isPlaying)
-    val tapScope = rememberCoroutineScope()
 
     // The picture itself: movement, clicks, double clicks.
     Box(
@@ -379,12 +363,10 @@ fun BoxScope.PlayerOverlayContent(
                 }
             }
             .pointerInput(Unit) {
-                // A click plays or pauses at once. Listening for a double click with
-                // onDoubleTap would hold every single click back by the double-click
-                // timeout, so the second click of a double instead undoes the first one's
-                // play or pause and toggles fullscreen.
+                // A click on the picture does nothing by itself: playing and pausing is the
+                // button's job (and Space's). It still closes an open menu or leaves the chat
+                // box ([onVideoPress]), and two clicks in a row go fullscreen.
                 var lastTapMs = Long.MIN_VALUE
-                var playingBeforeTap = false
                 detectTapGestures(
                     onTap = {
                         if (latestVideoPress()) {
@@ -394,29 +376,15 @@ fun BoxScope.PlayerOverlayContent(
                         val now = System.currentTimeMillis()
                         if (lastTapMs != Long.MIN_VALUE && now - lastTapMs <= viewConfiguration.doubleTapTimeoutMillis) {
                             lastTapMs = Long.MIN_VALUE
-                            val wasPlaying = playingBeforeTap
-                            // The first click's toggle reaches the player on its own thread; wait
-                            // until it shows before toggling back, or both would pause.
-                            tapScope.launch {
-                                withTimeoutOrNull(UNDO_TOGGLE_WAIT_MS) {
-                                    snapshotFlow { latestPlaying }.first { it != wasPlaying }
-                                }
-                                if (latestPlaying != wasPlaying) latestToggle()
-                            }
                             latestFullscreen()
                         } else {
                             lastTapMs = now
-                            playingBeforeTap = latestPlaying
-                            flashIcon = if (latestPlaying) ExpressiveIcons.Pause else ExpressiveIcons.Play
-                            flashes++
-                            latestToggle()
                         }
                     },
                 )
             },
     )
 
-    ClickFlash(icon = flashIcon, trigger = flashes, modifier = Modifier.align(Alignment.Center))
     BufferingSpinner(buffering = buffering, modifier = Modifier.align(Alignment.Center))
 
     if (!floating) {
@@ -466,34 +434,6 @@ fun BoxScope.PlayerOverlayContent(
                 controls()
             }
         }
-    }
-}
-
-/** A play or pause glyph that swells and fades in the middle of the picture after a click. */
-@Composable
-private fun ClickFlash(icon: ImageVector?, trigger: Int, modifier: Modifier) {
-    if (icon == null || trigger == 0) return
-    val progress = remember { Animatable(1f) }
-    LaunchedEffect(trigger) {
-        progress.snapTo(0f)
-        progress.animateTo(1f, tween(520, easing = PureTvMotion.Decelerate))
-    }
-    val c = PureTvTheme.colors
-    Box(
-        modifier
-            .size(76.dp)
-            .graphicsLayer {
-                val p = progress.value
-                alpha = (1f - p) * 0.95f
-                val s = if (PureTvMotion.reduced) 1f else 0.85f + 0.35f * p
-                scaleX = s
-                scaleY = s
-            }
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.55f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = c.onSurface, modifier = Modifier.size(36.dp))
     }
 }
 

@@ -859,7 +859,6 @@ private fun StreamScreen(
                     barsHovered = held
                     resetControls()
                 },
-                onTogglePlayPause = viewModel::togglePlayPause,
                 onToggleFullscreen = toggleFullscreen,
                 // A click on the picture while typing in chat leaves the box rather than pausing.
                 // An open menu or shortcuts list closes rather than pausing, as on Twitch.
