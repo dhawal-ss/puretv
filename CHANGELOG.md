@@ -11,6 +11,92 @@ release notes automatically.
 
 ---
 
+## 1.20.0 - 2026-12-18
+
+Smoother playback on Source, stronger ad blocking, clips, a mini player, and five more languages.
+
+### New
+- Clips: browse a channel's clips and play them right in the player.
+- A mini player keeps a live stream going in the corner while you browse.
+- PureTV now comes in French, German, Italian, Portuguese (Brazil) and Spanish. Pick one in Settings > Language.
+- Watch history picks up past broadcasts where you left off.
+- twitch.tv and puretv:// links open straight in PureTV.
+- Past broadcasts play from half speed to double, and muted stretches show on the seek bar.
+- Chat can float over the video, with its own opacity slider in the chat header. Drag the chat's edge to make it wider or narrower.
+- Back and Forward buttons, and live cards open the stream directly.
+- Volume boost up to 200%.
+- A Drops tag on live streams that have them.
+- Report a problem in Settings copies a short report you can paste into an issue. It never includes your account details or tokens.
+- Settings > Compatibility helps when the NVIDIA overlay, Discord, Steam or a recorder makes the picture flicker. See the README for what to try.
+- Settings > Browsing: choose what opening a live channel does, and which sidebar section comes first.
+- The stats overlay shows how far behind live you are.
+
+### Improved
+- Ad blocking switches to a clean stream faster. When a break can't be skipped cleanly, a card over the video says so and counts down the time left.
+- Chatters you blocked on twitch.tv are hidden in chat too.
+- Streams come back on their own as soon as your network does.
+- The app starts faster and uses less CPU while browsing and chatting.
+- 7TV, BTTV and FFZ emotes load faster, retry on their own, and tell you when a provider is down.
+- Clicking the video no longer pauses it. Use the play button or Space. Double-click still goes fullscreen.
+- NVIDIA RTX Super Resolution now starts off, including after this update, because it made some streams look washed out. Turn it back on in Settings if you liked it.
+- Volume, mute and your chat layout are remembered between sessions.
+- Moderators see real follow dates.
+
+### Fixed
+- Source and other fixed qualities no longer freeze every few seconds with low latency on.
+- Resuming a live stream after a pause no longer freezes or goes black. It picks up at live.
+- A chatter whose follow date is unknown is no longer shown as not following.
+- Restarting a stalled stream no longer opens a second Twitch session.
+- Shift+Backspace works in every text field.
+
+## Android 1.8.0 - 2026-12-18
+
+Clips, a mini player, five more languages, and a lot of chat polish.
+
+### New
+- Clips: browse a channel's clips and play them in the player.
+- A mini player keeps a live stream going while you browse.
+- PureTV now comes in French, German, Italian, Portuguese (Brazil) and Spanish. Pick one in Settings > Language.
+- Watch history picks up past broadcasts where you left off.
+- twitch.tv and puretv:// links open in PureTV.
+- Past broadcasts play from half speed to double, and muted stretches show on the seek bar.
+- Volume boost up to 200%.
+- Tap an emote to see it big. Long-press a reply to read the whole conversation.
+- The stream title and a stream card in the player, a watch-streak banner, and a name colour picker in chat.
+- A Drops tag on live streams, and alerts for Drops streams only if you want them.
+- Report a problem in Settings. It never includes your account details or tokens.
+
+### Improved
+- When an ad break can't be skipped cleanly, the player shows how long is left.
+- Double-tap the video for fullscreen. Tap a reply's quote to jump to it.
+- Chatters you blocked on twitch.tv, or with /block, are hidden in chat.
+- Emotes load faster and more reliably. Locked emotes show as locked.
+- Streams and chat pick back up when your network returns.
+- The chat box stays above the keyboard, and Shift+Backspace works with a hardware keyboard.
+- Uses less battery while battery saver is on.
+
+### Fixed
+- When sign-in fails, the app says what happened, with a button to copy the details.
+
+## Android TV 1.8.0 - 2026-12-18
+
+Clips on the big screen, five more languages, and a louder volume when you need it.
+
+### New
+- Clips: a Clips row on channel pages, played in the TV player.
+- PureTV now comes in French, German, Italian, Portuguese (Brazil) and Spanish. Pick one in Settings > Language.
+- Volume boost up to 200%.
+- A Drops tag on live cards.
+- A QR code in Settings to report a problem from your phone.
+
+### Improved
+- When an ad break can't be skipped cleanly, the player shows how long is left.
+- Emotes load faster and more reliably.
+- Streams pick back up when your network returns.
+
+### Fixed
+- Sign-in errors say what went wrong.
+
 ## 1.19.0 - 2026-12-07
 
 The picture stays put when the player controls come up.

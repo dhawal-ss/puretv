@@ -1,6 +1,6 @@
 {
-  "versionCode": 18,
-  "versionName": "1.7.0",
+  "versionCode": 19,
+  "versionName": "1.8.0",
   "apkUrl": "https://github.com/dhawal-ss/puretv/releases/download/android-latest/PureTV-for-Twitch-Android.apk",
-  "notes": "The video stays in place as you rotate your phone or go fullscreen. Chat slides into place beside it, and a spinner appears if playback gets stuck buffering.\n\nStill on 1.4 or older? Uninstall PureTV and install 1.7.0 from the GitHub releases page instead."
+  "notes": "Clips, a mini player, and PureTV in French, German, Italian, Portuguese and Spanish. Also volume boost, a Drops tag, a bigger emote view, and the time left when an ad break can't be skipped.\n\nStill on 1.4 or older? Uninstall PureTV and install 1.8.0 from the GitHub releases page instead."
 }
