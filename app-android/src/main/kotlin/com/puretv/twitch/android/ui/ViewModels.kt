@@ -591,6 +591,8 @@ data class StreamUiState(
     val showBadges: Boolean = true,
     /** The signed-in viewer's login, so @-completion never suggests yourself. */
     val selfLogin: String? = null,
+    /** The viewer's own name colour (hex) as chat last reported it; blank until it has. */
+    val selfColor: String? = null,
     val isLoading: Boolean = true,
     val playbackError: String? = null,
     val isLoggedIn: Boolean = false,
@@ -871,6 +873,7 @@ class StreamViewModel(
     private fun applySelfState(self: ChatEvent.SelfState) {
         self.displayName.ifBlank { null }?.let { selfDisplayName = it }
         selfColor = self.color
+        if (_state.value.selfColor != self.color) _state.update { it.copy(selfColor = self.color) }
         selfBadges = self.badges
         // Older sign-ins cannot list their emotes; chat's emote sets can.
         if (self.emoteSets.isNotEmpty() && self.emoteSets != selfEmoteSets) {

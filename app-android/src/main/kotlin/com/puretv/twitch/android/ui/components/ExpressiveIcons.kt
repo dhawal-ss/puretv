@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
@@ -119,6 +120,7 @@ object ExpressiveIcons {
     val FullscreenExit: ImageVector = Icons.Filled.FullscreenExit
     val Chat: ImageVector = Icons.AutoMirrored.Filled.Chat
     val Emote: ImageVector = Icons.Filled.Mood
+    val Palette: ImageVector = Icons.Filled.Palette
     val Send: ImageVector = Icons.AutoMirrored.Filled.Send
     val AddImage: ImageVector = Icons.Filled.AddPhotoAlternate
     val Back10: ImageVector = Icons.Filled.Replay10

@@ -332,6 +332,8 @@ private fun StreamChatPanel(viewModel: StreamViewModel, state: StreamUiState, mo
         emoteProvidersDown = state.emoteProvidersDown,
         onRefreshEmotes = viewModel::refreshEmotes,
         selfLogin = state.selfLogin,
+        selfColor = state.selfColor,
+        onPickColor = viewModel::sendChatMessage,
         canSend = state.isLoggedIn,
         textScale = state.chatTextScale,
         roomModes = chat.modes,

@@ -174,6 +174,10 @@ fun ChatPanel(
     /** The picker's refresh button; none when null. */
     onRefreshEmotes: (() -> Unit)? = null,
     selfLogin: String? = null,
+    /** The viewer's name colour as chat last reported it (hex), for the appearance sheet. */
+    selfColor: String? = null,
+    /** Sends a `/color` pick to the command layer. */
+    onPickColor: (String) -> Unit = {},
     canSend: Boolean = true,
     /** Settings > Chat > Text size. Scales the whole message list, emotes included. */
     textScale: Float = 1f,
@@ -326,6 +330,7 @@ fun ChatPanel(
     // can be gone (older than the 200 kept rows, or deleted), and then a note says so.
     var flashedId by remember { mutableStateOf<String?>(null) }
     var previewEmote by remember { mutableStateOf<EmotePreview?>(null) }
+    var appearanceOpen by remember { mutableStateOf(false) }
     val latestShown by rememberUpdatedState(shown)
     val jumpToReplyParent: (ChatMessage) -> Unit = { reply ->
         val parentId = reply.replyParentId
@@ -425,6 +430,16 @@ fun ChatPanel(
                 is ImageUploadResult.Failed -> notify(result.message)
             }
         }
+    }
+    if (appearanceOpen) {
+        ChatAppearanceSheet(
+            currentHex = selfColor,
+            onPick = { command ->
+                appearanceOpen = false
+                onPickColor(command)
+            },
+            onDismiss = { appearanceOpen = false },
+        )
     }
     previewEmote?.let { shown ->
         val context = LocalContext.current
@@ -625,6 +640,14 @@ fun ChatPanel(
                             )
                         }
                     }
+                    ExpressiveIconButton(
+                        icon = ExpressiveIcons.Palette,
+                        contentDescription = tr(Str.ChatAppearance),
+                        onClick = { appearanceOpen = true },
+                        boxSize = 44.dp,
+                        iconSize = 22.dp,
+                        tint = c.onSurfaceVariant,
+                    )
                     ExpressiveIconButton(
                         icon = ExpressiveIcons.Emote,
                         contentDescription = tr(Str.Emotes),
