@@ -258,10 +258,13 @@ jobs:
   # The Flatpak bundle (io.github.dhawal_ss.PureTV): the jpackage app image plus a libVLC
   # built from source, in app-windows/packaging/flatpak. New and not yet proven on CI, so a
   # failure here shows as a red job but does not stop a release (continue-on-error); the
-  # release only attaches the bundle when this job produced one. docs/FLATPAK.md has the
+  # release only attaches the bundle when this job produced one. Until it has built cleanly at
+  # least once it stays out of release builds (inputs.release), so a release never waits on it
+  # or ships it untested. docs/FLATPAK.md has the
   # details and what the Flathub submission still needs.
   flatpak:
     name: Linux (Flatpak bundle)
+    if: ${{ !inputs.release }}
     runs-on: ubuntu-24.04
     continue-on-error: true
     env:
