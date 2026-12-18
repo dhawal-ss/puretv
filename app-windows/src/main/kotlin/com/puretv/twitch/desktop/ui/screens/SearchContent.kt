@@ -29,7 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import com.puretv.twitch.desktop.ui.chat.ShiftBackspaceTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -249,10 +249,9 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier
                     maxLines = 1,
                 )
             }
-            BasicTextField(
+            ShiftBackspaceTextField(
                 value = query,
                 onValueChange = onQueryChange,
-                singleLine = true,
                 interactionSource = interaction,
                 textStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, color = c.onSurface),
                 cursorBrush = SolidColor(c.primary),

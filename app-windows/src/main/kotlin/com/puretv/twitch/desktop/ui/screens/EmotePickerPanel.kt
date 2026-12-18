@@ -17,7 +17,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.text.BasicTextField
+import com.puretv.twitch.desktop.ui.chat.ShiftBackspaceTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -123,10 +123,9 @@ fun EmotePickerPanel(
                 if (query.isEmpty()) {
                     Text(tr(Str.SearchEmotes), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
-                BasicTextField(
+                ShiftBackspaceTextField(
                     value = query,
                     onValueChange = { query = it },
-                    singleLine = true,
                     textStyle = TextStyle(color = c.onSurface, fontSize = MaterialTheme.typography.bodyMedium.fontSize),
                     cursorBrush = SolidColor(c.primary),
                     modifier = Modifier
