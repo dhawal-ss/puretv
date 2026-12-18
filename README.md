@@ -180,6 +180,15 @@ Drag the edge between the video and chat. Double-click the edge to put it back t
 </details>
 
 <details>
+<summary><b>The picture flickers or the window stutters with the NVIDIA overlay, Discord or another overlay on</b></summary>
+
+<br>
+
+Overlay and capture software hooks into every program that draws with the GPU, and PureTV has a few things drawing at once. Open **Settings > Compatibility** (desktop). It lists the overlays actually hooked into PureTV, and offers two switches that stay out of their way: **Interface drawing** (try OpenGL) and **Video output** (try Compatible). Each applies after a restart. If it still happens, use **Settings > Report a problem**: the report names the overlays and the choices you tried.
+
+</details>
+
+<details>
 <summary><b>Something is broken. How do I report it?</b></summary>
 
 <br>
