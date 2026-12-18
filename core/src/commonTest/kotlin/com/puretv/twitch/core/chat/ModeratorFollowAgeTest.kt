@@ -1,5 +1,6 @@
 package com.puretv.twitch.core.chat
 
+import com.puretv.twitch.core.api.ChannelFollower
 import com.puretv.twitch.core.model.ChannelInfo
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -73,5 +74,36 @@ class ModeratorFollowAgeTest {
         loader.fill(card!!, "chan") { change -> card = card.updatedFor("bob", change) }
         assertEquals(true, card!!.followKnown)
         assertNull(card!!.followedAt)
+    }
+
+    // Helix lists followers only to the broadcaster and moderators; a regular viewer with the
+    // scope gets 200 and an empty list. That must never read as "not following".
+    @Test fun anEmptyListForARegularViewerIsUnknown() = runTest {
+        assertEquals(FollowerLookup.Withheld, followerLookupOf(emptyList(), viewerId = "99", broadcasterId = "10"))
+        assertNull(source { _, _ -> FollowerLookup.Withheld }.load("bob", "chan"))
+    }
+
+    @Test fun anEmptyListForTheBroadcasterIsNotFollowing() {
+        assertEquals(FollowerLookup.NotFollowing, followerLookupOf(emptyList(), viewerId = "10", broadcasterId = "10"))
+    }
+
+    @Test fun anEmptyListWithoutAKnownViewerIsUnknown() {
+        assertEquals(FollowerLookup.Withheld, followerLookupOf(emptyList(), viewerId = null, broadcasterId = "10"))
+        assertEquals(FollowerLookup.Withheld, followerLookupOf(emptyList(), viewerId = "", broadcasterId = ""))
+    }
+
+    @Test fun anEntryIsAFollowDate() {
+        assertEquals(
+            FollowerLookup.Following("2020-01-01T00:00:00Z"),
+            followerLookupOf(listOf(ChannelFollower("20", "bob", "2020-01-01T00:00:00Z")), viewerId = "99", broadcasterId = "10"),
+        )
+    }
+
+    @Test fun aWithheldListIsAskedAgainNextTime() = runTest {
+        val calls = mutableListOf<Pair<String, String>>()
+        val s = source(calls = calls) { _, _ -> FollowerLookup.Withheld }
+        s.load("bob", "chan")
+        s.load("bob", "chan")
+        assertEquals(2, calls.size, "a moderator still gets dates for the people who follow")
     }
 }
