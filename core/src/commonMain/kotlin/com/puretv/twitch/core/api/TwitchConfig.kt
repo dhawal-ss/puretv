@@ -42,7 +42,7 @@ object TwitchConfig {
     const val SCOPES = "user:read:follows chat:read chat:edit " +
         "user:manage:whispers user:manage:blocked_users user:read:emotes " +
         "moderator:manage:banned_users moderator:manage:chat_messages moderator:manage:chat_settings " +
-        "user:manage:chat_color moderator:manage:announcements"
+        "user:manage:chat_color moderator:manage:announcements moderator:read:followers"
 
     /**
      * Where a viewer types the device-flow code. Deliberately bare.

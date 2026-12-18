@@ -267,6 +267,18 @@ class TwitchApiClient(
         return resp.data.any { it.broadcaster_id == broadcasterId }
     }
 
+    /**
+     * GET /channels/followers for one user in one channel: the follow entry, or an empty
+     * list when they do not follow. Helix answers only the channel's broadcaster and its
+     * moderators, with `moderator:read:followers`; anyone else gets a [HelixApiException]
+     * (401 or 403).
+     */
+    suspend fun getChannelFollowers(broadcasterId: String, userId: String): List<ChannelFollower> {
+        val resp: HelixEnvelope<ChannelFollower> =
+            get("/channels/followers", mapOf("broadcaster_id" to broadcasterId, "user_id" to userId))
+        return resp.data
+    }
+
     /** GET /games/top — top live categories. */
     suspend fun getTopGames(first: Int = 20): List<GameInfo> {
         val resp: HelixEnvelope<GameInfo> = get("/games/top", mapOf("first" to first.toString()))
@@ -857,3 +869,11 @@ data class ChatSettingsUpdate(
         uniqueChatMode?.let { put("unique_chat_mode", it) }
     }
 }
+
+/** One entry of GET /channels/followers. */
+@Serializable
+data class ChannelFollower(
+    val user_id: String = "",
+    val user_login: String = "",
+    val followed_at: String = "",
+)

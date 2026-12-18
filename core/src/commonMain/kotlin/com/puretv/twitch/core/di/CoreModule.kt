@@ -68,7 +68,8 @@ val coreModule = module {
     single { com.puretv.twitch.core.chat.BadgeRepository(get()) }
     // Follow dates for the chat user card (public api.ivr.fi; Helix needs moderator scopes).
     single { com.puretv.twitch.core.chat.FollowAgeClient(get()) }
-    single { com.puretv.twitch.core.chat.ChatUserCardLoader(get<ChannelRepository>(), get<com.puretv.twitch.core.chat.FollowAgeClient>()) }
+    single { com.puretv.twitch.core.chat.moderatorFollowAge(get(), get<ChannelRepository>()) }
+    single { com.puretv.twitch.core.chat.ChatUserCardLoader(get<ChannelRepository>(), get<com.puretv.twitch.core.chat.FollowAgeClient>(), get<com.puretv.twitch.core.chat.ModeratorFollowAge>()) }
     // Slash commands typed in the composer (Helix calls since Twitch retired IRC commands).
     // Chatters hidden by /block. Apps rebind this over a file so the list outlives a restart.
     single { com.puretv.twitch.core.chat.BlockedUsers() }

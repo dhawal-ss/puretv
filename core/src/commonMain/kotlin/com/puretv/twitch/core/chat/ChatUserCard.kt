@@ -75,9 +75,10 @@ class ChatUserCardLoader(
     private val profile: suspend (login: String) -> ChannelInfo?,
     private val followAge: suspend (user: String, channel: String) -> FollowAgeClient.FollowAge?,
 ) {
-    constructor(channels: ChannelRepository, followAge: FollowAgeClient) : this(
+    constructor(channels: ChannelRepository, followAge: FollowAgeClient, moderatorFollow: ModeratorFollowAge? = null) : this(
         profile = { channels.getChannel(it) },
-        followAge = { user, channel -> followAge.load(user, channel) },
+        // A moderator or broadcaster gets Twitch's own answer; everyone else the public lookup.
+        followAge = { user, channel -> moderatorFollow?.load(user, channel) ?: followAge.load(user, channel) },
     )
 
     /**
@@ -100,9 +101,10 @@ class ChatUserCardLoader(
             }
             launch {
                 val follow = followAge(card.login, channelLogin)
-                // A missing date is not "not following": Twitch no longer publishes follow data
+                // A missing date is not "not following" unless Twitch itself said so (a moderator or broadcaster
+                // lookup through Helix, see ModeratorFollowAge): Twitch no longer publishes follow data
                 // publicly, so the service answers null for people who do follow. Unknown hides the line.
-                update { it.copy(followKnown = follow?.followedAt != null, followedAt = follow?.followedAt) }
+                update { it.copy(followKnown = follow?.followedAt != null || follow?.definitelyNotFollowing == true, followedAt = follow?.followedAt) }
             }
         }
 }
