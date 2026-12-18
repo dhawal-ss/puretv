@@ -453,7 +453,7 @@ enum class Str(val en: String, val plural: Boolean = false) {
     SetReportProblemDone("Details copied. Paste them into the issue that just opened."),
     ReportProblemTvHint("Scan this with your phone to report a problem on GitHub. It opens a new issue with your app version and device already filled in."),
     SetAudioBoost("Volume boost"),
-    SetAudioBoostHint("Plays a quiet stream louder than the volume slider's top. It applies when the next stream starts."),
+    SetAudioBoostHint("Plays a quiet stream louder than the volume slider's top."),
     SetAudioBoostWarn("Louder than the original can distort loud sounds: if you hear crackling, turn it down."),
     AudioBoostOff("Off"),
     DropsBadge("Drops"),
