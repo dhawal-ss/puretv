@@ -72,6 +72,8 @@ sealed class ChatChange {
     data class Add(val message: ChatMessage) : ChatChange()
     data class DeleteUser(val login: String) : ChatChange()
     data class DeleteMessage(val id: String) : ChatChange()
+    /** The viewer blocked [login]: their rows go away entirely, not just tombstoned. */
+    data class RemoveUser(val login: String) : ChatChange()
     data class Modes(val update: ChatEvent.RoomState) : ChatChange()
     /** The room's recent history, already moderated and marked [ChatMessage.isHistory], oldest first. */
     data class History(val rows: List<ChatMessage>) : ChatChange()
@@ -97,6 +99,8 @@ class ChatTimeline(
     private val channel: String,
     private val selfLogin: () -> String?,
     private val clock: () -> Long,
+    /** True for a chatter the viewer blocked: their lines (history included) never become rows. */
+    private val isBlocked: (login: String) -> Boolean = { false },
 ) {
     private var systemCounter = 0
 
@@ -124,7 +128,7 @@ class ChatTimeline(
         fun systemRow(text: String): ChatMessage = systemRow(text, history)
         for (event in events) {
             when (event) {
-                is ChatEvent.Message -> out += ChatChange.Add(incoming(event.message))
+                is ChatEvent.Message -> if (!isBlocked(event.message.username)) out += ChatChange.Add(incoming(event.message))
                 is ChatEvent.SelfState -> onSelfState(event)
                 // A moderator timed out or banned someone (target set): that user's rows
                 // are tombstoned rather than removed, so "<message deleted>" keeps the
@@ -141,7 +145,7 @@ class ChatTimeline(
                 // their message rather than nothing.
                 is ChatEvent.UserNotice -> {
                     event.systemMessage.ifBlank { null }?.let { out += ChatChange.Add(systemRow(it)) }
-                    event.raw?.takeIf { it.message.isNotBlank() }?.let { out += ChatChange.Add(incoming(it)) }
+                    event.raw?.takeIf { it.message.isNotBlank() && !isBlocked(it.username) }?.let { out += ChatChange.Add(incoming(it)) }
                 }
                 // Twitch telling the viewer why a send did not go through (or a room mode
                 // they ran into): show it instead of the message just vanishing.
@@ -223,6 +227,10 @@ fun ChatTimelineState.applying(changes: List<ChatChange>, max: Int = MAX_CHAT_RO
             is ChatChange.DeleteUser -> {
                 if (ChatModeration.markUserDeletedInPlace(rows, change.login)) rowsChanged = true
                 if (mentions.isNotEmpty() || pings != null) ChatModeration.markUserDeletedInPlace(pings(), change.login)
+            }
+            is ChatChange.RemoveUser -> {
+                if (rows.removeAll { !it.isSystem && it.username.equals(change.login, ignoreCase = true) }) rowsChanged = true
+                if (mentions.isNotEmpty() || pings != null) pings().removeAll { it.username.equals(change.login, ignoreCase = true) }
             }
             is ChatChange.DeleteMessage -> {
                 if (ChatModeration.markMessageDeletedInPlace(rows, change.id)) rowsChanged = true

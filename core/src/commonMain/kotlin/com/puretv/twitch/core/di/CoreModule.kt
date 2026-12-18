@@ -70,7 +70,9 @@ val coreModule = module {
     single { com.puretv.twitch.core.chat.FollowAgeClient(get()) }
     single { com.puretv.twitch.core.chat.ChatUserCardLoader(get<ChannelRepository>(), get<com.puretv.twitch.core.chat.FollowAgeClient>()) }
     // Slash commands typed in the composer (Helix calls since Twitch retired IRC commands).
-    single { com.puretv.twitch.core.chat.ChatCommandHandler(get()) }
+    // Chatters hidden by /block. Apps rebind this over a file so the list outlives a restart.
+    single { com.puretv.twitch.core.chat.BlockedUsers() }
+    single { com.puretv.twitch.core.chat.ChatCommandHandler(get(), get()) }
 
     // Emotes
     // Each app binds a PersistentEmoteCache over its own cache folder; this

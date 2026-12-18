@@ -665,7 +665,10 @@ class StreamViewModel(
     private var selfColor: String? = null
     private var selfBadges: List<Badge> = emptyList()
     private var echoCounter = 0
-    private val chatTimeline = ChatTimeline(channelLogin, selfLogin = { selfLogin }, clock = System::currentTimeMillis)
+    private val chatTimeline = ChatTimeline(
+        channelLogin, selfLogin = { selfLogin }, clock = System::currentTimeMillis,
+        isBlocked = chatCommands.blocked::contains,
+    )
 
     // Tokenizes only YOUR OWN echoed message: third-party plus first-party Twitch,
     // because your own message carries no `emotes=` tag, so a typed Kappa or sub
@@ -841,6 +844,7 @@ class StreamViewModel(
             val username = settings.username.takeIf { it.isNotBlank() }
             selfLogin = username
             _state.update { it.copy(isLoggedIn = token != null, selfLogin = username) }
+            chatCommands.blocked.ensureLoaded()
             chatClient.connect(channelLogin, token, username, loadHistory = settings.chatHistory)
             // A busy chat arrives in batches (about ten a second), each applied in
             // one state update instead of one per message. Core's ChatTimeline holds
@@ -1001,7 +1005,10 @@ class StreamViewModel(
         )
         when (val outcome = chatCommands.handle(text, room)) {
             is ChatSendOutcome.SendMessage -> sendAndEcho(outcome.wireText, outcome.echoText)
-            is ChatSendOutcome.Notice -> showNotice(outcome.text)
+            is ChatSendOutcome.Notice -> {
+                outcome.hideLogin?.let { login -> _chat.update { it.applying(listOf(ChatChange.RemoveUser(login))) } }
+                showNotice(outcome.text)
+            }
             // `/user name`: their card, dressed from their latest line here if they have one.
             is ChatSendOutcome.ShowUser -> openUserCard(ChatUserCard.forLogin(outcome.login, _chat.value.messages))
             ChatSendOutcome.Done -> {}

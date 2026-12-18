@@ -88,7 +88,8 @@ class ChatCommandHandlerTest {
 
     @Test fun blockResolvesTheLoginAndPutsTheBlock() = runTest {
         val h = harness { respond("", HttpStatusCode.NoContent) }
-        assertEquals(ChatSendOutcome.Notice("Blocked bob."), h.handler.handle("/block @Bob", room))
+        assertEquals(ChatSendOutcome.Notice("Blocked bob.", hideLogin = "bob"), h.handler.handle("/block @Bob", room))
+        assertTrue(h.handler.blocked.contains("BOB"), "and remembers it, so their lines stay out of chat")
         val call = h.helixCalls().single()
         assertEquals(HttpMethod.Put, call.method)
         assertEquals("/helix/users/blocks", call.url.encodedPath)

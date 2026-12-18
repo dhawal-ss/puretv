@@ -170,7 +170,10 @@ class MultiChatSession(
         private var selfColor: String? = null
         private var selfBadges: List<Badge> = emptyList()
         private var echoCounter = 0
-        private val timeline = ChatTimeline(login, selfLogin = { selfLogin }, clock = System::currentTimeMillis)
+        private val timeline = ChatTimeline(
+            login, selfLogin = { selfLogin }, clock = System::currentTimeMillis,
+            isBlocked = chatCommands.blocked::contains,
+        )
 
         // Immutable once published, replaced whole (see StreamViewModel).
         @Volatile private var emoteIndex: Map<String, ResolvedEmote> = emptyMap()
@@ -222,6 +225,7 @@ class MultiChatSession(
                 launch { loadEmotes() }
                 // Each redial reads the sign-in again, so a refreshed token is picked up.
                 val loadHistory = settingsStore.settings.value.chatHistory
+                chatCommands.blocked.ensureLoaded()
                 chatClient.connect(login, saved?.accessToken, saved?.login, loadHistory) {
                     settingsStore.loadTokens()?.let { it.accessToken to it.login } ?: (null to null)
                 }
@@ -319,11 +323,21 @@ class MultiChatSession(
             )
             when (val outcome = chatCommands.handle(text, room)) {
                 is ChatSendOutcome.SendMessage -> sendAndEcho(outcome.wireText, outcome.echoText)
-                is ChatSendOutcome.Notice -> showNotice(outcome.text)
+                is ChatSendOutcome.Notice -> {
+                    outcome.hideLogin?.let { hideRowsOf(it) }
+                    showNotice(outcome.text)
+                }
                 // `/user name`: their card, dressed from their latest line here if they have one.
                 is ChatSendOutcome.ShowUser -> openUserCard(ChatUserCard.forLogin(outcome.login, _state.value.messages))
                 ChatSendOutcome.Done -> {}
             }
+        }
+
+        /** Takes a just-blocked chatter's lines out of this room (new ones are already filtered out). */
+        private fun hideRowsOf(blockedLogin: String) = update {
+            val after = ChatTimelineState(it.messages, emptyList(), it.modes)
+                .applying(listOf(com.puretv.twitch.core.chat.ChatChange.RemoveUser(blockedLogin)))
+            it.copy(messages = after.messages)
         }
 
         private fun showNotice(text: String) {

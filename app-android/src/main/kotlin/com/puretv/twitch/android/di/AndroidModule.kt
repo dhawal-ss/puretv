@@ -91,6 +91,7 @@ val androidModule = module {
     // Watch history is the viewer's own data, so it lives in files/, not the cache
     // folder the system may clear. Local only.
     single { WatchHistory(FileTextStore(File(androidContext().filesDir, "history")), System::currentTimeMillis) }
+    single { com.puretv.twitch.core.chat.BlockedUsers(FileTextStore(File(androidContext().filesDir, "chat"))) }
     single { get<PureTvDatabase>().watchHistoryDao() }
     single { get<PureTvDatabase>().searchHistoryDao() }
     single { get<PureTvDatabase>().localFollowDao() }

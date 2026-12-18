@@ -23,7 +23,8 @@ sealed class ChatSendOutcome {
     /** Send [wireText] to the room and echo [echoText] locally (plain chat, or `/me`). */
     data class SendMessage(val wireText: String, val echoText: String) : ChatSendOutcome()
     /** Show [text] as a local line in chat; nothing goes to the room. */
-    data class Notice(val text: String) : ChatSendOutcome()
+    /** [hideLogin]: a chatter the viewer just blocked, whose rows the app should now remove. */
+    data class Notice(val text: String, val hideLogin: String? = null) : ChatSendOutcome()
     /** `/user name`: the app may open its user card for [login]. */
     data class ShowUser(val login: String) : ChatSendOutcome()
     /** Done, and Twitch's own chat event will say so (an announcement, a cleared chat). */
@@ -41,7 +42,11 @@ sealed class ChatSendOutcome {
  * to sign out and back in, and the 401 stays here: it never reaches the token
  * refreshers or anything else that could end the session.
  */
-class ChatCommandHandler(private val api: TwitchApiClient) {
+class ChatCommandHandler(
+    private val api: TwitchApiClient,
+    /** Who `/block` hides from chat; each app gives it a store so the list outlives a restart. */
+    val blocked: BlockedUsers = BlockedUsers(),
+) {
 
     suspend fun handle(input: String, room: ChatCommandRoom): ChatSendOutcome =
         when (val parsed = parseChatInput(input)) {
@@ -85,10 +90,12 @@ class ChatCommandHandler(private val api: TwitchApiClient) {
             }
             is ChatCommand.Block -> {
                 api.blockUser(lookups.idOf(command.login))
-                ChatSendOutcome.Notice(tr(Str.ChatCmdBlocked, "user" to command.login))
+                blocked.add(command.login)
+                ChatSendOutcome.Notice(tr(Str.ChatCmdBlocked, "user" to command.login), hideLogin = command.login)
             }
             is ChatCommand.Unblock -> {
                 api.unblockUser(lookups.idOf(command.login))
+                blocked.remove(command.login)
                 ChatSendOutcome.Notice(tr(Str.ChatCmdUnblocked, "user" to command.login))
             }
             is ChatCommand.Ban -> {

@@ -185,6 +185,7 @@ val desktopModule = module {
     // What was watched, live and past broadcasts, for History. The viewer's own data, so
     // it lives with the settings, not in the cache folder. Local only; read on first use.
     single { WatchHistory(FileTextStore(File(AppDirs.data, "history")), System::currentTimeMillis) }
+    single { com.puretv.twitch.core.chat.BlockedUsers(FileTextStore(File(AppDirs.data, "chat"))) }
     single { HistoryWriter(get()) }
     factory { HistoryViewModel(get(), get(), get()) }
     // Locally-persisted viewer-count history for the channel stats panel - see ViewerHistoryStore.

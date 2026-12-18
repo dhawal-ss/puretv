@@ -693,7 +693,10 @@ class StreamViewModel(
     // From GLOBALUSERSTATE only, so our own echoed lines can wear our 7TV name paint.
     private var selfUserId: String = ""
     private var echoCounter = 0
-    private val chatTimeline = ChatTimeline(channelLogin, selfLogin = { selfLogin }, clock = System::currentTimeMillis)
+    private val chatTimeline = ChatTimeline(
+        channelLogin, selfLogin = { selfLogin }, clock = System::currentTimeMillis,
+        isBlocked = chatCommands.blocked::contains,
+    )
     private val playbackStallWatchdog = PlaybackStallWatchdog()
     private val openTiming = StreamOpenTiming(channelLogin)
     // Automatic retries after a player error; reset once the stream plays again.
@@ -981,6 +984,7 @@ class StreamViewModel(
             // Each redial reads the sign-in again: the token is refreshed about every 4 hours
             // while a stream can stay open far longer.
             val loadHistory = settingsStore.settings.value.chatHistory
+            chatCommands.blocked.ensureLoaded()
             chatClient.connect(channelLogin, saved?.accessToken, saved?.login, loadHistory) {
                 settingsStore.loadTokens()?.let { it.accessToken to it.login } ?: (null to null)
             }
@@ -1181,7 +1185,10 @@ class StreamViewModel(
         )
         when (val outcome = chatCommands.handle(text, room)) {
             is ChatSendOutcome.SendMessage -> sendAndEcho(outcome.wireText, outcome.echoText)
-            is ChatSendOutcome.Notice -> showNotice(outcome.text)
+            is ChatSendOutcome.Notice -> {
+                outcome.hideLogin?.let { login -> _chat.update { it.withChat(listOf(ChatChange.RemoveUser(login))) } }
+                showNotice(outcome.text)
+            }
             // `/user name`: their card, dressed from their latest line here if they have one.
             is ChatSendOutcome.ShowUser -> openUserCard(ChatUserCard.forLogin(outcome.login, _chat.value.chatMessages))
             ChatSendOutcome.Done -> {}
