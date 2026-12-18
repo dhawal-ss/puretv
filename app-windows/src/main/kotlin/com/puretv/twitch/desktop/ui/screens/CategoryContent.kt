@@ -40,6 +40,7 @@ import com.puretv.twitch.core.i18n.Str
 import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.StreamInfo
+import com.puretv.twitch.core.stream.dropsEnabled
 import com.puretv.twitch.core.playback.FlipOrigin
 import com.puretv.twitch.desktop.ui.CategoryViewModel
 import com.puretv.twitch.desktop.ui.components.AnimatedCountText
@@ -49,6 +50,7 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.desktop.ui.components.ExpressiveCard
 import com.puretv.twitch.desktop.ui.components.ExpressiveIconButton
 import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
+import com.puretv.twitch.desktop.ui.components.DropsPill
 import com.puretv.twitch.desktop.ui.components.LivePill
 import com.puretv.twitch.desktop.ui.components.Skeleton
 import com.puretv.twitch.desktop.ui.components.channelWindowMenu
@@ -264,6 +266,7 @@ private fun CategoryStreamCard(stream: StreamInfo, onClick: () -> Unit, modifier
                 val thumbUrl = liveThumbnailUrl(stream.thumbnailUrl, 440, 248)
                 CoverImage(imageUrl = thumbUrl, seed = stream.userName, contentDescription = stream.title, modifier = Modifier.fillMaxSize())
                 LivePill(modifier = Modifier.align(Alignment.TopStart).padding(10.dp))
+                if (stream.dropsEnabled) DropsPill(Modifier.align(Alignment.TopEnd).padding(10.dp))
                 Text(
                     formatViewerCount(stream.viewerCount),
                     style = PureTvType.data,

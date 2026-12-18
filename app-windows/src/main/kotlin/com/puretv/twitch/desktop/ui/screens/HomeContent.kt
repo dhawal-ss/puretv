@@ -55,6 +55,7 @@ import com.puretv.twitch.core.i18n.Str
 import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.i18n.trn
 import com.puretv.twitch.core.model.StreamInfo
+import com.puretv.twitch.core.stream.dropsEnabled
 import com.puretv.twitch.core.playback.FlipOrigin
 import com.puretv.twitch.core.vod.WatchProgress
 import com.puretv.twitch.desktop.data.WatchProgressStore
@@ -74,6 +75,7 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveIcons
 import com.puretv.twitch.desktop.ui.components.ExpressivePanel
 import com.puretv.twitch.desktop.ui.components.FollowButton
 import com.puretv.twitch.desktop.ui.components.FollowControl
+import com.puretv.twitch.desktop.ui.components.DropsPill
 import com.puretv.twitch.desktop.ui.components.LivePill
 import com.puretv.twitch.desktop.ui.components.SectionHeading
 import com.puretv.twitch.desktop.ui.components.ShieldPill
@@ -239,6 +241,7 @@ fun HomeContent(
                                             if (ch.isLive) onOpenStream(ch.login) else onOpenChannel(ch.login)
                                         },
                                         onOpenChannel = { onOpenChannel(ch.login) },
+                                        dropsEnabled = ch.dropsEnabled,
                                         modifier = Modifier
                                             .animateItem(PureTvMotion.itemFadeIn(), PureTvMotion.itemPlacement(), PureTvMotion.itemFadeOut())
                                             .width(240.dp).prewarmStreamOnHover(ch.login, live = ch.isLive).channelWindowMenu(ch.login, ch.isLive),
@@ -299,6 +302,7 @@ fun HomeContent(
                                 onOpenStream(stream.userLogin)
                             },
                             onOpenChannel = { onOpenChannel(stream.userLogin) },
+                            dropsEnabled = stream.dropsEnabled,
                             // staggerIn owns the entrance; the item's own fade-in would fade it twice.
                             modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = PureTvMotion.itemPlacement(), fadeOutSpec = PureTvMotion.itemFadeOut())
                                 .staggerIn(index, stream.id, stagger).prewarmStreamOnHover(stream.userLogin).channelWindowMenu(stream.userLogin, true),
@@ -634,6 +638,7 @@ private fun StreamGridCard(
     onClick: () -> Unit,
     // The avatar and name open the channel page; the rest of the card plays (or, offline, opens) it.
     onOpenChannel: (() -> Unit)? = null,
+    dropsEnabled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val c = PureTvTheme.colors
@@ -650,6 +655,7 @@ private fun StreamGridCard(
                     CoverImage(thumbnailUrl, channelName, title, Modifier.fillMaxSize())
                     Box(Modifier.fillMaxSize().background(c.cardScrim))
                     LivePill(modifier = Modifier.align(Alignment.TopStart).padding(10.dp))
+                    if (dropsEnabled) DropsPill(Modifier.align(Alignment.TopEnd).padding(10.dp))
                     Text(
                         formatViewerCount(viewerCount),
                         style = PureTvType.data,

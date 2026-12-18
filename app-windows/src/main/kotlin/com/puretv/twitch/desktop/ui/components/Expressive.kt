@@ -1085,3 +1085,22 @@ fun ExpressiveSlider(
         )
     }
 }
+
+/**
+ * "Drops" over a live card: the stream has Drops switched on. Only a marker, and the
+ * tooltip is honest about it: Twitch credits Drops from its own player, not from here.
+ */
+@Composable
+fun DropsPill(modifier: Modifier = Modifier, height: Dp = 24.dp) {
+    val c = PureTvTheme.colors
+    Box(
+        modifier
+            .height(height)
+            .clip(CircleShape)
+            .background(c.tertiaryContainer)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(tr(Str.DropsBadge), style = PureTvType.badge, color = c.onTertiaryContainer, maxLines = 1)
+    }
+}

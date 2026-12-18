@@ -217,6 +217,7 @@ class DesktopSettingsStore(
         val adBreakCapture: Boolean = false,
         // Per-channel go-live alerts. Missing from older files, which then load with none.
         val notifyChannels: List<String> = emptyList(),
+        val notifyOnlyDrops: Boolean = false,
         val perChannelNoteDismissed: Boolean = false,
         // The chat panel. Missing from older files, which then load with chat open beside
         // the video at the default width.
@@ -273,6 +274,7 @@ class DesktopSettingsStore(
         rtxHdr = rtxHdr,
         adBreakCapture = adBreakCapture,
         notifyChannels = notifyChannels.mapTo(LinkedHashSet()) { it.lowercase() },
+        notifyOnlyDrops = notifyOnlyDrops,
         perChannelNoteDismissed = perChannelNoteDismissed,
         desktopChatWidthDp = ChatLayout.sanitize(desktopChatWidthDp),
         desktopChatPlacement = desktopChatPlacement,
@@ -325,6 +327,7 @@ class DesktopSettingsStore(
         rtxHdr = rtxHdr,
         adBreakCapture = adBreakCapture,
         notifyChannels = notifyChannels.sorted(),
+        notifyOnlyDrops = notifyOnlyDrops,
         perChannelNoteDismissed = perChannelNoteDismissed,
         desktopChatWidthDp = desktopChatWidthDp,
         desktopChatPlacement = desktopChatPlacement,

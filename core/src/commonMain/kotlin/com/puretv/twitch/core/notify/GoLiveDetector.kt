@@ -1,6 +1,7 @@
 package com.puretv.twitch.core.notify
 
 import com.puretv.twitch.core.model.StreamInfo
+import com.puretv.twitch.core.stream.dropsEnabled
 
 /** The streams to announce after one poll, and the state to keep for the next one. */
 data class GoLiveDecision(val toNotify: List<StreamInfo>, val nextState: LiveNotifyState)
@@ -48,6 +49,8 @@ object GoLiveDetector {
         nowMs: Long,
         enabled: Boolean,
         watched: Set<String>,
+        // Drops-only alerts: other streams are still recorded as seen, just not announced.
+        dropsOnly: Boolean = false,
     ): GoLiveDecision {
         val reseed = !prev.seeded || prev.userId != userId
         val base = when {
@@ -65,6 +68,7 @@ object GoLiveDetector {
                 // gap between polls never re-announces a broadcast still running.
                 if (base.seen[login]?.streamId == stream.id) continue
                 if (login !in watchedLower) continue
+                if (dropsOnly && !stream.dropsEnabled) continue
                 // Rule 8: a channel the viewer only just opted in to is recorded, not announced.
                 if (login !in base.watched) continue
                 val last = notified[login]

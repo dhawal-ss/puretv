@@ -1,6 +1,7 @@
 package com.puretv.twitch.core.follows
 
 import com.puretv.twitch.core.model.StreamInfo
+import com.puretv.twitch.core.stream.dropsEnabled
 
 const val FOLLOWING_REFRESH_INTERVAL_MS = 60_000L
 
@@ -26,6 +27,8 @@ data class FollowRow(
     val startedAt: String = "",
     /** Followed in PureTV only (not on Twitch), for a small marker in lists. */
     val pureTvOnly: Boolean = false,
+    /** The live stream has Drops switched on (see [com.puretv.twitch.core.stream.dropsEnabled]). */
+    val dropsEnabled: Boolean = false,
 )
 
 /** The followed rail split into live (viewers desc) and offline (name asc). */
@@ -63,6 +66,7 @@ fun buildFollowedList(
             thumbnailUrl = stream?.thumbnailUrl.orEmpty(),
             startedAt = stream?.startedAt.orEmpty(),
             pureTvOnly = key in pureTvOnly,
+            dropsEnabled = stream?.dropsEnabled ?: false,
         )
     }
 

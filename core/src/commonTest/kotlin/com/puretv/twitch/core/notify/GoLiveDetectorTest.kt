@@ -142,3 +142,34 @@ class GoLiveDetectorTest {
         assertEquals(LiveNotifyState(), LiveNotifyStateCodec.decode(null))
     }
 }
+
+class GoLiveDropsOnlyTest {
+    private fun s(login: String, id: String, vararg tags: String) =
+        StreamInfo(id = id, userId = "u-$login", userLogin = login, userName = login, tags = tags.toList())
+    private val min = 60_000L
+    private val watched = setOf("a", "b")
+
+    private fun poll(prev: LiveNotifyState, live: List<StreamInfo>, nowMs: Long, dropsOnly: Boolean) =
+        GoLiveDetector.evaluate(prev, "me", live, nowMs, enabled = true, watched = watched, dropsOnly = dropsOnly)
+
+    private fun seeded(): LiveNotifyState =
+        poll(LiveNotifyState(), emptyList(), 0, dropsOnly = true).nextState
+
+    @Test fun onlyDropsStreamsAreAnnouncedWhenFiltered() {
+        val d = poll(seeded(), listOf(s("a", "1", "DropsEnabled"), s("b", "2", "English")), 2 * min, dropsOnly = true)
+        assertEquals(listOf("a"), d.toNotify.map { it.userLogin })
+    }
+
+    @Test fun everyoneIsAnnouncedWhenNotFiltered() {
+        val d = poll(seeded(), listOf(s("a", "1", "DropsEnabled"), s("b", "2")), 2 * min, dropsOnly = false)
+        assertEquals(listOf("a", "b"), d.toNotify.map { it.userLogin })
+    }
+
+    @Test fun aSkippedStreamIsStillRecordedSoItIsNotAnnouncedLater() {
+        val first = poll(seeded(), listOf(s("b", "2")), 2 * min, dropsOnly = true)
+        assertTrue(first.toNotify.isEmpty())
+        // Filter switched off with the same broadcast still running: not news.
+        val later = poll(first.nextState, listOf(s("b", "2")), 4 * min, dropsOnly = false)
+        assertTrue(later.toNotify.isEmpty())
+    }
+}

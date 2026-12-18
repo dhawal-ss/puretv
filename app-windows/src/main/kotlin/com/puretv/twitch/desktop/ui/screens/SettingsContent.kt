@@ -56,6 +56,7 @@ import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.ChatTextSize
 import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.notify.GoLiveAlerts
+import com.puretv.twitch.core.stream.DROPS_PAGE_URL
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.platform.Diagnostics
 import com.puretv.twitch.desktop.platform.LoginStartup
@@ -223,6 +224,8 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
             },
             showNote = GoLiveAlerts.showPerChannelNote(state.settings),
             onDismissNote = { settingsStore.updateSettings { it.copy(perChannelNoteDismissed = true) } },
+            onlyDrops = state.settings.notifyOnlyDrops,
+            onOnlyDrops = { on -> settingsStore.updateSettings { it.copy(notifyOnlyDrops = on) } },
             alertChannels = state.settings.notifyChannels,
             onRemoveChannel = { login ->
                 settingsStore.updateSettings { it.copy(notifyChannels = GoLiveAlerts.toggled(it.notifyChannels, login)) }
@@ -776,6 +779,8 @@ private fun NotificationsPanel(
     alertChannels: Set<String>,
     onRemoveChannel: (String) -> Unit,
     onTurnOffAll: () -> Unit,
+    onlyDrops: Boolean,
+    onOnlyDrops: (Boolean) -> Unit,
 ) {
     val c = PureTvTheme.colors
     val trayAvailable = remember { isTraySupported }
@@ -811,6 +816,18 @@ private fun NotificationsPanel(
                 description = tr(Str.SetGoLiveAlertsHintDesk),
             ) {
                 ExpressiveSwitch(checked = liveAlerts, onCheckedChange = onLiveAlerts)
+            }
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+            SettingsRow(label = tr(Str.SetDropsOnly), description = tr(Str.SetDropsOnlyHint)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    ExpressiveButton(
+                        text = tr(Str.DropsOpenPage),
+                        onClick = { openInBrowser(DROPS_PAGE_URL) },
+                        style = ExpressiveButtonStyle.Outlined,
+                        size = ExpressiveButtonSize.Small,
+                    )
+                    ExpressiveSwitch(checked = onlyDrops, onCheckedChange = onOnlyDrops)
+                }
             }
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
             if (WindowChrome.minimizeToTray()) {

@@ -54,6 +54,7 @@ import com.puretv.twitch.desktop.ui.components.ExpressiveButtonSize
 import com.puretv.twitch.desktop.ui.components.ExpressiveButtonStyle
 import com.puretv.twitch.desktop.ui.components.ExpressiveCard
 import com.puretv.twitch.desktop.ui.components.ExpressivePanel
+import com.puretv.twitch.desktop.ui.components.DropsPill
 import com.puretv.twitch.desktop.ui.components.LivePill
 import com.puretv.twitch.desktop.ui.components.PageTitle
 import com.puretv.twitch.desktop.ui.components.SegmentedToggle
@@ -332,6 +333,7 @@ private fun LiveFollowCard(row: FollowRow, onClick: () -> Unit, modifier: Modifi
                 )
                 Box(Modifier.fillMaxSize().background(c.bottomScrim))
                 LivePill(modifier = Modifier.align(Alignment.TopStart).padding(8.dp))
+                if (row.dropsEnabled) DropsPill(Modifier.align(Alignment.TopEnd).padding(8.dp))
                 Text(
                     formatViewerCount(row.viewerCount),
                     style = PureTvType.dataSmall,

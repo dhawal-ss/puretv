@@ -63,6 +63,7 @@ import com.puretv.twitch.core.model.EmoteProvider
 import com.puretv.twitch.core.model.GameInfo
 import com.puretv.twitch.core.model.PlaybackBackend
 import com.puretv.twitch.core.model.StreamInfo
+import com.puretv.twitch.core.stream.dropsEnabled
 import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.model.UpscalingMode
 import com.puretv.twitch.core.model.sortedCategories
@@ -137,6 +138,7 @@ data class FollowCardState(
     val title: String = "",
     val gameName: String = "",
     val thumbnailUrl: String = "",
+    val dropsEnabled: Boolean = false,
 )
 
 data class HomeUiState(
@@ -256,6 +258,7 @@ class HomeViewModel(
                     title = s.title,
                     gameName = s.gameName,
                     thumbnailUrl = s.thumbnailUrl,
+                    dropsEnabled = s.dropsEnabled,
                 )
             }
         return (followed
@@ -271,6 +274,7 @@ class HomeViewModel(
                     title = s.title,
                     gameName = s.gameName,
                     thumbnailUrl = s.thumbnailUrl,
+                    dropsEnabled = s.dropsEnabled,
                 ) else FollowCardState(
                     login = ch.login,
                     userId = ch.id,

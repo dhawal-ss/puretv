@@ -313,6 +313,8 @@ data class AppSettings(
     val liveNotifications: Boolean = true,
     val notifyMutedLogins: Set<String> = emptySet(),
     val notifyChannels: Set<String> = emptySet(),
+    // Only announce a go-live when the stream has Drops switched on. Off by default.
+    val notifyOnlyDrops: Boolean = false,
     // The "alerts are now per channel" note in Settings was dismissed.
     val perChannelNoteDismissed: Boolean = false,
     // closeToTray and trayHintShown are unused now: the close button always quits and
