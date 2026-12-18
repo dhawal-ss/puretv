@@ -28,4 +28,7 @@ object LiveLatency {
      * late segment still has two more buffered behind it.
      */
     const val VLC_LIVE_DELAY_MS = 6_000L
+
+    /** Where VLC starts a live HLS stream when nothing asks otherwise: 15 s back from the end of the playlist. */
+    const val VLC_DEFAULT_LIVE_DELAY_MS = 15_000L
 }

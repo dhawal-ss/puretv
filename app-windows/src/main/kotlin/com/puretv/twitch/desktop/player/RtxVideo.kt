@@ -249,6 +249,9 @@ internal fun vlcStatsOsd(
     outputWidth: Int,
     outputHeight: Int,
     picturesLost: Int,
+    // How old the end of the playlist is (see LiveEdge) and how far back from it the player started.
+    liveEdgeAgeMs: Long? = null,
+    startOffsetMs: Long? = null,
 ): String {
     val scaler = when (status.superResolution) {
         SuperResolutionState.ACTIVE -> "RTX Super Resolution"
@@ -274,6 +277,19 @@ internal fun vlcStatsOsd(
         appendLine("${sourceWidth}x$sourceHeight -> ${outputWidth}x$outputHeight    $verdict")
         // Nothing that changes every second (a bitrate): VLC rebuilds its overlay
         // whenever the text changes.
-        append("GPU ${status.adapter ?: "?"} | dropped frames $picturesLost")
+        appendLine("GPU ${status.adapter ?: "?"} | dropped frames $picturesLost")
+        append(liveDelayLine(liveEdgeAgeMs, startOffsetMs))
     }
+}
+
+/**
+ * The delay line of the stats overlay: how old the end of the playlist is by the clock,
+ * and how far back from it the player started, so the two add up to roughly how far
+ * behind live the picture is. Whole seconds, because VLC rebuilds its overlay whenever
+ * the text changes. Pure, so the wording is tested.
+ */
+internal fun liveDelayLine(liveEdgeAgeMs: Long?, startOffsetMs: Long?): String {
+    val edge = liveEdgeAgeMs?.let { "${(it + 500) / 1000} s" } ?: "?"
+    val offset = startOffsetMs?.let { "${(it + 500) / 1000} s" } ?: "?"
+    return "Delay: playlist end $edge old + player $offset back"
 }

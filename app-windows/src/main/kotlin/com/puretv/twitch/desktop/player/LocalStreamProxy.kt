@@ -13,6 +13,7 @@ import com.puretv.twitch.core.i18n.tr
 import com.puretv.twitch.core.model.AdBlockStrategyResult
 import com.puretv.twitch.core.model.CleanStreamResult
 import com.puretv.twitch.core.model.StreamQuality
+import com.puretv.twitch.core.stream.LiveEdge
 import com.puretv.twitch.core.stream.Failure
 import com.puretv.twitch.core.stream.FailureKind
 import com.puretv.twitch.core.stream.HlsMasterParser
@@ -157,6 +158,14 @@ class LocalStreamProxy(
 
         // The running proxy (one per app), for players that do not hold a reference.
         @Volatile private var running: LocalStreamProxy? = null
+
+        /** How old the end of the playlist last sent to player [playerId] was (null: untagged player), or null when unknown or stale. */
+        fun liveEdgeAgeMs(playerId: Int?): Long? {
+            val reading = running?.liveEdgeReadings?.get(playerId?.toString().orEmpty()) ?: return null
+            return reading.ageMs.takeIf { System.currentTimeMillis() - reading.atMs <= EDGE_READING_FRESH_MS }
+        }
+
+        private const val EDGE_READING_FRESH_MS = 15_000L
 
         /**
          * A player is leaving [streamUrl] (stopping, or switching to another stream):
@@ -333,6 +342,11 @@ class LocalStreamProxy(
     private val prefetchServed = AtomicInteger(0)
     private val prefetchRefused = AtomicInteger(0)
     private val variantFallback = VariantFallback()
+
+    // How old the end of the media playlist was when it last went to each player (keyed by its
+    // tag, "" for an untagged one), for the stats overlay and diagnostics. See [LiveEdge].
+    private class EdgeReading(val ageMs: Long, val atMs: Long)
+    private val liveEdgeReadings = java.util.concurrent.ConcurrentHashMap<String, EdgeReading>()
 
     private sealed interface VariantFetch {
         class Playlist(val body: String) : VariantFetch
@@ -744,6 +758,9 @@ class LocalStreamProxy(
                             variantTimelineSegmentsTrimmed.addAndGet(cleaned.segmentsTrimmed)
                         }
                         val deliveredText = cleaned.content
+                        LiveEdge.ageMs(deliveredText, System.currentTimeMillis())?.let {
+                            liveEdgeReadings[player.orEmpty()] = EdgeReading(it, System.currentTimeMillis())
+                        }
                         val strategy = cleaned.backupPlayerType
                             ?.let { "BACKUP_${it.uppercase()}" }
                             ?: cleaned.strategy.name
@@ -911,6 +928,7 @@ class LocalStreamProxy(
                 "ad-break capture off"
             },
         )
+        liveEdgeReadings.forEach { (tag, r) -> appendLine("live edge age ${LiveEdge.seconds(r.ageMs)} (player ${tag.ifEmpty { "-" }}, ${(System.currentTimeMillis() - r.atMs) / 1000} s ago)") }
         lastFailure.get()?.let { appendLine("last failure: ${it.channel} ${it.strategy} ${it.errorMessage.orEmpty()}") }
         lastVariant.get()?.let { appendLine("last variant: ${it.channel} ${it.strategy}, ad marker ${it.containsStitchedAdMarker}") }
         streamFailures.forEach { (channel, failure) -> appendLine("classified: $channel ${failure.kind}") }

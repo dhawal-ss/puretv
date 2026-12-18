@@ -162,3 +162,11 @@ class RtxVideoTest {
         assertFalse(text.contains('—'))
     }
 }
+
+class LiveDelayLineTest {
+    @Test fun roundsToWholeSecondsAndSaysWhenUnknown() {
+        assertEquals("Delay: playlist end 2 s old + player 6 s back", liveDelayLine(2_100, 6_000))
+        assertEquals("Delay: playlist end 3 s old + player 15 s back", liveDelayLine(2_600, 15_000))
+        assertEquals("Delay: playlist end ? old + player ? back", liveDelayLine(null, null))
+    }
+}

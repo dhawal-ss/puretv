@@ -287,6 +287,9 @@ class VlcPlayer(
     // Tags this player's proxy URLs (see LocalStreamProxy.forPlayer).
     private val playerId = nextPlayerId.incrementAndGet()
 
+    // How far back from the end of the playlist the current live stream was started (for the stats overlay).
+    @Volatile private var liveStartOffsetMs: Long? = null
+
     // Per-media options for currentUrl, replayed whenever it is (re)started.
     @Volatile private var currentOptions: Array<String> = emptyArray()
 
@@ -394,6 +397,7 @@ class VlcPlayer(
     override fun play(streamUrl: String, lowLatency: Boolean) {
         // VLC starts a live HLS stream 15 s back from the end of the playlist by
         // default; low latency starts it LiveLatency.VLC_LIVE_DELAY_MS back.
+        liveStartOffsetMs = if (lowLatency) LiveLatency.VLC_LIVE_DELAY_MS else LiveLatency.VLC_DEFAULT_LIVE_DELAY_MS
         val options = if (lowLatency) arrayOf(":adaptive-livedelay=${LiveLatency.VLC_LIVE_DELAY_MS}") else emptyArray()
         isVod = false
         speed = VodSpeed.NORMAL
@@ -926,6 +930,8 @@ class VlcPlayer(
                 outputWidth = outW,
                 outputHeight = outH,
                 picturesLost = stats?.picturesLost() ?: 0,
+                liveEdgeAgeMs = LocalStreamProxy.liveEdgeAgeMs(playerId),
+                startOffsetMs = liveStartOffsetMs,
             )
             // Every marquee setting change makes VLC rebuild its overlay filter: change only
             // what differs, and switch it on once per player.
