@@ -21,6 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.concurrent.Volatile
 import kotlin.jvm.Synchronized
 
 /**
@@ -86,8 +87,25 @@ class BackupStreamResolver(
     private val maxEntries: Int = 32,
     /** Where mints run, so they can outlive the refresh that started them. */
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /**
+     * Player types for a rescue (see [rescue]): fresh sessions of these, opened when every
+     * cached backup is in the same break. The primary type comes first: its own session is
+     * the one showing the ad, but a session opened now is a new viewer to Twitch, and the
+     * primary type is the one that opens clean most often. Never `site`.
+     */
+    private val rescuePlayerTypes: List<String> = (listOf(PlayerTypeOrder.PRIMARY) + backupPlayerTypes).distinct(),
+    /** Rescues (one fresh session each) per channel are at least this far apart... */
+    private val rescueCooldownMs: Long = 10_000,
+    /** ...and at most [rescueMaxPerWindow] in any [rescueWindowMs]: a break nothing can fill costs Twitch a token request every 20 s on average. */
+    private val rescueMaxPerWindow: Int = 30,
+    private val rescueWindowMs: Long = 600_000,
 ) {
     private data class CachedMaster(val master: String, val fetchedAtMs: Long)
+
+    // Per channel: when rescues ran (for the limits) and the fresh sessions they opened.
+    private val rescuesAt = HashMap<String, ArrayDeque<Long>>()
+    private val rescuedLabels = HashMap<String, List<String>>()
+    private val rescueTurns = HashMap<String, Int>()
 
     // key = "channel|playerType"
     private val masterCache = HashMap<String, CachedMaster>()
@@ -118,23 +136,72 @@ class BackupStreamResolver(
         budgetMs: Long = Long.MAX_VALUE,
         /** Ask this one player type only (the backup already being served). */
         onlyPlayerType: String? = null,
-    ): BackupResult? = coroutineScope {
-        val types = onlyPlayerType?.let { listOf(it) } ?: backupPlayerTypes
+    ): BackupResult? {
+        val types = onlyPlayerType?.let { listOf(it) }
+            ?: (backupPlayerTypes + cacheLock.withLock { rescuedLabels[channelLogin].orEmpty() })
         val answers = Answers(types.size)
-        val attempts = types.mapIndexed { index, playerType ->
-            async {
-                tryPlayerType(channelLogin, playerType, targetResolution, targetFrameRate, nowMs, oauthToken)
-                    ?.also { answers.set(index, it) }
+        val found = coroutineScope {
+            val attempts = types.mapIndexed { index, playerType ->
+                async {
+                    tryPlayerType(channelLogin, playerType, targetResolution, targetFrameRate, nowMs, oauthToken, answers)
+                        ?.also { answers.set(index, it) }
+                }
+            }
+            try {
+                withTimeoutOrNull(budgetMs) {
+                    for (attempt in attempts) attempt.await()?.let { return@withTimeoutOrNull it }
+                    null
+                } ?: answers.best()
+            } finally {
+                attempts.forEach { it.cancel() }
             }
         }
-        try {
-            withTimeoutOrNull(budgetMs) {
-                for (attempt in attempts) attempt.await()?.let { return@withTimeoutOrNull it }
-                null
-            } ?: answers.best()
-        } finally {
-            attempts.forEach { it.cancel() }
-        }
+        // Every session asked is in the break: open fresh ones for the next refresh.
+        if (found == null && onlyPlayerType == null && answers.sawAd) rescue(channelLogin, nowMs, oauthToken)
+        return found
+    }
+
+    /**
+     * Every backup session showed an ad: the break reaches every session this app holds
+     * (a commercial the streamer runs reaches every viewer). A session opened now is a new
+     * viewer, and new sessions of these player types usually open clean, so a rescue mints a
+     * fresh session in the background. The refresh that asked does not wait: it strips or
+     * holds as before, and the next refresh, about two seconds later, finds the fresh session
+     * ready ([rescuedLabels] are tried after the usual backups). A fresh session that carries
+     * an ad of its own is passed over like any other, and the next rescue tries the next type.
+     *
+     * One player type per rescue, in turn from [rescuePlayerTypes] (the primary type first),
+     * at most one rescue per [rescueCooldownMs] and [rescueMaxPerWindow] per [rescueWindowMs].
+     * Live soaks showed both sides of this: a break where a fresh session was clean while the
+     * cached ones were not (filled in seconds), and a break that reached even fresh sessions
+     * for a while, which only a retry some seconds later got out of.
+     */
+    private suspend fun rescue(channelLogin: String, nowMs: Long, oauthToken: String?) {
+        val labels = rescuePlayerTypes.distinct().filter { it != SITE }.map { it + FRESH }
+        if (channelLogin.isBlank() || labels.isEmpty()) return
+        val label = cacheLock.withLock {
+            val times = rescuesAt.getOrPut(channelLogin) { ArrayDeque() }
+            while (times.isNotEmpty() && nowMs - times.first() >= rescueWindowMs) times.removeFirst()
+            val ok = (times.isEmpty() || nowMs - times.last() >= rescueCooldownMs) && times.size < rescueMaxPerWindow
+            if (!ok) return@withLock null
+            // A new break starts again from the primary type; the turn only carries on within one.
+            if (times.isEmpty() || nowMs - times.last() >= RESCUE_NEW_BREAK_MS) rescueTurns.remove(channelLogin)
+            times.addLast(nowMs)
+            val turn = (rescueTurns[channelLogin] ?: 0)
+            rescueTurns[channelLogin] = turn + 1
+            val next = labels[turn % labels.size]
+            // Only labels minted so far are tried, so an unminted one never mints on a refresh.
+            rescuedLabels[channelLogin] = (rescuedLabels[channelLogin].orEmpty() + next).distinct()
+            // A session this label opened before is in the break too by now: replace it.
+            masterCache.remove("$channelLogin|$next")
+            failedAtMs.remove("$channelLogin|$next")
+            // Same bound as the master cache.
+            while (rescuesAt.size > maxEntries) rescuesAt.remove(rescuesAt.keys.first())
+            while (rescuedLabels.size > maxEntries) rescuedLabels.remove(rescuedLabels.keys.first())
+            while (rescueTurns.size > maxEntries) rescueTurns.remove(rescueTurns.keys.first())
+            next
+        } ?: return
+        scope.launch { cachedOrFetchMaster(channelLogin, label, oauthToken, nowMs) }
     }
 
     /**
@@ -157,6 +224,7 @@ class BackupStreamResolver(
         targetFrameRate: Double,
         nowMs: Long,
         oauthToken: String?,
+        answers: Answers? = null,
     ): BackupResult? {
         val master = cachedOrFetchMaster(channelLogin, playerType, oauthToken, nowMs) ?: return null
         val variantUrl = streamResolver.selectVariantUrl(master, targetResolution, targetFrameRate) ?: return null
@@ -174,7 +242,10 @@ class BackupStreamResolver(
             if (response.status.value !in 500..599) invalidate(channelLogin, playerType)
             return null
         }
-        if (AdMarkers.containsAds(media)) return null
+        if (AdMarkers.containsAds(media)) {
+            answers?.sawAd = true
+            return null
+        }
         // The media URL path is per session: a re-mint of the same type (after a
         // 4xx, or once the cached master ages out) is a new session, and the
         // timeline has to mark the switch to it like any other.
@@ -217,7 +288,8 @@ class BackupStreamResolver(
         var master: String? = null
         var failed = false
         try {
-            master = attempt { streamResolver.resolveMasterPlaylist(channelLogin, oauthToken, playerType).rawContent }
+            // A rescue's label ("embed" + FRESH) is a fresh session of the plain type.
+            master = attempt { streamResolver.resolveMasterPlaylist(channelLogin, oauthToken, playerType.removeSuffix(FRESH)).rawContent }
             failed = master == null
         } finally {
             // Also on cancellation, so a shut-down mint is not waited on forever.
@@ -261,6 +333,9 @@ class BackupStreamResolver(
     private class Answers(size: Int) {
         private val byPreference = arrayOfNulls<BackupResult>(size)
 
+        /** At least one session answered with an ad (rather than only errors or timeouts). */
+        @Volatile var sawAd = false
+
         @Synchronized
         fun set(index: Int, answer: BackupResult) {
             byPreference[index] = answer
@@ -280,6 +355,14 @@ class BackupStreamResolver(
     companion object {
         /** The backup order every app ships with (see the constructor). */
         val DEFAULT_BACKUP_PLAYER_TYPES: List<String> = PlayerTypeOrder.BACKUPS
+
+        /** Marks a rescue's fresh session of a player type ("embed*"), kept apart from the cached one. */
+        const val FRESH = "*"
+
+        private const val SITE = "site"
+
+        /** Rescues this far apart belong to different breaks. */
+        private const val RESCUE_NEW_BREAK_MS = 60_000L
     }
 }
 

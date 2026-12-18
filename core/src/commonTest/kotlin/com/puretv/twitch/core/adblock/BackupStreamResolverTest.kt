@@ -35,6 +35,8 @@ class BackupStreamResolverTest {
         val failingMints = mutableSetOf<String>()
         var mediaStatus = HttpStatusCode.OK
         var mediaDelayMs = 100L
+        /** Sessions of a type up to this mint number show an ad (a break every session is in). */
+        val adUntilMint = mutableMapOf<String, Int>()
     }
 
     private fun TestScope.client(backend: Backend): HttpClient {
@@ -45,21 +47,25 @@ class BackupStreamResolverTest {
                 when {
                     request.url.host.contains("gql") -> {
                         val type = Regex("\"playerType\":\"([^\"]+)\"").find((request.body as TextContent).text)!!.groupValues[1]
-                        backend.mints[type] = (backend.mints[type] ?: 0) + 1
+                        val n = (backend.mints[type] ?: 0) + 1
+                        backend.mints[type] = n
                         delay(backend.mintDelayMs[type] ?: 100)
                         if (type in backend.failingMints) {
                             respond("""{"errors":[{"message":"boom"}]}""", HttpStatusCode.OK, JSON)
                         } else {
-                            respond("""{"data":{"streamPlaybackAccessToken":{"value":"{\"t\":\"$type\"}","signature":"s"}}}""", HttpStatusCode.OK, JSON)
+                            respond("""{"data":{"streamPlaybackAccessToken":{"value":"{\"t\":\"$type\",\"n\":$n}","signature":"s"}}}""", HttpStatusCode.OK, JSON)
                         }
                     }
                     "usher" in url -> {
                         val type = Regex("\"t\":\"([^\"]+)\"").find(request.url.parameters["token"].orEmpty())!!.groupValues[1]
-                        respond(master(type), HttpStatusCode.OK)
+                        val n = Regex("\"n\":(\\d+)").find(request.url.parameters["token"].orEmpty())?.groupValues?.get(1) ?: "1"
+                        respond(master(type, n), HttpStatusCode.OK)
                     }
                     "/media-" in url -> {
                         delay(backend.mediaDelayMs)
-                        if (backend.mediaStatus == HttpStatusCode.OK) respond(CLEAN_MEDIA, HttpStatusCode.OK)
+                        val (type, n) = Regex("/media-([^-]+)-(\\d+)").find(url)!!.destructured
+                        val ad = n.toInt() <= (backend.adUntilMint[type] ?: 0)
+                        if (backend.mediaStatus == HttpStatusCode.OK) respond(if (ad) AD_MEDIA else CLEAN_MEDIA, HttpStatusCode.OK)
                         else respond("""[{"error":"x"}]""", backend.mediaStatus)
                     }
                     else -> respond("", HttpStatusCode.NotFound)
@@ -180,13 +186,131 @@ class BackupStreamResolverTest {
         assertEquals(2, backend.mints["slow"], "a 403 means the session is gone: mint a fresh one")
     }
 
+
+    // ---- Rescue: every cached session is in the break ---------------------------------
+
+    private fun TestScope.rescuer(http: HttpClient, maxPerWindow: Int = 30) = BackupStreamResolver(
+        http,
+        StreamResolver(http, TwitchGqlClient(http)),
+        backupPlayerTypes = listOf("slow", "quick"),
+        scope = backgroundScope,
+        rescuePlayerTypes = listOf("embed", "slow", "quick"),
+        rescueMaxPerWindow = maxPerWindow,
+    )
+
+    @Test
+    fun whenEveryBackupShowsTheAdAFreshPrimarySessionFillsTheNextRefresh() = runTest {
+        val backend = Backend().apply { adUntilMint["slow"] = 1; adUntilMint["quick"] = 1 }
+        val resolver = rescuer(client(backend))
+
+        // Both cached sessions are in the break: nothing now, and the refresh does not wait on a rescue.
+        val before = currentTime
+        assertNull(resolver.resolve(nowMs = 0, budgetMs = 3_000))
+        assertTrue(currentTime - before < 1_000, "the refresh is not held up by the rescue")
+        delay(1_000)
+        // A fresh session of the primary type was opened in the background, and it is clean.
+        assertEquals("embed*", resolver.resolve(nowMs = 2_000, budgetMs = 3_000)?.playerType)
+        assertEquals(1, backend.mints["embed"])
+        assertEquals(1, backend.mints["slow"], "one fresh session per rescue, not one of every type")
+        assertEquals(1, backend.mints["quick"])
+    }
+
+    @Test
+    fun aRescuedSessionStaysServableOnItsOwn() = runTest {
+        val backend = Backend().apply { adUntilMint["slow"] = 1; adUntilMint["quick"] = 1 }
+        val resolver = rescuer(client(backend))
+        assertNull(resolver.resolve(nowMs = 0))
+        delay(1_000)
+        // The cleaner keeps serving a backup by asking for that one type (the sticky backup).
+        val sticky = resolver.resolveAdFreeMediaPlaylist("somechannel", "1280x720", 60.0, 2_000, onlyPlayerType = "embed*")
+        assertEquals("embed*", sticky?.playerType)
+        assertEquals(1, backend.mints["embed"], "served from the rescue's cached master")
+    }
+
+    @Test
+    fun whenTheFreshPrimaryIsInTheBreakTooTheNextRescueTriesTheNextType() = runTest {
+        val backend = Backend().apply {
+            adUntilMint["slow"] = 1; adUntilMint["quick"] = 1
+            adUntilMint["embed"] = 1 // the first fresh primary session is in the break as well
+        }
+        val resolver = rescuer(client(backend))
+        var now = 0L
+        var found: BackupStreamResolver.BackupResult? = null
+        while (found == null && now <= 30_000) {
+            found = resolver.resolve(nowMs = now)
+            delay(2_000)
+            now += 2_000
+        }
+        // 0 s: fresh embed (ad); 10 s: fresh slow (its second session, clean).
+        assertEquals("slow*", found?.playerType)
+        assertTrue(now in 10_000..14_000, "filled ${now / 1000} s into the break")
+        assertEquals(1, backend.mints["embed"])
+    }
+
+    @Test
+    fun errorsAloneDoNotStartARescue() = runTest {
+        val backend = Backend().apply { failingMints += setOf("slow", "quick") }
+        val resolver = rescuer(client(backend))
+        assertNull(resolver.resolve(nowMs = 0))
+        delay(1_000)
+        assertNull(backend.mints["embed"], "a failure is not a break: no fresh sessions")
+    }
+
+    @Test
+    fun rescuesAreSpacedAndCapped() = runTest {
+        val backend = Backend().apply {
+            // Every session of every type is in the break, fresh ones included.
+            adUntilMint["slow"] = 99; adUntilMint["quick"] = 99; adUntilMint["embed"] = 99
+        }
+        val resolver = rescuer(client(backend))
+        var now = 0L
+        repeat(60) { // two minutes of refreshes, two seconds apart
+            resolver.resolve(nowMs = now)
+            delay(2_000)
+            now += 2_000
+        }
+        // One fresh session every 10 s, in turn: 12 in two minutes, 4 of each type.
+        assertEquals(4, backend.mints["embed"])
+        assertEquals(1 + 4, backend.mints["slow"])
+        assertEquals(1 + 4, backend.mints["quick"])
+
+        val capped = Backend().apply { adUntilMint["slow"] = 99; adUntilMint["quick"] = 99; adUntilMint["embed"] = 99 }
+        val limited = rescuer(client(capped), maxPerWindow = 2)
+        now = 0L
+        repeat(60) { limited.resolve(nowMs = now); delay(2_000); now += 2_000 }
+        assertEquals(1, capped.mints["embed"])
+        assertEquals(1 + 1, capped.mints["slow"], "no more than the cap in the window")
+    }
+
+    @Test
+    fun aLaterBreakStartsAgainFromThePrimaryType() = runTest {
+        val backend = Backend().apply { adUntilMint["slow"] = 99; adUntilMint["quick"] = 99; adUntilMint["embed"] = 99 }
+        val resolver = rescuer(client(backend))
+        resolver.resolve(nowMs = 0)        // rescue: embed
+        delay(12_000)
+        resolver.resolve(nowMs = 12_000)   // same break: slow
+        delay(120_000)
+        resolver.resolve(nowMs = 132_000)  // a new break: embed again
+        delay(1_000)
+        assertEquals(2, backend.mints["embed"])
+    }
+
     private companion object {
         val JSON = headersOf(HttpHeaders.ContentType, "application/json")
 
-        fun master(type: String) = """
+        fun master(type: String, n: String = "1") = """
             #EXTM3U
             #EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,VIDEO="720p60",FRAME-RATE=60.000
-            https://video-weaver.example.hls.ttvnw.net/v1/playlist/media-$type.m3u8
+            https://video-weaver.example.hls.ttvnw.net/v1/playlist/media-$type-$n.m3u8
+        """.trimIndent()
+
+        val AD_MEDIA = """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:2
+            #EXT-X-MEDIA-SEQUENCE:10
+            #EXT-X-DATERANGE:ID="stitched-ad-1",CLASS="twitch-stitched-ad",START-DATE="2026-01-01T00:00:00Z",DURATION=30.0
+            #EXTINF:2.000,Amazon|123
+            https://video-edge.example.hls.ttvnw.net/v1/segment/a10.ts
         """.trimIndent()
 
         val CLEAN_MEDIA = """
