@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=PureTV for Twitch
+GenericName=Twitch client
+Comment=Ad-free Twitch viewing on the desktop
+Exec=puretv %u
+Icon=io.github.dhawal_ss.PureTV
+Terminal=false
+Categories=AudioVideo;Video;Player;
+Keywords=twitch;stream;live;chat;
+MimeType=x-scheme-handler/puretv;
+StartupWMClass=com-puretv-twitch-desktop-MainKt

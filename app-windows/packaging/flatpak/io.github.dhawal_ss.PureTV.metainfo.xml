@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.dhawal_ss.PureTV</id>
+  <name>PureTV for Twitch</name>
+  <summary>Watch Twitch without the ads</summary>
+  <developer id="io.github.dhawal_ss">
+    <name>dhawal-ss</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <launchable type="desktop-id">io.github.dhawal_ss.PureTV.desktop</launchable>
+  <description>
+    <p>
+      PureTV is a Twitch client for the desktop. It plays live streams and videos with the
+      ad breaks taken out on your own computer, from Twitch's own playlists, with chat, emotes
+      and your follows beside the player.
+    </p>
+    <p>
+      It is not made by or connected to Twitch. Nothing is sent to anyone but Twitch and the
+      emote services chat uses; there is no tracking.
+    </p>
+  </description>
+  <url type="homepage">https://github.com/dhawal-ss/puretv</url>
+  <url type="bugtracker">https://github.com/dhawal-ss/puretv/issues</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+  </categories>
+  <keywords>
+    <keyword>twitch</keyword>
+    <keyword>stream</keyword>
+    <keyword>chat</keyword>
+  </keywords>
+  <provides>
+    <id>io.github.dhawal_ss.PureTV.desktop</id>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+    <content_attribute id="social-audio">intense</content_attribute>
+    <content_attribute id="social-contacts">intense</content_attribute>
+  </content_rating>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/dhawal-ss/puretv/main/docs/images/champions-player.png</image>
+      <caption>A live stream with chat open</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/dhawal-ss/puretv/main/docs/images/live-now.png</image>
+      <caption>The Live now grid</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/dhawal-ss/puretv/main/docs/images/browse.png</image>
+      <caption>Browsing categories</caption>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#A472FF</color>
+    <color type="primary" scheme_preference="dark">#5420C9</color>
+  </branding>
+  <releases>
+    <release version="1.19.0" date="2026-12-07">
+      <description>
+        <p>The picture stays put when the player controls come up.</p>
+      </description>
+    </release>
+  </releases>
+</component>

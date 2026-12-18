@@ -1,0 +1,120 @@
+# Flatpak manifest for PureTV for Twitch.
+#
+# Build (needs flatpak and flatpak-builder, the freedesktop 24.08 Platform and Sdk):
+#   app-windows/packaging/flatpak/build.sh     (see docs/FLATPAK.md)
+#
+# NOT YET BUILT. This was written without a Linux machine; the first CI run of
+# the "Flatpak" job is its first test and will probably need fixes to the VLC and
+# ffmpeg modules below. docs/FLATPAK.md says what is known and what is not.
+app-id: io.github.dhawal_ss.PureTV
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+command: puretv
+
+finish-args:
+  # Twitch, the emote services, and the local stream proxy on 127.0.0.1:7979. Loopback inside
+  # the sandbox needs no permission of its own; --share=network is for the real network.
+  - --share=network
+  # PureTV draws through AWT, which is X11: on a Wayland desktop that is XWayland. Both
+  # sockets are not needed: with no Wayland socket the app never tries Wayland.
+  - --socket=x11
+  - --share=ipc
+  - --socket=pulseaudio
+  - --device=dri
+  # Alerts and the tray. Java's tray needs a StatusNotifier host on the desktop; GNOME has
+  # none without an extension.
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Everything else (the browser for sign-in links, the file picker) goes through the
+  # desktop portals, which need no permission.
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - "*.la"
+  - "*.a"
+
+modules:
+  # MPEG-TS parsing for VLC. Twitch's segments are transport streams, so without it VLC
+  # opens the playlist and finds nothing to play.
+  - name: libdvbpsi
+    config-opts:
+      - --disable-static
+    sources:
+      - type: archive
+        url: https://download.videolan.org/pub/libdvbpsi/1.3.3/libdvbpsi-1.3.3.tar.bz2
+        sha256: 02b5998bcf289cdfbd8757bedd5987e681309b0a25b3ffe6cebae599f7a00112
+
+  # The decoders VLC uses (H.264, AAC). Decode only: no encoders, muxers or programs.
+  # Version 4.4 is the one VLC 3.0 is built and tested against.
+  - name: ffmpeg
+    config-opts:
+      - --enable-shared
+      - --disable-static
+      - --enable-pic
+      - --disable-programs
+      - --disable-doc
+      - --disable-debug
+      - --disable-encoders
+      - --disable-muxers
+      - --disable-devices
+      - --disable-avdevice
+      - --disable-postproc
+    sources:
+      - type: git
+        url: https://git.ffmpeg.org/ffmpeg.git
+        tag: n4.4.5
+        commit: 9bcede27c26b2f7cd469ab6b5c8b9694c30cfca3
+
+  # libVLC and its plugins only: no player, no interface, no Lua, no Qt.
+  - name: vlc
+    build-options:
+      # VLC 3.0 predates the stricter warnings of current compilers.
+      cflags: -Wno-error
+      cxxflags: -Wno-error -std=gnu++14
+    config-opts:
+      - --disable-vlc
+      - --disable-qt
+      - --disable-skins2
+      - --disable-lua
+      - --disable-nls
+      - --disable-update-check
+      - --disable-chromecast
+      - --disable-notify
+      - --disable-static
+      - --enable-avcodec
+      - --enable-xcb
+      - --enable-pulse
+    sources:
+      - type: archive
+        url: https://download.videolan.org/pub/videolan/vlc/3.0.21/vlc-3.0.21.tar.xz
+        sha256: 24dbbe1d7dfaeea0994d5def0bbde200177347136dbfe573f5b6a4cee25afbb0
+
+  # The app: the app image jpackage made (Java runtime included), built outside the sandbox
+  # by `gradlew :app-windows:createReleaseDistributable` and packed by build.sh. The local
+  # file is the point of the CI bundle; Flathub builds need the sources version instead
+  # (docs/FLATPAK.md, "Flathub").
+  - name: puretv
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/lib/puretv
+      - cp -a . /app/lib/puretv/
+      - install -Dm755 puretv.sh /app/bin/puretv
+      - install -Dm644 io.github.dhawal_ss.PureTV.desktop /app/share/applications/io.github.dhawal_ss.PureTV.desktop
+      - install -Dm644 io.github.dhawal_ss.PureTV.metainfo.xml /app/share/metainfo/io.github.dhawal_ss.PureTV.metainfo.xml
+      - install -Dm644 io.github.dhawal_ss.PureTV.svg /app/share/icons/hicolor/scalable/apps/io.github.dhawal_ss.PureTV.svg
+      - install -Dm644 io.github.dhawal_ss.PureTV.png /app/share/icons/hicolor/512x512/apps/io.github.dhawal_ss.PureTV.png
+    sources:
+      - type: archive
+        path: puretv-app-image.tar.gz
+      - type: file
+        path: puretv.sh
+      - type: file
+        path: io.github.dhawal_ss.PureTV.desktop
+      - type: file
+        path: io.github.dhawal_ss.PureTV.metainfo.xml
+      - type: file
+        path: io.github.dhawal_ss.PureTV.svg
+      - type: file
+        path: io.github.dhawal_ss.PureTV.png

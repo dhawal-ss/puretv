@@ -254,3 +254,86 @@ jobs:
             ${{ steps.deb.outputs.file }}
             smoke-linux/
           retention-days: 14
+
+  # The Flatpak bundle (io.github.dhawal_ss.PureTV): the jpackage app image plus a libVLC
+  # built from source, in app-windows/packaging/flatpak. New and not yet proven on CI, so a
+  # failure here shows as a red job but does not stop a release (continue-on-error); the
+  # release only attaches the bundle when this job produced one. docs/FLATPAK.md has the
+  # details and what the Flathub submission still needs.
+  flatpak:
+    name: Linux (Flatpak bundle)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    env:
+      TWITCH_CLIENT_SECRET: ${{ inputs.release && secrets.TWITCH_CLIENT_SECRET || '' }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6.2.0
+
+      - name: Check the manifest files
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q flatpak flatpak-builder appstream desktop-file-utils
+          cd app-windows/packaging/flatpak
+          desktop-file-validate io.github.dhawal_ss.PureTV.desktop
+          # Offline: the screenshot URLs are checked by Flathub, not here.
+          appstreamcli validate --no-net io.github.dhawal_ss.PureTV.metainfo.xml
+
+      - name: Build the app image
+        run: ./gradlew :app-windows:createReleaseDistributable --console=plain
+
+      - name: Check the shipped jar carries the real client secret
+        if: inputs.release
+        run: app-windows/packaging/check-client-secret.sh "app-windows/build/compose/binaries/main-release/app/PureTV for Twitch"
+
+      - name: Install the Flatpak runtime and SDK
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+
+      - name: Build the bundle
+        id: bundle
+        run: |
+          set -euo pipefail
+          ver="$(sed -n 's/^val appVersion = "\(.*\)"/\1/p' app-windows/build.gradle.kts)"
+          out="PureTV-for-Twitch-${ver}-linux-x86_64.flatpak"
+          app-windows/packaging/flatpak/build.sh "app-windows/build/compose/binaries/main-release/app/PureTV for Twitch" "$out"
+          echo "file=$out" >> "$GITHUB_OUTPUT"
+          du -h "$out"
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: flatpak-amd64
+          path: ${{ steps.bundle.outputs.file }}
+          retention-days: 14
+
+      # Where the sandbox matters: a user namespace (which flatpak's bwrap needs) is
+      # restricted by AppArmor on this image, so lift that for the run.
+      - name: Install the bundle and launch it on a live channel (Xvfb)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          flatpak install --user -y --noninteractive "${{ steps.bundle.outputs.file }}"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q xvfb xauth imagemagick pulseaudio dbus-x11
+          pulseaudio --start --exit-idle-time=-1
+          printf '#!/bin/sh\nexec flatpak run --user io.github.dhawal_ss.PureTV "$@"\n' > "$RUNNER_TEMP/puretv-flatpak"
+          chmod +x "$RUNNER_TEMP/puretv-flatpak"
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1920x1080x24" app-windows/packaging/smoke/launch-smoke.sh \
+            "$RUNNER_TEMP/puretv-flatpak" \
+            "$HOME/.var/app/io.github.dhawal_ss.PureTV/config/PureTwitch" \
+            smoke-flatpak
+
+      - name: Upload launch evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: flatpak-launch-evidence
+          path: smoke-flatpak/
+          if-no-files-found: ignore
+          retention-days: 14
