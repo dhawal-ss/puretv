@@ -2,6 +2,7 @@ package com.puretv.twitch.desktop.di
 
 import com.puretv.twitch.desktop.player.VolumeMemory
 import com.puretv.twitch.desktop.player.audioLevellingInUse
+import com.puretv.twitch.desktop.platform.VideoOutputChoice
 import com.puretv.twitch.desktop.platform.AppDirs
 import com.puretv.twitch.desktop.auth.DesktopOAuthManager
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
@@ -241,6 +242,9 @@ val desktopModule = module {
         VlcEngines(
             levelling = { store.settings.value.audioLevellingInUse() },
             boostPercent = { store.settings.value.audioBoostPercent },
+            videoOutputArgs = { key ->
+                VideoOutputChoice.parse(store.settings.value.desktopVideoOutput).vlcArgs(rtxInUse = key.rtx.any)
+            },
         )
     }
     // NVIDIA RTX Video runs on instances of its own, for the main player only (see

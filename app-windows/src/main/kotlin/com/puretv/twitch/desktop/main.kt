@@ -43,6 +43,7 @@ import com.puretv.twitch.desktop.platform.LaunchOpen
 import com.puretv.twitch.desktop.platform.LoginStartup
 import com.puretv.twitch.desktop.platform.MacAppEvents
 import com.puretv.twitch.desktop.platform.NativePreload
+import com.puretv.twitch.desktop.platform.RenderChoice
 import com.puretv.twitch.desktop.platform.RtxGpu
 import com.puretv.twitch.desktop.platform.SingleInstance
 import com.puretv.twitch.desktop.platform.TimingFileSink
@@ -153,6 +154,9 @@ fun main(args: Array<String>) {
     val settingsStore = koinApp.koin.get<DesktopSettingsStore>()
     // Before any text is built: the tray, notices and first window all read it.
     UiLanguage.install(settingsStore.settings.value.language)
+    // Before any Compose window exists: Skia reads its graphics backend when the first one is made.
+    val renderApiInForce = RenderChoice.applyAtStart(RenderChoice.parse(settingsStore.settings.value.desktopRenderApi))
+    if (renderApiInForce != null) TimingLog.log("app.render_api_forced", 0, renderApiInForce)
     val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // Keep the session fresh for the life of the process: refresh a near-expired
     // access token at startup (audit F2), then check again every minute, so a window

@@ -60,6 +60,10 @@ import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.notify.GoLiveAlerts
 import com.puretv.twitch.core.stream.DROPS_PAGE_URL
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
+import com.puretv.twitch.desktop.platform.AppRestart
+import com.puretv.twitch.desktop.platform.OverlayHooks
+import com.puretv.twitch.desktop.platform.RenderChoice
+import com.puretv.twitch.desktop.platform.VideoOutputChoice
 import com.puretv.twitch.desktop.platform.Diagnostics
 import com.puretv.twitch.desktop.platform.Sandbox
 import com.puretv.twitch.desktop.platform.LoginStartup
@@ -250,6 +254,14 @@ fun SettingsContent(koin: Koin, onExit: () -> Unit) {
             },
             proxy = { koin.get<LocalStreamProxy>() },
             header = listOf("PureTV ${updateManager.currentVersion}, player ${state.settings.playbackBackend}"),
+        )
+        Spacer(Modifier.height(16.dp))
+
+        CompatibilityPanel(
+            render = RenderChoice.parse(state.settings.desktopRenderApi),
+            onRender = { v -> settingsStore.updateSettings { it.copy(desktopRenderApi = v.key) } },
+            video = VideoOutputChoice.parse(state.settings.desktopVideoOutput),
+            onVideo = { v -> settingsStore.updateSettings { it.copy(desktopVideoOutput = v.key) } },
         )
         Spacer(Modifier.height(16.dp))
 
@@ -1206,5 +1218,58 @@ private fun SettingsRow(label: String, description: String, trailing: @Composabl
             Text(description, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         }
         trailing()
+    }
+}
+
+// ── Compatibility ────────────────────────────────────────────────────────────────
+
+/**
+ * For overlay and capture software that hooks into every program that draws with the GPU
+ * (the NVIDIA overlay, Discord, Steam, game recorders). Lists the ones actually hooked into
+ * PureTV right now, and offers the two ways out: draw the window another way, and use the
+ * compatible video output. Both apply after a restart, which this panel can do itself in an
+ * installed copy.
+ */
+@Composable
+private fun CompatibilityPanel(
+    render: RenderChoice,
+    onRender: (RenderChoice) -> Unit,
+    video: VideoOutputChoice,
+    onVideo: (VideoOutputChoice) -> Unit,
+) {
+    val c = PureTvTheme.colors
+    // The hooks are added when the first swap chain is made; read after the window is up.
+    val overlays = remember { OverlayHooks.loaded(refresh = true) }
+    // What was in force when this run started, so a change can say it is waiting for a restart.
+    val startedWith = remember { render to video }
+    val pending = startedWith != (render to video)
+    ExpressivePanel {
+        Column {
+            Text(tr(Str.SetCompat), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+            Spacer(Modifier.height(8.dp))
+            Text(tr(Str.SetCompatHint), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (overlays.isEmpty()) tr(Str.SetCompatNoOverlays) else tr(Str.SetCompatOverlays, "overlays" to OverlayHooks.describe(overlays)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (overlays.isEmpty()) c.onSurfaceVariant else c.primary,
+            )
+            Spacer(Modifier.height(20.dp))
+            SettingsRow(label = tr(Str.SetCompatRender), description = tr(Str.SetCompatRenderHint)) {
+                SegmentedToggle(options = RenderChoice.entries, selected = render, label = { it.label }, onSelect = onRender)
+            }
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+            SettingsRow(label = tr(Str.SetCompatVideo), description = tr(Str.SetCompatVideoHint)) {
+                SegmentedToggle(options = VideoOutputChoice.entries, selected = video, label = { it.label }, onSelect = onVideo)
+            }
+            if (pending) {
+                Spacer(Modifier.height(16.dp))
+                if (AppRestart.isAvailable) {
+                    ExpressiveButton(text = tr(Str.SetCompatRestart), onClick = AppRestart::restart, style = ExpressiveButtonStyle.Outlined)
+                } else {
+                    Text(tr(Str.SetCompatNextStart), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                }
+            }
+        }
     }
 }

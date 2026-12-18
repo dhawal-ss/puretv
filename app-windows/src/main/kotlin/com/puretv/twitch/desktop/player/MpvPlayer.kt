@@ -9,6 +9,7 @@ import com.puretv.twitch.core.model.UpscalingMode
 import com.puretv.twitch.core.perf.TimingLog
 import com.puretv.twitch.core.vod.VodSpeed
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
+import com.puretv.twitch.desktop.platform.VideoOutputChoice
 import com.puretv.twitch.desktop.platform.RtxGpu
 import com.sun.jna.Library
 import com.sun.jna.Native
@@ -216,6 +217,10 @@ class MpvPlayer(private val settingsStore: DesktopSettingsStore) : DesktopPlayer
         if (rtxGpu) l.mpv_set_option_string(c, "gpu-api", "d3d11")
         l.mpv_set_option_string(c, "hwdec", rtxHwdec)
         l.mpv_set_option_string(c, "keep-open", "yes")
+        // "Compatible" video output (Settings > Compatibility): presentation overlay and capture software hook reliably.
+        for ((name, value) in VideoOutputChoice.parse(settingsStore.settings.value.desktopVideoOutput).mpvOptions()) {
+            l.mpv_set_option_string(c, name, value)
+        }
         l.mpv_set_option_string(c, "network-timeout", "10")
         mpvScalerPropsWithRtx(mode, shaderPaths, rtxSuperResolutionLocked()).forEach { (k, v) -> l.mpv_set_option_string(c, k, v) }
         // Audio normalizer: a fresh context per surface, so the filter is set here

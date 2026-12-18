@@ -53,8 +53,10 @@ class VlcEngines(
     private val levelling: () -> AudioLevelling?,
     // The volume boost in percent (see AudioBoost), read each time libVLC is told a volume.
     private val boostPercent: () -> Int = { AudioBoost.OFF },
+    // The "compatible" video output (Settings > Compatibility): extra libVLC arguments, read when an instance is made.
+    private val videoOutputArgs: (VlcEngineKey) -> List<String> = { emptyList() },
     // How an instance is made for a key. Tests count these without starting libVLC.
-    private val make: (VlcEngineKey) -> VlcEngine = { key -> VlcEngine(key::extraArgs, key::optionalArgs) },
+    private val make: (VlcEngineKey) -> VlcEngine = { key -> VlcEngine(key::extraArgs, { key.optionalArgs() + videoOutputArgs(key) }) },
 ) {
     private val engines = ConcurrentHashMap<VlcEngineKey, VlcEngine>()
 

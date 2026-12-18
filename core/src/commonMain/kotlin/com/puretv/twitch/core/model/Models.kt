@@ -360,6 +360,10 @@ data class AppSettings(
     val desktopRailLiveFirst: Boolean = false,
     /** Desktop: slow / emote-only / followers-only chips above the chat box. */
     val showRoomModes: Boolean = true,
+    /** Desktop: how the interface is drawn (Skia backend); "auto", "d3d", "gl" or "software". Applies after a restart. */
+    val desktopRenderApi: String = "auto",
+    /** Desktop: "auto" or "compatible" video output, for overlay and capture software. Applies after a restart. */
+    val desktopVideoOutput: String = "auto",
     val desktopChatOverlayOpacity: Float = 0.72f,
     val desktopChatOpen: Boolean = true,
     // The player's volume (0 to 100) and mute, kept between sessions. Desktop only for now.

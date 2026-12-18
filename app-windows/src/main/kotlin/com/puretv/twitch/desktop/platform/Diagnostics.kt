@@ -48,6 +48,10 @@ object Diagnostics {
             appendLine("PureTV diagnostics, ${LocalDateTime.now()}")
             appendLine("OS: ${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")})")
             appendLine("Java: ${System.getProperty("java.version")}, max memory ${Runtime.getRuntime().maxMemory() / (1024 * 1024)} MB")
+            // What is hooked into the process (see OverlayHooks) and how the window is drawn: the
+            // first things to read for a flicker or a stall that only some people see.
+            appendLine("Overlays hooked in: ${OverlayHooks.describe(OverlayHooks.loaded())}")
+            appendLine("Skia backend forced: ${System.getProperty("skiko.renderApi") ?: System.getenv("SKIKO_RENDER_API") ?: "no (automatic)"}")
             for ((name, value) in sections) {
                 appendLine()
                 appendLine("== $name")
