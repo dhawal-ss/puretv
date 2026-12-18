@@ -182,3 +182,49 @@ class PlaybackStallWatchdogTest {
         assertTrue(watchdog.sample(PlayerStatus(isPlaying = true, isBuffering = true), 77_000))
     }
 }
+
+class PlaybackStallRestartSessionTest {
+    private val stuck = PlayerStatus(isPlaying = true, isBuffering = true, positionMs = 0)
+
+    /** Samples a stuck player until the watchdog asks for a restart; returns the time it did. */
+    private fun untilRestart(watchdog: PlaybackStallWatchdog, from: Long): Long {
+        var now = from
+        while (!watchdog.sample(stuck, now)) now += 2_000
+        return now
+    }
+
+    @Test
+    fun theFirstRestartKeepsTheSession() {
+        val watchdog = PlaybackStallWatchdog()
+        untilRestart(watchdog, 0)
+        assertFalse(watchdog.mintsFreshSession)
+    }
+
+    @Test
+    fun aRestartThatDidNotHelpGivesTheSessionUp() {
+        val watchdog = PlaybackStallWatchdog()
+        val first = untilRestart(watchdog, 0)
+        assertFalse(watchdog.mintsFreshSession)
+        // The viewer model resets the watchdog on every start; that must not forget the restart.
+        watchdog.reset()
+        untilRestart(watchdog, first + 2_000)
+        assertTrue(watchdog.mintsFreshSession)
+    }
+
+    @Test
+    fun aRestartThatGotPlayingStartsOverWithTheSession() {
+        val watchdog = PlaybackStallWatchdog()
+        val first = untilRestart(watchdog, 0)
+        watchdog.reset()
+        // It plays for a while: the clock moves.
+        var now = first + 2_000
+        var position = 0L
+        repeat(5) {
+            assertFalse(watchdog.sample(PlayerStatus(isPlaying = true, positionMs = position), now))
+            now += 2_000
+            position += 2_000
+        }
+        untilRestart(watchdog, now)
+        assertFalse(watchdog.mintsFreshSession)
+    }
+}

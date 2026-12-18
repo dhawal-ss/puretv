@@ -71,11 +71,27 @@ internal class PlaybackStallWatchdog(
     private var hasObservedProgress = false
     private var bufferingSinceMs: Long? = null
 
+    // Restarts asked for since the picture last moved. Survives [reset]: the viewer model
+    // resets the watchdog on every start, and that must not forget a restart that did not help.
+    private var restartsWithoutProgress = 0
+
+    /**
+     * Whether the restart just asked for by [sample] should mint a new Twitch session.
+     * The first one reuses the cached session: a fresh one can open on a pre-roll of its
+     * own, which is exactly what a viewer who just sat through an ad break does not need.
+     * Only a restart that follows one that did not help (no movement in between) gives
+     * the session up, since by then it may be dead.
+     */
+    val mintsFreshSession: Boolean get() = restartsWithoutProgress >= 2
+
     /**
      * True when the stream should be restarted. [holdActivityMs] is the proxy's
      * [LocalStreamProxy.adHoldActivityMs] for this stream's channel.
      */
-    fun sample(status: PlayerStatus, nowMs: Long, holdActivityMs: Long? = null): Boolean {
+    fun sample(status: PlayerStatus, nowMs: Long, holdActivityMs: Long? = null): Boolean =
+        evaluate(status, nowMs, holdActivityMs).also { if (it) restartsWithoutProgress++ }
+
+    private fun evaluate(status: PlayerStatus, nowMs: Long, holdActivityMs: Long?): Boolean {
         // Buffering counts as trying to play: a stream that stalls before its
         // first frame may never report PLAYING at all.
         if (!status.isPlaying && !status.isBuffering) {
@@ -90,6 +106,7 @@ internal class PlaybackStallWatchdog(
         val moved = previousPosition != null && status.positionMs != previousPosition
         if (moved) {
             hasObservedProgress = true
+            restartsWithoutProgress = 0
             bufferingSinceMs = null
         }
         if (!hasObservedProgress && startedStalled(status, nowMs, holdActivityMs)) {

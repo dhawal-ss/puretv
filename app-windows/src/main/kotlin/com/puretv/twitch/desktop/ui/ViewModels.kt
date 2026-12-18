@@ -975,10 +975,12 @@ class StreamViewModel(
                 }
                 val now = System.currentTimeMillis()
                 if (playbackStallWatchdog.sample(vlcPlayer.status.value, now, localStreamProxy.adHoldActivityMs(channelLogin))) {
-                    // A stalled session should not be reused: mint a fresh one.
+                    // The first restart keeps the session (a fresh one can open on a pre-roll); one that
+                    // follows a restart that did not help gives it up (see mintsFreshSession).
+                    val fresh = playbackStallWatchdog.mintsFreshSession
                     TimingLog.log("stream.restart", 0, "$channelLogin watchdog")
-                    localStreamProxy.noteWatchdogRestart(channelLogin, "no playback progress")
-                    playableStreamCache.invalidate(channelLogin)
+                    localStreamProxy.noteWatchdogRestart(channelLogin, "no playback progress, " + if (fresh) "new session" else "same session")
+                    if (fresh) playableStreamCache.invalidate(channelLogin)
                     startPlayback(url)
                 }
             }
