@@ -465,7 +465,12 @@ class LocalStreamProxy(
     private val captureSaver by lazy { AdBreakCaptureSaver(File(AppDirs.data, "ad-break-captures")) }
 
     init {
-        adBreakCapture.onTrigger = { reason -> captureSaver.save(captureText(), reason) }
+        // Called on the thread serving a playlist: the text is taken now, the file is written
+        // on a thread of its own so the player is not kept waiting on the disk.
+        adBreakCapture.onTrigger = { reason ->
+            val text = captureText()
+            Thread({ captureSaver.save(text, reason) }, "ad-break-capture").apply { isDaemon = true }.start()
+        }
     }
 
     /** Settings turns the capture on or off; off also forgets what was recorded. */
