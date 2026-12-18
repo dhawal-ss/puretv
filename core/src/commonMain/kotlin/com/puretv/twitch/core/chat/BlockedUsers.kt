@@ -33,12 +33,14 @@ class BlockedUsers(private val store: TextStore? = null) {
 
     /** Reads the saved list once; call before the first chat line is shown. A later call does nothing. */
     suspend fun ensureLoaded() {
-        lock.withLock {
-            if (loaded) return
-            loaded = true
-            val saved = runCatching { store?.read(FILE)?.let { json.decodeFromString(serializer, it) } }.getOrNull()
-            if (saved != null) logins = logins + saved.map { it.lowercase() }
-        }
+        lock.withLock { loadLocked() }
+    }
+
+    private suspend fun loadLocked() {
+        if (loaded) return
+        loaded = true
+        val saved = runCatching { store?.read(FILE)?.let { json.decodeFromString(serializer, it) } }.getOrNull()
+        if (saved != null) logins = logins + saved.map { it.lowercase() }
     }
 
     suspend fun add(login: String) = change { it + login.lowercase() }
@@ -47,6 +49,8 @@ class BlockedUsers(private val store: TextStore? = null) {
 
     private suspend fun change(edit: (Set<String>) -> Set<String>) {
         lock.withLock {
+            // A /block typed before the saved list was read must not overwrite it.
+            loadLocked()
             logins = edit(logins)
             runCatching { store?.write(FILE, json.encodeToString(serializer, logins.sorted())) }
         }

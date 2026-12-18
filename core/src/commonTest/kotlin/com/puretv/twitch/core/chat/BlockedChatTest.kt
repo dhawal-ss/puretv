@@ -101,4 +101,14 @@ class BlockedChatTest {
     @Test fun anEmptyNameIsNeverBlocked() {
         assertFalse(BlockedUsers().contains(""))
     }
+
+    @Test fun aBlockBeforeTheListIsReadKeepsTheSavedOnes() = runTest {
+        val store = MapStore()
+        BlockedUsers(store).apply { ensureLoaded(); add("old") }
+        val fresh = BlockedUsers(store)
+        fresh.add("new") // typed before anything called ensureLoaded
+        assertTrue(fresh.contains("old") && fresh.contains("new"))
+        val again = BlockedUsers(store).apply { ensureLoaded() }
+        assertTrue(again.contains("old") && again.contains("new"))
+    }
 }
