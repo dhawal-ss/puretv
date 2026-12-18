@@ -410,6 +410,7 @@ FollowOnTwitchToo = Seguir na Twitch também
 UnfollowOnTwitch = Deixar de seguir na Twitch
 AdSkipping = PULANDO ANÚNCIO
 AdBreakHeld = INTERVALO DE ANÚNCIOS, AGUARDANDO
+AdBreakHeldCountdown = INTERVALO DE ANÚNCIOS, FALTAM {time}
 ReplyOriginalGone = Essa mensagem não está mais no chat
 SetReportProblem = Relatar um problema
 SetReportProblemHint = Copia os detalhes da sua configuração e abre uma nova issue no GitHub para você colá-los. O PureTV não envia nada por conta própria.

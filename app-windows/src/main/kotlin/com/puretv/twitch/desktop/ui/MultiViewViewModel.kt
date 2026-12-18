@@ -63,6 +63,8 @@ data class TileInfo(
     /** Null until the tile's player exists (libVLC is built off the UI thread). */
     val player: VlcPlayer? = null,
     val adBlockStatus: AdBlockStatus = AdBlockStatus.UNKNOWN,
+    /** When a held break should end (wall clock), for the tile pill's countdown. */
+    val adBreakEndsAtMs: Long? = null,
     val isBuffering: Boolean = true,
     /** Why this tile cannot play, in words; null while it plays or is still trying. */
     val message: String? = null,
@@ -519,6 +521,9 @@ class MultiViewViewModel(
         synchronized(lock) {
             rt.jobs += scope.launch {
                 adBlockEngine.statusFor(rt.login).collect { status -> updateInfo(rt.id) { it.copy(adBlockStatus = status) } }
+            }
+            rt.jobs += scope.launch {
+                adBlockEngine.breakEndsAtFor(rt.login).collect { ends -> updateInfo(rt.id) { it.copy(adBreakEndsAtMs = ends) } }
             }
             rt.jobs += scope.launch {
                 player.status.map { it.isBuffering to it.isPlaying }.distinctUntilChanged().collect { (buffering, playing) ->

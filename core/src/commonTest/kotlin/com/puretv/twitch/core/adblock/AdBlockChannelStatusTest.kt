@@ -153,4 +153,24 @@ class AdBlockChannelStatusTest {
         #EXTINF:2.0,live
         https://x.ttvnw.net/content-100.ts
     """.trimIndent() + "\n"
+
+    @Test
+    fun aHeldBreakCarriesItsEndUntilAnythingElseIsReported() = runTest {
+        val e = engine()
+        e.reportAdBreakHeld("shroud", endsAtMs = 5_000)
+        assertEquals(5_000L, e.breakEndsAt.value)
+        assertEquals(5_000L, e.breakEndsAtFor("shroud").first())
+        assertEquals(null, e.breakEndsAtFor("xqc").first(), "another tile has no countdown")
+        e.reportAdBlocked("shroud")
+        assertEquals(null, e.breakEndsAt.value)
+        assertEquals(null, e.breakEndsAtFor("shroud").first())
+    }
+
+    @Test
+    fun aForgottenChannelLosesItsCountdown() = runTest {
+        val e = engine()
+        e.reportAdBreakHeld("shroud", endsAtMs = 5_000)
+        e.forgetChannel("shroud")
+        assertEquals(null, e.breakEndsAtFor("shroud").first())
+    }
 }

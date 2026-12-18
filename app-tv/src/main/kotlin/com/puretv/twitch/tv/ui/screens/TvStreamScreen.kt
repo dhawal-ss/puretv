@@ -61,6 +61,7 @@ import com.puretv.twitch.tv.player.TvPlayer
 import com.puretv.twitch.tv.ui.StreamUiState
 import com.puretv.twitch.tv.ui.StreamViewModel
 import com.puretv.twitch.tv.ui.components.TvChatOverlay
+import com.puretv.twitch.tv.ui.components.TvAdBlockPill
 import com.puretv.twitch.tv.ui.components.TvControlsOverlay
 import com.puretv.twitch.tv.ui.components.TvFlipBanner
 import com.puretv.twitch.tv.ui.components.TvSleepBanner
@@ -363,6 +364,7 @@ fun TvStreamScreen(
                     title = state.streamInfo?.title ?: state.channel?.displayName ?: state.channelLogin.ifBlank { channelLogin },
                     viewerCount = state.streamInfo?.viewerCount?.toLong() ?: 0L,
                     adBlockStatus = state.adBlockStatus,
+                    adBreakEndsAtMs = state.adBreakEndsAtMs,
                     tvPlayer = tvPlayer,
                     controlsVisible = controlsVisible,
                     isPlaying = isPlaying,
@@ -467,6 +469,7 @@ private fun StreamVideoArea(
     title: String,
     viewerCount: Long,
     adBlockStatus: AdBlockStatus,
+    adBreakEndsAtMs: Long?,
     tvPlayer: TvPlayer,
     controlsVisible: Boolean,
     isPlaying: Boolean,
@@ -526,6 +529,12 @@ private fun StreamVideoArea(
                     textAlign = TextAlign.Center,
                 )
             }
+        }
+
+        // The standing ad-block state when the controls are hidden; during a break that
+        // holds the picture it stays up with a countdown, so the black has an explanation.
+        if (!controlsVisible) {
+            TvAdBlockPill(adBlockStatus, Modifier.align(Alignment.TopEnd).padding(32.dp), breakEndsAtMs = adBreakEndsAtMs)
         }
 
         TvControlsOverlay(

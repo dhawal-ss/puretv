@@ -447,6 +447,7 @@ enum class Str(val en: String, val plural: Boolean = false) {
     UnfollowOnTwitch("Unfollow on Twitch"),
     AdSkipping("SKIPPING AD"),
     AdBreakHeld("AD BREAK, WAITING"),
+    AdBreakHeldCountdown("AD BREAK, {time} LEFT"),
     ReplyOriginalGone("That message is no longer in chat"),
     SetReportProblem("Report a problem"),
     SetReportProblemHint("Copies the details of your setup, then opens a new issue on GitHub for you to paste them into. Nothing is sent by PureTV itself."),

@@ -708,6 +708,7 @@ private fun StreamScreen(
             avatarUrl = state.channel?.profileImageUrl,
             streamInfo = state.streamInfo,
             adBlockStatus = state.adBlockStatus,
+            adBreakEndsAtMs = state.adBreakEndsAtMs,
             follow = follow,
             bell = bell,
             onBack = onBack,
@@ -1330,6 +1331,7 @@ private fun TopBar(
     avatarUrl: String?,
     streamInfo: StreamInfo?,
     adBlockStatus: AdBlockStatus,
+    adBreakEndsAtMs: Long? = null,
     follow: FollowControl?,
     bell: AlertBell,
     onBack: () -> Unit,
@@ -1408,7 +1410,7 @@ private fun TopBar(
                 }
             }
         }
-        AdBlockPill(adBlockStatus)
+        AdBlockPill(adBlockStatus, breakEndsAtMs = adBreakEndsAtMs)
         (follow?.message ?: bell.message)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.primary, maxLines = 1) }
         ExpressiveIconButton(
             icon = if (bell.on) ExpressiveIcons.NotifyOn else ExpressiveIcons.Notify,

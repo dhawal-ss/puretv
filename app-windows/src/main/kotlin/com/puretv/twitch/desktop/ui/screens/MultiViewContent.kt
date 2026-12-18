@@ -685,7 +685,7 @@ private fun Tile(
                 )
             }
             // Past videos have no ads to block.
-            if (vod == null && (info.adBlockStatus != AdBlockStatus.UNKNOWN || info.player != null)) AdBlockPill(info.adBlockStatus)
+            if (vod == null && (info.adBlockStatus != AdBlockStatus.UNKNOWN || info.player != null)) AdBlockPill(info.adBlockStatus, breakEndsAtMs = info.adBreakEndsAtMs)
             // This tile's own sound. It sits in the strip, below the video, because a click on
             // the native video surface never reaches Compose.
             ExpressiveIconButton(

@@ -257,6 +257,7 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit, onOpenChannel: (Strin
                 quality = state.quality,
                 audioNormalizer = state.audioNormalizer,
                 adBlockStatus = state.adBlockStatus,
+                adBreakEndsAtMs = state.adBreakEndsAtMs,
                 viewerCount = state.streamInfo?.viewerCount?.toLong(),
                 streamTitle = state.streamInfo?.title?.trim()?.takeIf { it.isNotEmpty() },
                 onOpenCard = { cardOpen = true },
@@ -440,6 +441,7 @@ private fun PlayerArea(
     quality: StreamQuality,
     audioNormalizer: Boolean,
     adBlockStatus: com.puretv.twitch.core.adblock.AdBlockStatus,
+    adBreakEndsAtMs: Long? = null,
     viewerCount: Long?,
     streamTitle: String?,
     onOpenCard: () -> Unit,
@@ -581,6 +583,7 @@ private fun PlayerArea(
 
                         AdBlockPill(
                             status = adBlockStatus,
+                            breakEndsAtMs = adBreakEndsAtMs,
                             onClick = {},
                             modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
                         )

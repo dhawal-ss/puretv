@@ -165,7 +165,7 @@ class MediaPlaylistCleaner(
         observe(variantUrl, raw)
         var result = cleanOnce(raw, refresh, firstEntry)
         if (holdEmptyWindows && result.strategy == Strategy.STRIP && segmentCount(result.content) == 0) {
-            result = hold(variantUrl, result, refresh, isCancelled)
+            result = hold(variantUrl, result, refresh, isCancelled, raw)
         }
         val source = result.backupSession ?: result.backupPlayerType ?: PRIMARY_SESSION
         state.lastSource = source
@@ -389,11 +389,13 @@ class MediaPlaylistCleaner(
         emptyWindow: Result,
         refresh: Refresh,
         isCancelled: () -> Boolean,
+        /** The all-ad window as Twitch sent it, for how long the break has left. */
+        raw: String,
     ): Result {
         val startedAt = nowMs()
         var latest = emptyWindow
         onHold(refresh.channelLogin, true)
-        adBlockEngine.reportAdBreakHeld(refresh.channelLogin)
+        adBlockEngine.reportAdBreakHeld(refresh.channelLogin, AdPodTiming.endsAtMs(raw, nowMs()))
         try {
             // One deadline for the whole hold. Polls start only inside holdMaxMs,
             // and the one in flight gets one fetch's worth of time to finish (a
@@ -445,7 +447,12 @@ class MediaPlaylistCleaner(
         if (gone) return HoldPoll.Stop
         if (fresh == null) return HoldPoll.Retry
         observe(variantUrl, fresh)
-        return HoldPoll.Cleaned(cleanOnce(fresh, refresh, firstEntry = true))
+        val cleaned = cleanOnce(fresh, refresh, firstEntry = true)
+        // Still nothing to play: the break may have grown (another ad of it listed), so say again when it ends.
+        if (cleaned.strategy == Strategy.STRIP && segmentCount(cleaned.content) == 0) {
+            adBlockEngine.reportAdBreakHeld(refresh.channelLogin, AdPodTiming.endsAtMs(fresh, nowMs()))
+        }
+        return HoldPoll.Cleaned(cleaned)
     }
 
     companion object {

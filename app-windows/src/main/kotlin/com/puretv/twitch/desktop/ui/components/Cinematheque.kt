@@ -65,6 +65,9 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.puretv.twitch.core.adblock.AdBlockStatus
+import com.puretv.twitch.core.adblock.AdPodTiming
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.delay
 import com.puretv.twitch.core.chat.BadgeIndex
 import com.puretv.twitch.core.chat.canReplyTo
 import com.puretv.twitch.core.chat.mentionNameFor
@@ -257,12 +260,19 @@ fun <T> SegmentedControl(
  * state that carries colour.
  */
 @Composable
-fun AdBlockPill(status: AdBlockStatus, modifier: Modifier = Modifier) {
+fun AdBlockPill(status: AdBlockStatus, modifier: Modifier = Modifier, breakEndsAtMs: Long? = null) {
     val c = PureTvTheme.colors
+    // A held break counts down, once a second, to when the playlist says it ends.
+    val now by produceState(System.currentTimeMillis(), status, breakEndsAtMs) {
+        while (status == AdBlockStatus.AD_BREAK_HELD && breakEndsAtMs != null && value < breakEndsAtMs) {
+            delay(1_000)
+            value = System.currentTimeMillis()
+        }
+    }
     val label = when (status) {
         AdBlockStatus.AD_BLOCKED -> tr(Str.AdsBlocked)
         AdBlockStatus.AD_FILTERED -> tr(Str.AdSkipping)
-        AdBlockStatus.AD_BREAK_HELD -> tr(Str.AdBreakHeld)
+        AdBlockStatus.AD_BREAK_HELD -> AdPodTiming.heldLabel(breakEndsAtMs, now)
         AdBlockStatus.AD_BLOCK_OFF -> tr(Str.AdBlockOff)
         AdBlockStatus.DISABLED -> tr(Str.AdDisabled)
         AdBlockStatus.UNKNOWN -> tr(Str.AdChecking)

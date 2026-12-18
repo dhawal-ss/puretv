@@ -61,6 +61,7 @@ class AdBlockEngine(
     fun forgetChannel(channel: String) {
         val key = channel.lowercase()
         channelStatuses.update { if (key in it) it - key else it }
+        channelBreakEnds.update { if (key in it) it - key else it }
         // A tile that was just closed can still have a playlist refresh in flight. Its
         // late report must not touch the pill of whatever is watched next, so the
         // channel stays muted until something starts it again ([claimChannel]).
@@ -78,6 +79,11 @@ class AdBlockEngine(
 
     private fun publish(status: AdBlockStatus, channel: String?) {
         if (!channel.isNullOrBlank() && channel.lowercase() in released.value) return
+        // A countdown belongs to a held break only.
+        if (status != AdBlockStatus.AD_BREAK_HELD) {
+            _breakEndsAt.value = null
+            if (!channel.isNullOrBlank()) channel.lowercase().let { key -> channelBreakEnds.update { if (key in it) it - key else it } }
+        }
         _status.value = status
         if (channel.isNullOrBlank()) return
         val key = channel.lowercase()
@@ -314,10 +320,34 @@ class AdBlockEngine(
     /**
      * The whole window is ad and no clean backup exists, so the player has nothing
      * to show and the refresh is being held. The pill says so rather than staying
-     * "skipping" (or worse, "blocked") over a picture that is not moving.
+     * "skipping" (or worse, "blocked") over a picture that is not moving. [endsAtMs]
+     * is when the break should be over (wall clock, see [AdPodTiming]), for a countdown;
+     * null when the playlist did not say.
      */
-    fun reportAdBreakHeld(channel: String? = null) {
+    fun reportAdBreakHeld(channel: String? = null, endsAtMs: Long? = null) {
+        if (!channel.isNullOrBlank() && channel.lowercase() in released.value) return
+        _breakEndsAt.value = endsAtMs
+        if (!channel.isNullOrBlank()) {
+            val key = channel.lowercase()
+            channelBreakEnds.update { known ->
+                val next = if (endsAtMs == null) known - key else known + (key to endsAtMs)
+                if (next.size > MAX_CHANNEL_STATUSES) next - next.keys.first() else next
+            }
+        }
         publish(AdBlockStatus.AD_BREAK_HELD, channel)
+    }
+
+    private val _breakEndsAt = MutableStateFlow<Long?>(null)
+
+    /** While a break is held: when it should be over (wall clock), or null. Cleared by any other status. */
+    val breakEndsAt: StateFlow<Long?> = _breakEndsAt.asStateFlow()
+
+    private val channelBreakEnds = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+    /** [breakEndsAt] for one channel, for multi-stream's per-tile pills. */
+    fun breakEndsAtFor(channel: String): Flow<Long?> {
+        val key = channel.lowercase()
+        return channelBreakEnds.map { it[key] }.distinctUntilChanged()
     }
 
     /** A held break ended with content to play, with the ad segments cut out of it. */

@@ -773,6 +773,8 @@ data class StreamUiState(
     val streamInfo: StreamInfo? = null,
     val playableUrl: String? = null,
     val adBlockStatus: AdBlockStatus = AdBlockStatus.UNKNOWN,
+    /** While a break is held with nothing clean to play: when it should end (wall clock), for the pill's countdown. */
+    val adBreakEndsAtMs: Long? = null,
     // The chat rows and room modes live in StreamViewModel.chat, not here: they
     // change about ten times a second, and the whole screen reads this state.
     /** Third-party (7TV/BTTV/FFZ) name-to-url map the chat rows word-match against.
@@ -986,6 +988,9 @@ class StreamViewModel(
         }
         viewModelScope.launch {
             adBlockEngine.status.collect { status -> _state.update { it.copy(adBlockStatus = status) } }
+        }
+        viewModelScope.launch {
+            adBlockEngine.breakEndsAt.collect { ends -> _state.update { it.copy(adBreakEndsAtMs = ends) } }
         }
         viewModelScope.launch {
             // Settings the whole screen shares, whichever channel is on.

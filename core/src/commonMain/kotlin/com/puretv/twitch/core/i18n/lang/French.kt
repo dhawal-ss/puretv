@@ -410,6 +410,7 @@ FollowOnTwitchToo = Suivre aussi sur Twitch
 UnfollowOnTwitch = Ne plus suivre sur Twitch
 AdSkipping = PUB SAUTÉE
 AdBreakHeld = PUB EN COURS, ATTENTE
+AdBreakHeldCountdown = PUB EN COURS, ENCORE {time}
 ReplyOriginalGone = Ce message n'est plus dans le chat
 SetReportProblem = Signaler un problème
 SetReportProblemHint = Copie les détails de votre configuration, puis ouvre un nouveau ticket sur GitHub où les coller. PureTV n'envoie rien lui-même.

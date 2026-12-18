@@ -352,7 +352,7 @@ private fun PoppedStreamWindow(
                         )
                     }
                 }
-                if (!tile.isVod && (info.adBlockStatus != AdBlockStatus.UNKNOWN || info.player != null)) AdBlockPill(info.adBlockStatus)
+                if (!tile.isVod && (info.adBlockStatus != AdBlockStatus.UNKNOWN || info.player != null)) AdBlockPill(info.adBlockStatus, breakEndsAtMs = info.adBreakEndsAtMs)
                 ExpressiveIconButton(
                     icon = if (tile.silent) ExpressiveIcons.VolumeOff else ExpressiveIcons.VolumeUp,
                     contentDescription = tr(if (tile.silent) Str.UnmuteName else Str.MuteName, "name" to info.displayName),

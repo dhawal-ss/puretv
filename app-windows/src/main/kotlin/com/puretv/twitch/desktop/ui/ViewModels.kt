@@ -589,6 +589,8 @@ data class StreamUiState(
     val playableUrl: String? = null,
     val currentQuality: StreamQuality = StreamQuality.AUTO,
     val adBlockStatus: AdBlockStatus = AdBlockStatus.UNKNOWN,
+    /** While a break is held with nothing clean to play: when it should end (wall clock), for the pill's countdown. */
+    val adBreakEndsAtMs: Long? = null,
     val isLoading: Boolean = true,
     /** A stream-level fatal error (e.g. the local proxy port is in use). Distinct from
      *  a transient player-engine error; shown in place of the video with priority. */
@@ -890,6 +892,9 @@ class StreamViewModel(
         }
         scope.launch {
             adBlockEngine.statusFor(channelLogin).collect { status -> _state.update { it.copy(adBlockStatus = status) } }
+        }
+        scope.launch {
+            adBlockEngine.breakEndsAtFor(channelLogin).collect { ends -> _state.update { it.copy(adBreakEndsAtMs = ends) } }
         }
         scope.launch {
             // The first picture: VLC opening its video output for this stream. Its
