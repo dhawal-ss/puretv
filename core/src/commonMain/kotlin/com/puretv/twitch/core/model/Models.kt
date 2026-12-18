@@ -140,6 +140,8 @@ data class ChatMessage(
     val isSubscriber: Boolean,
     val isModerator: Boolean,
     val isBroadcaster: Boolean,
+    /** The id of the message this one replies to (IRC `reply-parent-msg-id`); lets a reply jump to its parent. */
+    val replyParentId: String? = null,
     val replyParentDisplayName: String? = null,
     val replyParentBody: String? = null,
     /** Set when a moderator deletes this message (CLEARMSG) or times out / bans the

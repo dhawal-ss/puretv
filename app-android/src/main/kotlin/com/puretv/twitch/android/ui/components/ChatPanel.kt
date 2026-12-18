@@ -136,6 +136,7 @@ import com.puretv.twitch.core.model.MessagePart
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -316,6 +317,32 @@ fun ChatPanel(
             snackbar.showSnackbar(text, duration = SnackbarDuration.Short)
         }
     }
+    // Tap the "replying to" line: scroll to the line it answers and flash it. The parent
+    // can be gone (older than the 200 kept rows, or deleted), and then a note says so.
+    var flashedId by remember { mutableStateOf<String?>(null) }
+    val latestShown by rememberUpdatedState(shown)
+    val jumpToReplyParent: (ChatMessage) -> Unit = { reply ->
+        val parentId = reply.replyParentId
+        val index = if (parentId == null) -1 else latestShown.indexOfFirst { it.id == parentId && !it.deleted }
+        if (index < 0) {
+            notify(tr(Str.ReplyOriginalGone))
+        } else {
+            scope.launch {
+                // Reading older lines pauses the live feed, as a drag up does.
+                following = false
+                autoScrolling = true
+                try {
+                    listState.animateScrollToItem(index)
+                } finally {
+                    autoScrolling = false
+                }
+                flashedId = parentId
+                delay(REPLY_FLASH_MS)
+                if (flashedId == parentId) flashedId = null
+            }
+        }
+    }
+    val latestJump by rememberUpdatedState(jumpToReplyParent)
     // After a frame, so a closing sheet has handed focus back first.
     fun focusComposer() {
         if (!canSend) return
@@ -357,6 +384,7 @@ fun ChatPanel(
         } else {
             null
         },
+        onReplyParentClick = { m -> latestJump(m) },
         onLongPress = { m ->
             if (!m.deleted) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -427,6 +455,7 @@ fun ChatPanel(
                                     badges = badges,
                                     showBadges = showBadges,
                                     actions = rowActions,
+                                    flashed = message.id == flashedId,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
@@ -637,6 +666,8 @@ private class ChatRowActions(
     val onNameLongClick: ((ChatMessage) -> Unit)?,
     /** Double-tap a message: reply to it. */
     val onDoubleTap: ((ChatMessage) -> Unit)?,
+    /** Tap the "replying to" line: jump to the message it answers. */
+    val onReplyParentClick: (ChatMessage) -> Unit,
     /** Long-press a message: copy its text. */
     val onLongPress: (ChatMessage) -> Unit,
 )
@@ -722,6 +753,7 @@ private fun ChatMessageRow(
     badges: BadgeIndex,
     showBadges: Boolean,
     actions: ChatRowActions,
+    flashed: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val c = PureTvTheme.colors
@@ -744,7 +776,11 @@ private fun ChatMessageRow(
     // A mention keeps its fill; any other row lights up while pressed. The press fill
     // is an indication node, not per-row state and animation, which every row in a
     // busy chat paid for whether or not it was ever touched.
-    val fill = if (message.mentionsSelf) c.primaryContainer else Color.Transparent
+    val fill = when {
+        flashed -> c.secondaryContainer
+        message.mentionsSelf -> c.primaryContainer
+        else -> Color.Transparent
+    }
     val pressFill = if (message.mentionsSelf) null else PressFill(c.surfaceHigh)
     val nameColor = remember(message.color) { parseChatColor(message.color, c.primary) }
     val timestamp = remember(message.timestamp) { formatClock(message.timestamp) }
@@ -779,7 +815,15 @@ private fun ChatMessageRow(
                 color = c.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(bottom = 2.dp),
+                modifier = Modifier
+                    .then(
+                        if (message.replyParentId != null) {
+                            Modifier.clip(shapes.smShape).clickable(onClickLabel = tr(Str.ReplyingTo, "name" to parent)) { actions.onReplyParentClick(message) }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(bottom = 2.dp),
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1138,6 +1182,9 @@ private val ClockFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 /** New lines closer together than this snap into view instead of gliding. */
 private const val GLIDE_MIN_GAP_MS = 500L
+
+/** How long the line a reply points at stays lit after the jump. */
+private const val REPLY_FLASH_MS = 1_400L
 
 /** A jump further than this many rows (chat history arriving) snaps instead of gliding. */
 private const val FAR_JUMP_ROWS = 20

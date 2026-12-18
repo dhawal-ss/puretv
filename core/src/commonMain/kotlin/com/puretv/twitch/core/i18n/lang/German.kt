@@ -409,6 +409,7 @@ FollowOnTwitchToo = Auch auf Twitch folgen
 UnfollowOnTwitch = Auf Twitch entfolgen
 AdSkipping = ÜBERSPRINGT WERBUNG
 AdBreakHeld = WERBEPAUSE, WARTET
+ReplyOriginalGone = Diese Nachricht ist nicht mehr im Chat
 SetAdBreakCapture = Werbepausen-Aufzeichnung
 SetAdBreakCaptureHint = Behält die letzten Minuten der Werbepausen-Playlists auf diesem PC, alle Links gekürzt, damit nichts Signiertes gespeichert wird. Sie wird in einer Datei gesichert, wenn eine Werbepause das Bild lange aufhält oder der Player neu startet. Es wird nichts gesendet.
 SetSaveCapture = Jetzt speichern

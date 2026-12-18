@@ -105,6 +105,7 @@ class RecentMessagesTest {
     fun replyTagsAreParsedAndUnescaped() {
         val m = messages(RecentMessages.parse(payload(reply), "somechannel")).single()
         assertEquals("Ilwin", m.replyParentDisplayName)
+        assertEquals("3fb4f061-3b71-4ef0-bdea-340c38172e60", m.replyParentId, "the id a tap on the reply line jumps to")
         assertEquals("is that actually jesse", m.replyParentBody)
         assertEquals("@Ilwin yes", m.message)
     }

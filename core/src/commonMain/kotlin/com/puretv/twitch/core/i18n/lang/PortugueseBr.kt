@@ -409,6 +409,7 @@ FollowOnTwitchToo = Seguir na Twitch também
 UnfollowOnTwitch = Deixar de seguir na Twitch
 AdSkipping = PULANDO ANÚNCIO
 AdBreakHeld = INTERVALO DE ANÚNCIOS, AGUARDANDO
+ReplyOriginalGone = Essa mensagem não está mais no chat
 SetAdBreakCapture = Registro de intervalos de anúncios
 SetAdBreakCaptureHint = Guarda neste PC os últimos minutos das playlists dos intervalos de anúncios, com todos os links encurtados para não guardar nada assinado. É salvo em um arquivo quando um intervalo segura a imagem por muito tempo ou o player reinicia. Nada é enviado.
 SetSaveCapture = Salvar agora

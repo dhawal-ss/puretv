@@ -46,6 +46,7 @@ fun buildSelfEcho(
     isSubscriber = badges.any { it.setId == "subscriber" },
     isModerator = badges.any { it.setId == "moderator" },
     isBroadcaster = badges.any { it.setId == "broadcaster" },
+    replyParentId = replyParent?.id,
     replyParentDisplayName = replyParent?.displayName,
     replyParentBody = replyParent?.message,
     userId = userId,

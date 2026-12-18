@@ -517,6 +517,7 @@ object TwitchIrcParser {
             isSubscriber = tags["subscriber"] == "1" || badges.any { it.setId == "subscriber" },
             isModerator = tags["mod"] == "1" || badges.any { it.setId == "moderator" },
             isBroadcaster = badges.any { it.setId == "broadcaster" },
+            replyParentId = tags["reply-parent-msg-id"]?.ifBlank { null },
             replyParentDisplayName = tags["reply-parent-display-name"]?.ifBlank { null },
             replyParentBody = tags["reply-parent-msg-body"]?.ifBlank { null },
             userId = tags["user-id"].orEmpty(),

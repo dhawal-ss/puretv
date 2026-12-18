@@ -446,6 +446,7 @@ enum class Str(val en: String, val plural: Boolean = false) {
     UnfollowOnTwitch("Unfollow on Twitch"),
     AdSkipping("SKIPPING AD"),
     AdBreakHeld("AD BREAK, WAITING"),
+    ReplyOriginalGone("That message is no longer in chat"),
     SetAdBreakCapture("Ad-break capture"),
     SetAdBreakCaptureHint("Keeps the last few minutes of ad-break playlists on this PC, with every link cut down so nothing signed is kept. It is saved to a file when an ad break holds up the picture for long or the player restarts. Nothing is sent anywhere."),
     SetSaveCapture("Save now"),

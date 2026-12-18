@@ -409,6 +409,7 @@ FollowOnTwitchToo = Segui anche su Twitch
 UnfollowOnTwitch = Smetti di seguire su Twitch
 AdSkipping = SALTO PUBBLICITÀ
 AdBreakHeld = PAUSA PUBBLICITARIA, ATTESA
+ReplyOriginalGone = Quel messaggio non è più in chat
 SetAdBreakCapture = Registrazione delle pause pubblicitarie
 SetAdBreakCaptureHint = Conserva su questo PC gli ultimi minuti delle playlist delle pause pubblicitarie, con ogni link accorciato così che nulla di firmato venga salvato. Viene salvata in un file quando una pausa blocca l'immagine a lungo o il player si riavvia. Non viene inviato nulla.
 SetSaveCapture = Salva ora

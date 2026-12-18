@@ -54,6 +54,7 @@ class SelfEchoTest {
             badges = emptyList(), channel = "c", text = "re", timestamp = 0L, replyParent = parent,
         )
         assertEquals("Bob", reply.replyParentDisplayName)
+        assertEquals(parent.id, reply.replyParentId)
         assertEquals("hello", reply.replyParentBody)
     }
 
