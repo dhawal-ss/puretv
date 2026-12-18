@@ -272,6 +272,7 @@ SetMinimizeToTray = Réduire dans la zone de notification
 SetMinimizeToTrayHint = Réduire cache PureTV dans la zone de notification au lieu de la barre des tâches. Le stream s'arrête tant qu'il est caché et reprend quand vous rouvrez PureTV. Désactivé : réduire laisse le stream continuer.
 SetStartupHint = Ouvre PureTV dans la zone de notification à l'ouverture de session.
 SetStartupUnavailable = Disponible dans l'application installée.
+SetStartupFlatpak = Pas encore disponible dans la version Flatpak.
 SetAlertChannels = Chaînes avec alertes
 SetAlertChannelsNone = Aucune pour l'instant. Les alertes se règlent par chaîne : ouvrez une chaîne et touchez la cloche.
 SetAlertChannelsHint = Vous êtes prévenu quand elles passent en live.

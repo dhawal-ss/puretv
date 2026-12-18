@@ -272,6 +272,7 @@ SetMinimizeToTray = Minimizar a la bandeja
 SetMinimizeToTrayHint = Al minimizar, PureTV se oculta en la bandeja en lugar de la barra de tareas. El directo se detiene mientras está oculto y continúa al abrir PureTV. Desactivado: al minimizar, el directo sigue reproduciéndose.
 SetStartupHint = Abre PureTV en la bandeja al iniciar sesión.
 SetStartupUnavailable = Disponible en la app instalada.
+SetStartupFlatpak = Aún no disponible en la versión Flatpak.
 SetAlertChannels = Canales con avisos
 SetAlertChannelsNone = Ninguno todavía. Los avisos son por canal: abre un canal y toca la campana.
 SetAlertChannelsHint = Te avisamos cuando empiecen un directo.

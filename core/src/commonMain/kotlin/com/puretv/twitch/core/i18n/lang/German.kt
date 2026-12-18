@@ -272,6 +272,7 @@ SetMinimizeToTray = In den Infobereich minimieren
 SetMinimizeToTrayHint = Beim Minimieren verschwindet PureTV im Infobereich statt in der Taskleiste. Der Stream stoppt, solange es versteckt ist, und läuft weiter, wenn du PureTV öffnest. Aus: Beim Minimieren läuft der Stream weiter.
 SetStartupHint = PureTV beim Anmelden im Infobereich öffnen.
 SetStartupUnavailable = In der installierten App verfügbar.
+SetStartupFlatpak = In der Flatpak-Version noch nicht verfügbar.
 SetAlertChannels = Kanäle mit Benachrichtigungen
 SetAlertChannelsNone = Noch keine. Benachrichtigungen gelten pro Kanal: Öffne einen Kanal und tippe auf die Glocke.
 SetAlertChannelsHint = Du wirst benachrichtigt, wenn diese live gehen.

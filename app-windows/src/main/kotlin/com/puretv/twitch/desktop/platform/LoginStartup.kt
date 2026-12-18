@@ -28,7 +28,7 @@ object LoginStartup {
     private val launcher: String?
         get() = System.getProperty("jpackage.app-path")?.takeIf { it.isNotBlank() }
 
-    val isAvailable: Boolean get() = launcher != null
+    val isAvailable: Boolean get() = launcher != null && !Sandbox.isFlatpak
 
     /** What Settings calls the switch on this OS. */
     fun label(os: HostOs = HostOs.current): String = when (os) {

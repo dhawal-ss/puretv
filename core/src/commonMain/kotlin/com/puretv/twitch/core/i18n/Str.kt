@@ -300,6 +300,7 @@ enum class Str(val en: String, val plural: Boolean = false) {
     SetMinimizeToTrayHint("Minimizing hides PureTV in the tray instead of the taskbar. The stream stops while hidden and picks up again when you open PureTV. Off: minimizing keeps the stream playing."),
     SetStartupHint("Open PureTV in the tray when you sign in."),
     SetStartupUnavailable("Available in the installed app."),
+    SetStartupFlatpak("Not available in the Flatpak version yet."),
     SetAlertChannels("Channels with alerts"),
     SetAlertChannelsNone("None yet. Alerts are per channel: open a channel and tap the bell."),
     SetAlertChannelsHint("You are told when these go live."),

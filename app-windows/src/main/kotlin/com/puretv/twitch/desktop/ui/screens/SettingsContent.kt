@@ -60,6 +60,7 @@ import com.puretv.twitch.core.notify.GoLiveAlerts
 import com.puretv.twitch.core.stream.DROPS_PAGE_URL
 import com.puretv.twitch.desktop.data.DesktopSettingsStore
 import com.puretv.twitch.desktop.platform.Diagnostics
+import com.puretv.twitch.desktop.platform.Sandbox
 import com.puretv.twitch.desktop.platform.LoginStartup
 import com.puretv.twitch.desktop.platform.RtxGpu
 import com.puretv.twitch.desktop.platform.WindowChrome
@@ -862,7 +863,7 @@ private fun NotificationsPanel(
                 description = if (startupAvailable) {
                     tr(Str.SetStartupHint)
                 } else {
-                    tr(Str.SetStartupUnavailable)
+                    tr(if (Sandbox.isFlatpak) Str.SetStartupFlatpak else Str.SetStartupUnavailable)
                 },
             ) {
                 if (startupAvailable) ExpressiveSwitch(checked = startWithWindows, onCheckedChange = onStartWithWindows)

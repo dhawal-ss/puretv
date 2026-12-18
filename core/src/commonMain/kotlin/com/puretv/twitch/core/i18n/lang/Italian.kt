@@ -272,6 +272,7 @@ SetMinimizeToTray = Riduci nell'area di notifica
 SetMinimizeToTrayHint = Riducendo a icona, PureTV si nasconde nell'area di notifica invece che nella barra delle applicazioni. La live si ferma mentre è nascosto e riprende quando riapri PureTV. Disattivato: riducendo a icona la live continua.
 SetStartupHint = Apri PureTV nell'area di notifica quando accedi.
 SetStartupUnavailable = Disponibile nell'app installata.
+SetStartupFlatpak = Non ancora disponibile nella versione Flatpak.
 SetAlertChannels = Canali con avvisi
 SetAlertChannelsNone = Nessuno per ora. Gli avvisi sono per canale: apri un canale e tocca la campanella.
 SetAlertChannelsHint = Ricevi un avviso quando vanno in live.
