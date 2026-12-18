@@ -33,6 +33,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.puretv.twitch.core.adblock.AdBlockStrategy
+import com.puretv.twitch.core.audio.AudioBoost
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.i18n.LanguageSetting
 import com.puretv.twitch.core.i18n.Str
@@ -130,6 +131,8 @@ fun TvSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinView
                 onAudioNormalizerChange = viewModel::setAudioNormalizer,
                 audioLevelling = state.settings.audioLevelling,
                 onAudioLevellingChange = viewModel::setAudioLevelling,
+                audioBoost = state.settings.audioBoostPercent,
+                onAudioBoostChange = viewModel::setAudioBoost,
             )
         }
         TvDivider()
@@ -340,6 +343,8 @@ private fun StreamQualitySection(
     onAudioNormalizerChange: (Boolean) -> Unit,
     audioLevelling: AudioLevelling,
     onAudioLevellingChange: (AudioLevelling) -> Unit,
+    audioBoost: Int,
+    onAudioBoostChange: (Int) -> Unit,
 ) {
     val c = PureTvTvTheme.colors
     Column {
@@ -404,6 +409,24 @@ private fun StreamQualitySection(
             }
             Spacer(Modifier.height(10.dp))
             Text(audioLevelling.description, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+        }
+        Spacer(Modifier.height(24.dp))
+        Text(tr(Str.SetAudioBoost), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            tr(Str.SetAudioBoostHint) + if (AudioBoost.mayClip(audioBoost)) " " + tr(Str.SetAudioBoostWarn) else "",
+            style = MaterialTheme.typography.bodyMedium,
+            color = c.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            AudioBoost.CHOICES.forEach { choice ->
+                TvFilterChip(
+                    label = if (choice == AudioBoost.OFF) tr(Str.AudioBoostOff) else "$choice%",
+                    selected = choice == AudioBoost.CHOICES.minByOrNull { kotlin.math.abs(it - audioBoost) },
+                    onClick = { onAudioBoostChange(choice) },
+                )
+            }
         }
     }
 }

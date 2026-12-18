@@ -211,11 +211,12 @@ class PureTvApp : Application(), SingletonImageLoader.Factory {
         appScope.launch {
             val player = koinApp.koin.get<TwitchPlayer>()
             koinApp.koin.get<AppSettingsStore>().flow
-                .map { it.audioNormalizer to it.audioLevelling }
+                .map { Triple(it.audioNormalizer, it.audioLevelling, it.audioBoostPercent) }
                 .distinctUntilChanged()
-                .collect { (on, level) ->
+                .collect { (on, level, boost) ->
                     player.setAudioLevelling(level)
                     player.setAudioNormalizer(on)
+                    player.setVolumeBoost(boost)
                 }
         }
 

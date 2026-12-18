@@ -72,6 +72,7 @@ import com.puretv.twitch.android.update.AndroidUpdateInfo
 import com.puretv.twitch.android.update.AndroidUpdateManager
 import com.puretv.twitch.android.update.AndroidUpdateState
 import com.puretv.twitch.core.adblock.AdSimulator
+import com.puretv.twitch.core.audio.AudioBoost
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.i18n.LanguageSetting
 import com.puretv.twitch.core.i18n.Str
@@ -158,6 +159,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             onAudioOnlyInBackgroundChange = viewModel::setAudioOnlyInBackground,
             onAudioNormalizerChange = viewModel::setAudioNormalizer,
             onAudioLevellingChange = viewModel::setAudioLevelling,
+            onAudioBoostChange = viewModel::setAudioBoost,
             onSwipeGesturesChange = { on -> scope.launch { settingsStore.update { it.copy(playerSwipeGestures = on) } } },
         )
         Spacer(Modifier.height(16.dp))
@@ -389,6 +391,7 @@ private fun PlaybackPanel(
     onAudioOnlyInBackgroundChange: (Boolean) -> Unit,
     onAudioNormalizerChange: (Boolean) -> Unit,
     onAudioLevellingChange: (AudioLevelling) -> Unit,
+    onAudioBoostChange: (Int) -> Unit,
     onSwipeGesturesChange: (Boolean) -> Unit,
 ) {
     val c = PureTvTheme.colors
@@ -483,6 +486,23 @@ private fun PlaybackPanel(
                     color = c.onSurfaceVariant,
                 )
             }
+
+            ExpressiveDivider(Modifier.padding(vertical = 24.dp))
+
+            Text(tr(Str.SetAudioBoost), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                tr(Str.SetAudioBoostHint) + if (AudioBoost.mayClip(settings.audioBoostPercent)) " " + tr(Str.SetAudioBoostWarn) else "",
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            SegmentedToggle(
+                options = AudioBoost.CHOICES,
+                selected = AudioBoost.CHOICES.minByOrNull { kotlin.math.abs(it - settings.audioBoostPercent) } ?: AudioBoost.OFF,
+                label = { if (it == AudioBoost.OFF) tr(Str.AudioBoostOff) else "$it%" },
+                onSelect = onAudioBoostChange,
+            )
 
             ExpressiveDivider(Modifier.padding(vertical = 24.dp))
 

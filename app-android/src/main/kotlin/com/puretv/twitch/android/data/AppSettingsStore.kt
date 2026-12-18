@@ -7,10 +7,12 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.puretv.twitch.core.di.TokenHolder
+import com.puretv.twitch.core.audio.AudioBoost
 import com.puretv.twitch.core.audio.AudioLevelling
 import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.core.model.CategorySort
@@ -83,6 +85,7 @@ class AppSettingsStore(
         // Audio normalizer (Wave 4).
         val AUDIO_NORMALIZER = booleanPreferencesKey("audio_normalizer")
         val AUDIO_LEVELLING = stringPreferencesKey("audio_levelling")
+        val AUDIO_BOOST = intPreferencesKey("audio_boost_percent")
 
         // Browse order (issue #41).
         val BROWSE_SORT = stringPreferencesKey("browse_sort")
@@ -162,6 +165,7 @@ class AppSettingsStore(
             // Audio normalizer (Wave 4).
             audioNormalizer = prefs[Keys.AUDIO_NORMALIZER] ?: AppSettings().audioNormalizer,
             audioLevelling = AudioLevelling.parse(prefs[Keys.AUDIO_LEVELLING]),
+            audioBoostPercent = AudioBoost.clamp(prefs[Keys.AUDIO_BOOST] ?: AudioBoost.OFF),
             browseSort = CategorySort.parse(prefs[Keys.BROWSE_SORT]),
             vodPlaybackSpeed = VodSpeed.coerce(prefs[Keys.VOD_PLAYBACK_SPEED] ?: AppSettings().vodPlaybackSpeed),
             // Per-channel go-live alerts.
@@ -223,6 +227,7 @@ class AppSettingsStore(
             // Audio normalizer (Wave 4).
             prefs[Keys.AUDIO_NORMALIZER] = next.audioNormalizer
             prefs[Keys.AUDIO_LEVELLING] = next.audioLevelling.key
+            prefs[Keys.AUDIO_BOOST] = AudioBoost.clamp(next.audioBoostPercent)
             prefs[Keys.BROWSE_SORT] = next.browseSort.key
             prefs[Keys.VOD_PLAYBACK_SPEED] = VodSpeed.coerce(next.vodPlaybackSpeed)
             // Per-channel go-live alerts.

@@ -23,6 +23,14 @@ class AudioBoostTest {
         assertEquals(100, AudioBoost.engineVolume(400, 100))
     }
 
+    @Test fun enhancerGainIsTheDecibelsOfTheBoost() {
+        assertEquals(0, AudioBoost.gainMillibels(100))
+        assertEquals(352, AudioBoost.gainMillibels(150))
+        assertEquals(602, AudioBoost.gainMillibels(200))
+        assertEquals(602, AudioBoost.gainMillibels(1000))
+        assertEquals(0, AudioBoost.gainMillibels(0))
+    }
+
     @Test fun onlyABoostWarns() {
         assertFalse(AudioBoost.mayClip(100))
         assertTrue(AudioBoost.mayClip(150))

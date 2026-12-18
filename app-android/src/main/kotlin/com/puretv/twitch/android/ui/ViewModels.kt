@@ -1356,6 +1356,10 @@ class SettingsViewModel(private val settingsStore: AppSettingsStore) : ViewModel
     }
 
     // Applied live the same way as the switch above.
+    fun setAudioBoost(percent: Int) = viewModelScope.launch {
+        settingsStore.update { it.copy(audioBoostPercent = com.puretv.twitch.core.audio.AudioBoost.clamp(percent)) }
+    }
+
     fun setAudioLevelling(level: AudioLevelling) = viewModelScope.launch {
         settingsStore.update { it.copy(audioLevelling = level) }
     }

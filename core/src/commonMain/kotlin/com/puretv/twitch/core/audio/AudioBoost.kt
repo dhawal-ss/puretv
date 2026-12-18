@@ -24,6 +24,10 @@ object AudioBoost {
     fun engineVolume(volume: Int, boostPercent: Int): Int =
         (volume.coerceIn(0, 100) * clamp(boostPercent) / 100.0).roundToInt().coerceIn(0, MAX)
 
+    /** The gain for Android's LoudnessEnhancer, in millibels (hundredths of a dB): 150% is about +3.5 dB, 200% about +6 dB. */
+    fun gainMillibels(boostPercent: Int): Int =
+        (2000.0 * kotlin.math.log10(clamp(boostPercent) / 100.0)).roundToInt()
+
     /** True when the boost can push loud audio past full scale, so settings warn about it. */
     fun mayClip(boostPercent: Int): Boolean = clamp(boostPercent) > OFF
 }

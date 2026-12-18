@@ -152,6 +152,20 @@ class TvPlayer(
         audioNormalizer?.level = level
     }
 
+    /** Follows the player's audio session so the volume boost sits on the right one. */
+    private fun ExoPlayer.followAudioSessionForBoost() {
+        volumeBoost.attach(audioSessionId)
+        addListener(object : androidx.media3.common.Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) = volumeBoost.attach(audioSessionId)
+        })
+    }
+
+    // "Volume boost": a LoudnessEnhancer on the player's audio session, kept across rebuilds.
+    private val volumeBoost = VolumeBoost()
+
+    /** Sets the volume boost in percent (100 = none), live. Never builds the player. */
+    fun setVolumeBoost(percent: Int) = volumeBoost.setPercent(percent)
+
     private fun buildPlayer(): ExoPlayer = ExoPlayer.Builder(
         context,
         TvNormalizingRenderersFactory(
@@ -200,6 +214,7 @@ class TvPlayer(
         .apply {
             playWhenReady = true
             addListener(recoveryListener)
+            followAudioSessionForBoost()
         }
 
     /**
@@ -463,6 +478,7 @@ class TvPlayer(
         networkWatcher.stop()
         mainHandler.removeCallbacks(retryRunnable)
         mainHandler.removeCallbacks(latencySample)
+        volumeBoost.release()
         _exoPlayer?.release()
         _exoPlayer = null
         errorRetries = 0
