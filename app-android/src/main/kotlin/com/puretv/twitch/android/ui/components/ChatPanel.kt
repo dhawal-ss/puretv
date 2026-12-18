@@ -85,6 +85,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -124,9 +126,12 @@ import com.puretv.twitch.core.chat.missingRankChips
 import com.puretv.twitch.core.chat.recentChatters
 import com.puretv.twitch.core.chat.suggestionsUseChatters
 import com.puretv.twitch.core.chat.wordAtCursor
+import com.puretv.twitch.core.emotes.EmotePreview
 import com.puretv.twitch.core.emotes.EmoteSource
 import com.puretv.twitch.core.emotes.PickableEmote
 import com.puretv.twitch.core.emotes.emoteHealthNotice
+import com.puretv.twitch.core.emotes.emotePreview
+import com.puretv.twitch.core.emotes.twitchEmotePreview
 import com.puretv.twitch.core.model.EmoteProvider
 import com.puretv.twitch.core.i18n.L10n
 import com.puretv.twitch.core.i18n.Str
@@ -320,6 +325,7 @@ fun ChatPanel(
     // Tap the "replying to" line: scroll to the line it answers and flash it. The parent
     // can be gone (older than the 200 kept rows, or deleted), and then a note says so.
     var flashedId by remember { mutableStateOf<String?>(null) }
+    var previewEmote by remember { mutableStateOf<EmotePreview?>(null) }
     val latestShown by rememberUpdatedState(shown)
     val jumpToReplyParent: (ChatMessage) -> Unit = { reply ->
         val parentId = reply.replyParentId
@@ -385,6 +391,7 @@ fun ChatPanel(
             null
         },
         onReplyParentClick = { m -> latestJump(m) },
+        onEmoteClick = { previewEmote = it },
         onLongPress = { m ->
             if (!m.deleted) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -418,6 +425,30 @@ fun ChatPanel(
                 is ImageUploadResult.Failed -> notify(result.message)
             }
         }
+    }
+    previewEmote?.let { shown ->
+        val context = LocalContext.current
+        EmotePreviewSheet(
+            preview = shown,
+            canSend = canSend,
+            onUseInChat = {
+                val (text, cursor) = insertAtCursor(draft.text, draft.selection.end, shown.name)
+                draft = TextFieldValue(text, TextRange(cursor))
+                previewEmote = null
+                focusComposer()
+            },
+            onCopyName = {
+                clipboard.setText(AnnotatedString(shown.name))
+                notify(tr(Str.EmoteNameCopied, "name" to shown.name))
+                previewEmote = null
+            },
+            onOpenPage = { url ->
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+                }
+            },
+            onDismiss = { previewEmote = null },
+        )
     }
     if (uploadNoticeOpen) {
         ImageUploadNotice(
@@ -668,6 +699,8 @@ private class ChatRowActions(
     val onDoubleTap: ((ChatMessage) -> Unit)?,
     /** Tap the "replying to" line: jump to the message it answers. */
     val onReplyParentClick: (ChatMessage) -> Unit,
+    /** Tap an emote: its larger view. */
+    val onEmoteClick: (EmotePreview) -> Unit,
     /** Long-press a message: copy its text. */
     val onLongPress: (ChatMessage) -> Unit,
 )
@@ -786,7 +819,14 @@ private fun ChatMessageRow(
     val timestamp = remember(message.timestamp) { formatClock(message.timestamp) }
     // Keyed on the whole message, not its id: a moderator's delete arrives as a
     // copy with the same id, and an id key would keep showing the original words.
-    val (bodyText, bodyInline) = remember(message, emotes) { buildChatBody(message, emotes) }
+    val taps = remember(message, actions) {
+        EmoteTaps(
+            onOpen = actions.onEmoteClick,
+            onLongPress = { actions.onLongPress(message) },
+            onDoubleTap = actions.onDoubleTap?.let { reply -> { reply(message) } },
+        )
+    }
+    val (bodyText, bodyInline) = remember(message, emotes, taps) { buildChatBody(message, emotes, taps) }
 
     Column(
         modifier = modifier
@@ -1114,16 +1154,20 @@ private fun SuggestionStrip(
 // twitchEmoteUrl(id) comes from EmoteText.kt (same package): the CDN URL builder
 // for first-party Twitch emotes.
 
-internal fun buildChatBody(message: ChatMessage, emotes: Map<String, String>): Pair<AnnotatedString, Map<String, InlineTextContent>> {
+internal fun buildChatBody(
+    message: ChatMessage,
+    emotes: Map<String, String>,
+    taps: EmoteTaps? = null,
+): Pair<AnnotatedString, Map<String, InlineTextContent>> {
     val inline = HashMap<String, InlineTextContent>()
     val text = buildAnnotatedString {
         message.parsedParts.forEach { part ->
             when (part) {
-                is MessagePart.Text -> appendChatWords(part.content, emotes, inline)
-                is MessagePart.TwitchEmote -> appendChatEmote("tw_${part.id}", part.name, twitchEmoteUrl(part.id), inline)
+                is MessagePart.Text -> appendChatWords(part.content, emotes, inline, taps)
+                is MessagePart.TwitchEmote -> appendChatEmote("tw_${part.id}", part.name, twitchEmoteUrl(part.id), inline, taps) { twitchEmotePreview(part.id, part.name) }
                 is MessagePart.ThirdPartyEmote -> {
                     EmoteStills.record(part.url, part.staticUrl)
-                    appendChatEmote("tp_${part.name}", part.name, part.url, inline)
+                    appendChatEmote("tp_${part.name}", part.name, part.url, inline, taps) { emotePreview(part.name, part.url) }
                 }
             }
         }
@@ -1135,20 +1179,24 @@ private fun AnnotatedString.Builder.appendChatWords(
     content: String,
     emotes: Map<String, String>,
     inline: HashMap<String, InlineTextContent>,
+    taps: EmoteTaps?,
 ) {
     val tokens = content.split(" ")
     tokens.forEachIndexed { i, token ->
         val url = if (token.isNotBlank()) emotes[token] else null
-        if (url != null) appendChatEmote("tp_$token", token, url, inline) else append(token)
+        if (url != null) appendChatEmote("tp_$token", token, url, inline, taps) { emotePreview(token, url) } else append(token)
         if (i < tokens.lastIndex) append(" ")
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 private fun AnnotatedString.Builder.appendChatEmote(
     id: String,
     name: String,
     url: String,
     inline: HashMap<String, InlineTextContent>,
+    taps: EmoteTaps?,
+    preview: () -> EmotePreview,
 ) {
     appendInlineContent(id, name)
     if (!inline.containsKey(id)) {
@@ -1158,7 +1206,19 @@ private fun AnnotatedString.Builder.appendChatEmote(
             AsyncImage(
                 model = emoteModel(url),
                 contentDescription = name,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(
+                    if (taps == null) {
+                        Modifier
+                    } else {
+                        // The emote is its own tap target: tap opens the larger view; long-press and
+                        // double-tap do what they do on the rest of the row.
+                        Modifier.combinedClickable(
+                            onLongClick = taps.onLongPress,
+                            onDoubleClick = taps.onDoubleTap,
+                            onClick = { taps.onOpen(preview()) },
+                        )
+                    },
+                ),
                 contentScale = ContentScale.Fit,
             )
         }
@@ -1250,3 +1310,14 @@ private class PressFillNode(
         drawContent()
     }
 }
+
+/**
+ * What tapping an emote inside a chat row does: open its larger view, and keep the
+ * row's own long-press (copy) and double-tap (reply) working when they land on one.
+ * Null where emotes are only pictures (the user card's message list).
+ */
+internal class EmoteTaps(
+    val onOpen: (EmotePreview) -> Unit,
+    val onLongPress: () -> Unit,
+    val onDoubleTap: (() -> Unit)?,
+)
