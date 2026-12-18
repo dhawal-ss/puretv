@@ -473,7 +473,11 @@ fun PureTvNavHost(navController: NavHostController, modifier: Modifier = Modifie
         }
         composable(Routes.STREAM) { backStackEntry ->
             val channelLogin = backStackEntry.arguments?.getString("channelLogin").orEmpty()
-            StreamScreen(channelLogin = channelLogin, onBack = navController::popBackStack)
+            StreamScreen(
+                channelLogin = channelLogin,
+                onBack = navController::popBackStack,
+                onOpenChannel = { navController.go(Routes.channel(it)) },
+            )
         }
         composable(Routes.CHANNEL) { backStackEntry ->
             val channelLogin = backStackEntry.arguments?.getString("channelLogin").orEmpty()

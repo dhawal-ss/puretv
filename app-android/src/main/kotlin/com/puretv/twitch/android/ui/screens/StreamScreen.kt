@@ -15,6 +15,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -84,6 +85,7 @@ import com.puretv.twitch.android.data.AppSettingsStore
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import com.puretv.twitch.android.ui.components.StreamCardSheet
 import com.puretv.twitch.android.ui.components.AdBlockPill
 import com.puretv.twitch.android.ui.components.ChatPanel
 import com.puretv.twitch.android.ui.components.ExpressiveButton
@@ -118,7 +120,7 @@ import com.puretv.twitch.core.i18n.tr
  * hides the system bars and chat for an immersive, edge-to-edge video.
  */
 @Composable
-fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
+fun StreamScreen(channelLogin: String, onBack: () -> Unit, onOpenChannel: (String) -> Unit = {}) {
     // The session lives in the app shell (see LiveStreamHost), not in this screen's navigation
     // entry, so leaving can keep it playing in the mini player and coming back takes it as it is.
     val live = LocalLiveStreamHost.current
@@ -216,6 +218,21 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
     // keeps the video below the status bar (its icons sat on top of the stream)
     // on a strip of the screen's own background; consuming the inset here also
     // zeroes the player's own top inset for its buttons. PiP has no bars to clear.
+    // The stream card: title, category, uptime, viewers and tags, from a tap on the title
+    // strip over the video or on the channel header.
+    var cardOpen by rememberSaveable { mutableStateOf(false) }
+    if (cardOpen) {
+        StreamCardSheet(
+            channel = state.channel,
+            stream = state.streamInfo,
+            onOpenChannel = {
+                cardOpen = false
+                onOpenChannel(channelLogin)
+            },
+            onDismiss = { cardOpen = false },
+        )
+    }
+
     PlayerLayout(
         sideBySide = sideBySide,
         isInPip = isInPip,
@@ -241,6 +258,8 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                 audioNormalizer = state.audioNormalizer,
                 adBlockStatus = state.adBlockStatus,
                 viewerCount = state.streamInfo?.viewerCount?.toLong(),
+                streamTitle = state.streamInfo?.title?.trim()?.takeIf { it.isNotEmpty() },
+                onOpenCard = { cardOpen = true },
                 fullscreen = fullscreen,
                 chatVisible = chatVisible,
                 resizeMode = resizeMode,
@@ -279,7 +298,7 @@ fun StreamScreen(channelLogin: String, onBack: () -> Unit) {
                 enter = PureTvMotion.SwapEnter + expandVertically(tween(PureTvMotion.Medium, easing = PureTvMotion.Standard)),
                 exit = PureTvMotion.SwapExit + shrinkVertically(tween(PureTvMotion.Exit, easing = PureTvMotion.Accelerate)),
             ) {
-                lastChannel[0]?.let { ChannelHeaderRow(channel = it, streamInfo = state.streamInfo, modifier = Modifier.swipeDownToMinimise(enabled = minimises && !isInPip, onMinimise = onBack)) }
+                lastChannel[0]?.let { ChannelHeaderRow(channel = it, streamInfo = state.streamInfo, onClick = { cardOpen = true }, modifier = Modifier.swipeDownToMinimise(enabled = minimises && !isInPip, onMinimise = onBack)) }
             }
             AnimatedVisibility(
                 visible = showChat,
@@ -367,12 +386,13 @@ private fun BackgroundPlayNotificationPermission() {
 private fun ChannelHeaderRow(
     channel: com.puretv.twitch.core.model.ChannelInfo,
     streamInfo: com.puretv.twitch.core.model.StreamInfo?,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = PureTvTheme.colors
     val bell = rememberAlertBell(channel.login, channel.displayName)
     Row(
-        modifier = modifier.fillMaxWidth().padding(12.dp),
+        modifier = modifier.fillMaxWidth().clickable(onClickLabel = tr(Str.StreamCardInfo), onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -419,6 +439,8 @@ private fun PlayerArea(
     audioNormalizer: Boolean,
     adBlockStatus: com.puretv.twitch.core.adblock.AdBlockStatus,
     viewerCount: Long?,
+    streamTitle: String?,
+    onOpenCard: () -> Unit,
     fullscreen: Boolean,
     chatVisible: Boolean,
     resizeMode: Int,
@@ -521,6 +543,24 @@ private fun PlayerArea(
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         PlayerBackButton(onClick = onBack, minimises = minimises, modifier = Modifier.align(Alignment.TopStart).then(topInset).padding(6.dp))
+
+                        // The stream title, one line under the top row; tap for the whole card.
+                        streamTitle?.let { title ->
+                            Box(Modifier.align(Alignment.TopStart).then(topInset).padding(start = 12.dp, end = 12.dp, top = 58.dp)) {
+                                Text(
+                                    title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                        .clickable(onClickLabel = tr(Str.StreamCardInfo), onClick = onOpenCard)
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
 
                         PlayerControlsGroup(
                             quality = quality,
