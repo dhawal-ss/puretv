@@ -12,9 +12,10 @@ plugins {
 // ── App version (single source of truth) ─────────────────────────────────────
 // Drives both the MSI `packageVersion` AND the generated AppBuildConfig the
 // in-app updater compares against GitHub Releases — so the two can never drift.
-val appVersion = "1.20.0"
+val appVersion = "1.21.0"
 
 val generateAppBuildConfig by tasks.registering {
+    inputs.property("appVersion", appVersion)
     val outDir = layout.buildDirectory.dir("generated/buildconfig/kotlin")
     outputs.dir(outDir)
     val versionValue = appVersion

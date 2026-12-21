@@ -153,6 +153,17 @@ A separate build with a 10-foot layout you drive entirely with the remote. It in
 ## FAQ
 
 <details>
+<summary><b>Why does the picture sometimes drop to 720p?</b></summary>
+
+<br>
+
+Choose **Source** for the highest available picture or **Auto** to let the player adapt to your connection. If the first stream offers less than 1080p, PureTV briefly checks its backups for a higher clean feed. Some channels only offer 720p to PureTV. Upscaling can make the image fit a larger screen, but it cannot recover the original detail.
+
+During an ad break, PureTV looks for a clean stream at the same resolution and frame rate. If only a lower quality is available, it keeps checking for a match and switches back when the original stream is clean. Battery saver on Android limits Auto to 720p, and desktop multi-stream limits three or four tiles to 720p each.
+
+</details>
+
+<details>
 <summary><b>Does PureTV earn Twitch Drops?</b></summary>
 
 <br>
@@ -171,11 +182,13 @@ PureTV cuts ads out of the stream on your device, using the playlists Twitch its
 </details>
 
 <details>
-<summary><b>How do I change the width of chat? (desktop)</b></summary>
+<summary><b>How do I move or resize chat on desktop?</b></summary>
 
 <br>
 
-Drag the edge between the video and chat. Double-click the edge to put it back to the default width. **Settings > Chat width** has a slider too, and it can go narrower than dragging used to allow.
+With chat open, press **O** to float it over the video. Drag the handle at the top to move chat anywhere in the player. Drag an edge or corner to resize it. PureTV remembers the size and position across sessions. Double-click the top handle to reset both.
+
+Press **O** again to dock chat. Drag the divider or use **Settings > Chat width** to adjust the docked width separately. Double-click the divider to reset it.
 
 </details>
 

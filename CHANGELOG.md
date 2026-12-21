@@ -11,6 +11,19 @@ release notes automatically.
 
 ---
 
+## 1.21.0 - 2026-12-21
+
+You can now move and resize chat anywhere on the video. PureTV also checks for a sharper picture before settling for 720p.
+
+### New
+- With chat open, press O to float it over the video. Drag the top handle to move it, or drag any edge or corner to resize it.
+- PureTV remembers the size and position when you reopen the app. Double-click the top handle to reset both.
+
+### Improved
+- If you choose Source and the stream starts at 720p, PureTV checks whether a higher resolution is available.
+- During ad breaks, PureTV looks for a stream with the same resolution and frame rate. If it has to drop the quality, it keeps checking for a better picture.
+- Chat switches to icons when you make it too narrow for the Chat and Mentions labels.
+
 ## 1.20.0 - 2026-12-18
 
 Smoother playback on Source, stronger ad blocking, clips, a mini player, and five more languages.
