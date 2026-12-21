@@ -77,7 +77,7 @@ jobs:
         if: inputs.release
         run: |
           ver="$(sed -n 's/^val appVersion = "\(.*\)"/\1/p' app-windows/build.gradle.kts)"
-          if [ "${GITHUB_REF_NAME#v}" != "$ver" ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$ver" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match appVersion $ver"; exit 1
           fi
           if [ -z "$TWITCH_CLIENT_SECRET" ]; then
@@ -174,7 +174,7 @@ jobs:
         if: inputs.release
         run: |
           ver="$(sed -n 's/^val appVersion = "\(.*\)"/\1/p' app-windows/build.gradle.kts)"
-          if [ "${GITHUB_REF_NAME#v}" != "$ver" ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$ver" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match appVersion $ver"; exit 1
           fi
           if [ -z "$TWITCH_CLIENT_SECRET" ]; then

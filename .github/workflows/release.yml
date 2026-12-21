@@ -41,6 +41,10 @@ on:
         description: "Check a published proxy image without rebuilding it"
         type: boolean
         default: false
+      desktop_candidate:
+        description: "Build and test desktop installers only, without publishing a release or proxy image"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -185,8 +189,10 @@ jobs:
       - name: Build installer (Inno Setup, auto-launches after install)
         shell: pwsh
         run: |
-          $ver = "${{ github.ref_name }}" -replace '^v',''
-          if (-not $ver) { $ver = "0.0.0" }
+          $versionLine = Select-String -Path app-windows/build.gradle.kts -Pattern '^val appVersion = "(\d+\.\d+\.\d+)"'
+          if (-not $versionLine) { throw "Missing desktop version." }
+          $ver = $versionLine.Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$ver") { throw "Unexpected tag for $ver" }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$ver" "app-windows\installer\puretv.iss"
 
       - name: Install and launch PureTV on the clean runner
@@ -234,6 +240,7 @@ jobs:
 
   proxy-image:
     name: Go proxy (Docker image -> GHCR)
+    if: ${{ !inputs.desktop_candidate }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -282,7 +289,7 @@ jobs:
     # proxy image publishes to GHCR independently.
     needs: [windows, desktop-platforms]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && !inputs.desktop_candidate
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
@@ -321,8 +328,7 @@ jobs:
           - [ ] macOS: the "Launch on a live channel" step passed; look at its screenshot (macos-arm64 artifact)
           - [ ] Linux: the .deb installed with apt and the launch step passed (linux-amd64 artifact)
           - [ ] `ghcr.io/${{ github.repository_owner }}/puretv-twitch-proxy:${{ github.ref_name }}` pulls and serves `/health`
-          - [ ] Android APKs install + are signed (once signing is configured — see this file's header)
-          - [ ] Eyeball the auto-generated "What's Changed" notes on the draft
+          - [ ] Check the draft against the desktop changelog and confirm the three download links
           EOF
 
       # Detached Ed25519 signature so the in-app updater can verify the installer
@@ -362,22 +368,33 @@ jobs:
           VER="${GITHUB_REF_NAME#v}"
           # Everything after "## <ver>" up to the next "## "; drop leading blank
           # lines so the first line is the friendly summary the in-app banner shows.
-          awk -v ver="## $VER" '
-            index($0, ver) == 1 { f=1; next }
+          awk -v ver="## $VER - " '
             f && index($0, "## ") == 1 { exit }
+            index($0, ver) == 1 { f=1; next }
             f { print }
           ' CHANGELOG.md | sed '/./,$!d' > notes.md
-          if [ ! -s notes.md ]; then
-            printf 'This release updates PureTV for Twitch.\n' > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::Missing changelog entry for $VER"
+            exit 1
+          fi
+          if grep -Ei '—|co-authored-by:|chatgpt|codex' notes.md; then
+            echo "::error::Review the changelog for $VER before drafting the release."
+            exit 1
           fi
           cat >> notes.md <<'DL'
 
           ---
-          **Windows:** download the `.exe` below and run it. Everything's included, no separate VLC needed. If Windows shows a SmartScreen warning, click **More info, then Run anyway**. Already have PureTV? Just install over it.
+          **Windows (64-bit)**
 
-          **macOS (Apple Silicon):** open the `.dmg` and drag PureTV into Applications. The app is not notarized by Apple yet, so the first time macOS refuses to open it: go to **System Settings, Privacy & Security** and click **Open Anyway**.
+          Run the `.exe` installer. It includes VLC and can update your existing copy of PureTV. Windows may show a warning because the installer is unsigned.
 
-          **Linux (Ubuntu 22.04 or newer, Debian 12):** download the `.deb` and install it with `sudo apt install ./puretv-for-twitch_*.deb`, which also installs VLC.
+          **macOS (Apple Silicon)**
+
+          Open the `.dmg` and drag PureTV into Applications. Apple hasn't notarized this version, so macOS may block it the first time you open it.
+
+          **Linux (64-bit Ubuntu 22.04 or newer, Debian 12)**
+
+          Download the `.deb`. In your downloads folder, run `sudo apt install ./puretv-for-twitch_*.deb` to install PureTV and the VLC libraries it needs.
 
           `SHA256SUMS.txt` lists the checksum of every download.
           DL
