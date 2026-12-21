@@ -6,15 +6,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,7 +40,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -60,14 +53,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -80,7 +71,6 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -93,7 +83,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.puretv.twitch.core.adblock.AdBlockStatus
@@ -122,7 +111,6 @@ import com.puretv.twitch.core.model.AppSettings
 import com.puretv.twitch.core.model.ChatMessage
 import com.puretv.twitch.core.model.ChatTextSize
 import com.puretv.twitch.core.model.StreamInfo
-import com.puretv.twitch.core.model.StreamQuality
 import com.puretv.twitch.core.model.UpscalingMode
 import com.puretv.twitch.core.notify.LiveFollowsMonitor
 import com.puretv.twitch.core.playback.ChannelFlip
@@ -168,14 +156,12 @@ import com.puretv.twitch.desktop.ui.components.AdBlockPill
 import com.puretv.twitch.desktop.ui.components.AlertBell
 import com.puretv.twitch.desktop.ui.components.Avatar
 import com.puretv.twitch.desktop.ui.components.ChatMessageRow
-import com.puretv.twitch.desktop.ui.components.ChatOverlayWindow
-import com.puretv.twitch.desktop.ui.components.ChatResizeHandle
+import com.puretv.twitch.desktop.ui.components.FloatingChatPanel
 import com.puretv.twitch.desktop.ui.components.ChatRowActions
 import com.puretv.twitch.desktop.ui.components.ChatRowAnchor
 import com.puretv.twitch.desktop.ui.components.ChatRowHost
 import com.puretv.twitch.desktop.ui.components.ChatSidePanel
 import com.puretv.twitch.desktop.ui.components.ChatUserCardPopup
-import com.puretv.twitch.desktop.ui.components.ChatWidthState
 import com.puretv.twitch.desktop.ui.components.ContextMenuHost
 import com.puretv.twitch.desktop.ui.components.ContextMenuPopup
 import com.puretv.twitch.desktop.ui.components.CountBadge
@@ -219,7 +205,6 @@ import com.puretv.twitch.desktop.ui.theme.PureTvTheme
 import com.puretv.twitch.desktop.ui.theme.PureTvType
 import java.awt.KeyEventDispatcher
 import java.awt.KeyboardFocusManager
-import java.awt.Rectangle
 import java.awt.event.KeyEvent
 import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
@@ -235,8 +220,6 @@ import org.koin.core.parameter.parametersOf
 /** Between the player column and the chat card; it holds the chat resize handle. */
 private val CHAT_GAP = 8.dp
 
-/** Chat over the video keeps this far (dp) from the video's edges, and the controls this far from chat. */
-private const val CHAT_OVERLAY_MARGIN = 12
 
 /** Chat's own three panels (header, message list, composer) stay rounded even
  *  when the player chrome goes edge-to-edge in theater/fullscreen: chat reads
@@ -789,9 +772,7 @@ private fun StreamScreen(
     // when what it shows does.
     val overlayBuffering = playerStatus.isBuffering && state.playableUrl != null
 
-    // Chat over the video: a see-through window of its own along the video's right edge,
-    // beside the controls' window rather than over it. It fades in and out like the side
-    // panel, and is shown (and composed) only while it can be seen.
+    // Floating chat shares the video overlay so it can move without resizing the player.
     val overlayChatOpen = isChatOpen && chatOverVideo && overlayWindow != null
     val overlayChatReveal = animateFloatAsState(
         targetValue = if (overlayChatOpen) 1f else 0f,
@@ -804,67 +785,57 @@ private fun StreamScreen(
     // (saved once when it is let go, as in Settings, so no screen gets new settings at pointer rate).
     var overlayOpacityOpen by remember { mutableStateOf(false) }
     var overlayOpacityDrag by remember { mutableStateOf<Float?>(null) }
-    // While its edge is dragged the window stays at the widest it may be and the panel
-    // inside follows the pointer: resizing a see-through window on every frame would
-    // flicker. It takes its final size once, when the drag ends.
-    val chatRect: (Rectangle) -> Rectangle? = remember(chatWidth) {
-        { video ->
-            val widest = ChatLayout.overlayMaxWidth(video.width, CHAT_OVERLAY_MARGIN)
-            chatWidth.maxDp = widest
-            ChatLayout.overlayRect(video, if (chatWidth.isDragging) widest else chatWidth.widthDp, CHAT_OVERLAY_MARGIN)
-        }
-    }
-    val controlsRegion: (Rectangle) -> Rectangle? = remember(chatRect) {
-        { video -> ChatLayout.controlsRect(video, chatRect(video), CHAT_OVERLAY_MARGIN) }
-    }
+    var chatInteraction by remember { mutableStateOf(false) }
     if (overlayWindow != null) {
-        ChatOverlayWindow(owner = overlayWindow, anchor = videoAnchor, show = overlayChatShown, region = chatRect) {
-            if (overlayChatShown) {
-                // Its own menu host: a menu drawn by the main window would sit under the video.
-                val menus = remember { ContextMenuHost() }
-                CompositionLocalProvider(LocalContextMenuHost provides menus) {
-                    ChatOverlayPanel(
-                        width = chatWidth,
-                        opacity = overlayOpacityDrag ?: appSettings.desktopChatOverlayOpacity,
-                        reveal = overlayChatReveal,
-                        keepHeader = chatInputFocused || chatTab != ChatTab.Chat || overlayOpacityOpen,
-                        adjustingOpacity = overlayOpacityOpen,
-                    ) { headerShown, panelModifier ->
-                        StreamChatPanel(
-                            viewModel = viewModel,
-                            appSettings = appSettings,
-                            tab = chatTab,
-                            onSelectTab = { chatTab = it },
-                            composer = composer,
-                            onClose = { shell.toggleChat() },
-                            onInputFocusChanged = { chatInputFocused = it },
-                            onRequestSignIn = onRequestSignIn,
-                            overVideo = true,
-                            showHeader = headerShown,
-                            onTogglePlacement = ::toggleChatPlacement,
-                            onComposerBlur = ::returnKeysToPlayer,
-                            opacityOpen = overlayOpacityOpen,
-                            onToggleOpacity = { overlayOpacityOpen = !overlayOpacityOpen },
+        VideoOverlayWindow(owner = overlayWindow, anchor = videoAnchor, focusable = overlayChatShown) {
+            val chatPanel: @Composable () -> Unit = {
+                if (overlayChatShown) {
+                    // Its own menu host: a menu drawn by the main window would sit under the video.
+                    val menus = remember { ContextMenuHost() }
+                    CompositionLocalProvider(LocalContextMenuHost provides menus) {
+                        FloatingChatPanel(
+                            saved = appSettings.desktopChatOverlayBounds,
+                            initialWidth = appSettings.desktopChatWidthDp,
+                            onSave = { bounds -> settingsStore.updateSettings { it.copy(desktopChatOverlayBounds = bounds) } },
+                            onInteraction = { chatInteraction = it },
                             opacity = overlayOpacityDrag ?: appSettings.desktopChatOverlayOpacity,
-                            onOpacityChange = { overlayOpacityDrag = it },
-                            onOpacityCommit = {
-                                overlayOpacityDrag?.let { v -> settingsStore.updateSettings { it.copy(desktopChatOverlayOpacity = v.coerceIn(0f, 1f)) } }
-                                overlayOpacityDrag = null
-                            },
-                            modifier = panelModifier,
-                        )
+                            reveal = overlayChatReveal,
+                            keepHeader = chatInputFocused || chatTab != ChatTab.Chat || overlayOpacityOpen,
+                            adjustingOpacity = overlayOpacityOpen,
+                        ) { headerShown, panelModifier ->
+                            StreamChatPanel(
+                                viewModel = viewModel,
+                                appSettings = appSettings,
+                                tab = chatTab,
+                                onSelectTab = { chatTab = it },
+                                composer = composer,
+                                onClose = { shell.toggleChat() },
+                                onInputFocusChanged = { chatInputFocused = it },
+                                onRequestSignIn = onRequestSignIn,
+                                overVideo = true,
+                                showHeader = headerShown,
+                                onTogglePlacement = ::toggleChatPlacement,
+                                onComposerBlur = ::returnKeysToPlayer,
+                                opacityOpen = overlayOpacityOpen,
+                                onToggleOpacity = { overlayOpacityOpen = !overlayOpacityOpen },
+                                opacity = overlayOpacityDrag ?: appSettings.desktopChatOverlayOpacity,
+                                onOpacityChange = { overlayOpacityDrag = it },
+                                onOpacityCommit = {
+                                    overlayOpacityDrag?.let { v -> settingsStore.updateSettings { it.copy(desktopChatOverlayOpacity = v.coerceIn(0f, 1f)) } }
+                                    overlayOpacityDrag = null
+                                },
+                                modifier = panelModifier,
+                            )
+                        }
+                        ContextMenuPopup(menus)
                     }
-                    ContextMenuPopup(menus)
                 }
             }
-        }
-    }
-
-    if (overlayWindow != null) {
-        VideoOverlayWindow(owner = overlayWindow, anchor = videoAnchor, region = if (overlayChatShown) controlsRegion else null) {
             PlayerOverlayContent(
                 floating = floatBars,
-                controlsVisible = controlsVisible,
+                // Keep auto-hiding bars off the handles while chat is being used.
+                controlsVisible = controlsVisible && !(overlayChatShown && chatInteraction),
+                chat = chatPanel,
                 buffering = overlayBuffering,
                 isPlaying = playerStatus.isPlaying,
                 adBlockStatus = state.adBlockStatus,
@@ -1028,99 +999,6 @@ private fun StreamScreen(
     }
 }
 
-/**
- * Chat floating over the video, inside its see-through window: one card along the right
- * edge at [opacity] (more solid while the pointer is on it), with a grip on its left edge.
- * The header shows while the pointer is on chat (and while [keepHeader]) and fades a
- * moment after it leaves, so chat reads as a quiet strip of messages over the stream.
- *
- * While the grip is dragged the window is at its widest and this card follows the pointer
- * inside it; the part left of the card is fully clear, which the desktop lets clicks pass
- * through.
- */
-@Composable
-private fun ChatOverlayPanel(
-    width: ChatWidthState,
-    opacity: Float,
-    reveal: State<Float>,
-    keepHeader: Boolean,
-    /** The opacity control is open: show the real opacity, not the more solid one a hover gets. */
-    adjustingOpacity: Boolean = false,
-    content: @Composable (headerShown: Boolean, modifier: Modifier) -> Unit,
-) {
-    val c = PureTvTheme.colors
-    var hovered by remember { mutableStateOf(false) }
-    var headerShown by remember { mutableStateOf(true) }
-    LaunchedEffect(hovered, keepHeader) {
-        if (hovered || keepHeader) {
-            headerShown = true
-        } else {
-            delay(OVERLAY_HEADER_LINGER_MS)
-            headerShown = false
-        }
-    }
-    val fill = animateFloatAsState(
-        targetValue = if (!adjustingOpacity && (hovered || keepHeader)) maxOf(opacity, OVERLAY_HOVER_OPACITY) else opacity,
-        animationSpec = PureTvMotion.effects(),
-        label = "overlayChatFill",
-    )
-    val card = c.surfaceContainer
-    Box(
-        Modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val e = awaitPointerEvent(PointerEventPass.Initial)
-                        when (e.type) {
-                            PointerEventType.Enter, PointerEventType.Move -> hovered = true
-                            PointerEventType.Exit -> hovered = false
-                        }
-                    }
-                }
-            },
-    ) {
-        Row(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                // The live width, read at layout: a drag moves the card without recomposing chat.
-                .layout { measurable, constraints ->
-                    val w = (ChatLayout.dragTo(width.widthDp, 0f, width.maxDp) * density).roundToInt().coerceAtMost(constraints.maxWidth)
-                    val placeable = measurable.measure(Constraints(w, w, constraints.minHeight, constraints.maxHeight))
-                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                }
-                .graphicsLayer { alpha = reveal.value },
-        ) {
-            ChatResizeHandle(
-                onDrag = width::drag,
-                onDragEnd = width::endDrag,
-                onReset = width::reset,
-                // A trace of colour: a fully clear pixel lets the click through to the video.
-                modifier = Modifier.width(OVERLAY_GRIP_WIDTH).background(Color.Black.copy(alpha = 2f / 255f)),
-            )
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(CHAT_PANEL_RADIUS))
-                    // Never fully clear, for the same reason: the wheel and clicks between
-                    // messages must land on chat, not fall through to the video.
-                    .drawBehind { drawRect(card.copy(alpha = fill.value.coerceAtLeast(2f / 255f))) },
-            ) {
-                content(headerShown, Modifier.fillMaxSize().padding(8.dp))
-            }
-        }
-    }
-}
-
-/** How solid chat over the video gets while the pointer is on it, at least. */
-private const val OVERLAY_HOVER_OPACITY = 0.85f
-
-/** How long the header of chat over the video stays after the pointer leaves. */
-private const val OVERLAY_HEADER_LINGER_MS = 1_500L
-
-private val OVERLAY_GRIP_WIDTH = 10.dp
 
 /**
  * The stream's chat: header, messages, room modes and composer. It collects the chat
@@ -1206,7 +1084,7 @@ private fun StreamChatPanel(
         }
 
         // The opacity control: under the header, only over the video and only when asked for. The
-        // preview is exact (no hover boost, see ChatOverlayPanel) so the change can be seen as it is made.
+        // preview stays at the chosen opacity even on hover.
         if (overVideo && opacityOpen) {
             Row(
                 modifier = Modifier
@@ -1714,7 +1592,7 @@ private enum class ChatTab(private val labelKey: Str) {
     val label: String get() = tr(labelKey)
 }
 
-/** 72dp header: the Chat/Mentions toggle plus a circular close button. */
+/** Keep room for the tabs and all three actions in narrow floating panels. */
 @Composable
 private fun ChatHeader(
     selected: ChatTab,
@@ -1727,15 +1605,17 @@ private fun ChatHeader(
     /** Opens the opacity slider (chat over the video only); null hides the button. */
     onToggleOpacity: (() -> Unit)? = null,
 ) {
+    val buttonSize = if (overVideo) 36.dp else 48.dp
+    val iconSize = if (overVideo) 20.dp else 22.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(72.dp)
+            .height(if (overVideo) 44.dp else 72.dp)
             .clip(RoundedCornerShape(CHAT_PANEL_RADIUS))
             .background(color)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = if (overVideo) 2.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (overVideo) 2.dp else 8.dp),
     ) {
         ChatTabToggle(selected = selected, mentionCount = mentionCount, onSelect = onSelectTab, modifier = Modifier.weight(1f))
         if (onToggleOpacity != null) {
@@ -1743,8 +1623,8 @@ private fun ChatHeader(
                 icon = ExpressiveIcons.Tune,
                 contentDescription = tr(Str.ChatOpacity),
                 onClick = onToggleOpacity,
-                boxSize = 48.dp,
-                iconSize = 22.dp,
+                boxSize = buttonSize,
+                iconSize = iconSize,
             )
         }
         if (onTogglePlacement != null) {
@@ -1752,16 +1632,16 @@ private fun ChatHeader(
                 icon = if (overVideo) ExpressiveIcons.ChatDock else ExpressiveIcons.ChatOverVideo,
                 contentDescription = tr(if (overVideo) Str.DockChatBeside else Str.FloatChatOver) + " (O)",
                 onClick = onTogglePlacement,
-                boxSize = 48.dp,
-                iconSize = 22.dp,
+                boxSize = buttonSize,
+                iconSize = iconSize,
             )
         }
         ExpressiveIconButton(
             icon = ExpressiveIcons.Close,
             contentDescription = tr(Str.CloseChat),
             onClick = onClose,
-            boxSize = 48.dp,
-            iconSize = 22.dp,
+            boxSize = buttonSize,
+            iconSize = iconSize,
         )
     }
 }
@@ -1780,39 +1660,54 @@ private fun ChatTabToggle(
 ) {
     val c = PureTvTheme.colors
     val shapes = PureTvTheme.shapes
-    Row(
-        modifier
-            .height(48.dp)
-            .clip(shapes.pillShape)
-            .background(c.surfaceHigh)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        ChatTab.entries.forEach { tab ->
-            val isSelected = tab == selected
-            val interaction = remember(tab) { MutableInteractionSource() }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .expressiveClickable(
-                        interaction = interaction,
-                        onClick = { onSelect(tab) },
-                        restRadius = shapes.pill,
-                        hoverRadius = shapes.pillMorph,
-                        color = if (isSelected) c.secondaryContainer else Color.Transparent,
-                        hoverColor = if (isSelected) c.secondaryContainer else c.surfaceHighest,
-                    ),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        tab.label,
-                        color = if (isSelected) c.onSecondaryContainer else c.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                    )
-                    if (tab == ChatTab.Mentions && mentionCount > 0) CountBadge(mentionCount.toString())
+    BoxWithConstraints(modifier) {
+        val labelWidth = if (mentionCount > 0) 210.dp else 164.dp
+        val compact = maxWidth < labelWidth
+        Row(
+            Modifier.fillMaxWidth()
+                .height(48.dp)
+                .clip(shapes.pillShape)
+                .background(c.surfaceHigh)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ChatTab.entries.forEach { tab ->
+                val isSelected = tab == selected
+                val interaction = remember(tab) { MutableInteractionSource() }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .expressiveClickable(
+                            interaction = interaction,
+                            onClick = { onSelect(tab) },
+                            restRadius = shapes.pill,
+                            hoverRadius = shapes.pillMorph,
+                            color = if (isSelected) c.secondaryContainer else Color.Transparent,
+                            hoverColor = if (isSelected) c.secondaryContainer else c.surfaceHighest,
+                        ),
+                ) {
+                    val tint = if (isSelected) c.onSecondaryContainer else c.onSurfaceVariant
+                    if (compact) {
+                        Icon(
+                            if (tab == ChatTab.Chat) ExpressiveIcons.Chat else ExpressiveIcons.Mentions,
+                            contentDescription = tab.label,
+                            tint = tint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        if (tab == ChatTab.Mentions && mentionCount > 0) {
+                            Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(c.primary, shapes.pillShape))
+                        }
+                    } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            tab.label,
+                            color = tint,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                        )
+                        if (tab == ChatTab.Mentions && mentionCount > 0) CountBadge(mentionCount.toString())
+                    }
                 }
             }
         }

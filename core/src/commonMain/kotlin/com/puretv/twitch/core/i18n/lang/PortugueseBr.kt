@@ -262,6 +262,7 @@ SetChatPlacementUnsupported = O chat sobre o vídeo precisa de um ambiente que c
 SetChatOverlayOpacity = Chat sobre o vídeo
 SetChatOverlayOpacityHint = O quanto ele é opaco. Fica mais opaco quando o ponteiro está sobre ele.
 ChatOpacity = Opacidade do chat
+ChatOverlayGrip = Arraste para mover o chat. Arraste as bordas para redimensionar. Clique duas vezes para restaurar.
 SetChatWidth = Largura do chat
 SetChatWidthHint = Arraste a borda do chat ao lado do vídeo para mudar, ou clique duas vezes na borda para voltar ao padrão.
 SetNotifications = Notificações

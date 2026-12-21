@@ -72,8 +72,11 @@ import java.awt.Toolkit
 import java.awt.Window
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import java.awt.image.BufferedImage
 import javax.swing.RootPaneContainer
+import javax.swing.WindowConstants
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlinx.coroutines.delay
@@ -89,8 +92,7 @@ import kotlinx.coroutines.launch
  * the video. The desktop's compositor blends it over the picture, so the bars fade in and out
  * on top while the video never changes size.
  *
- * The window never takes keyboard focus (the player's keys stay with the main window)
- * and follows the video box as the main window moves or resizes.
+ * The window follows the video box. It accepts keyboard focus only for floating chat.
  */
 object VideoOverlay {
     private val turnedOff = System.getProperty("puretv.videoOverlay") == "false"
@@ -157,77 +159,24 @@ fun rememberScreenAnchor(window: Window?): ScreenAnchor {
 fun Modifier.anchoredBy(anchor: ScreenAnchor): Modifier = onGloballyPositioned { anchor.boundsInWindow = it.boundsInWindow() }
 
 /**
- * A see-through window over [anchor]'s box in [owner], hosting [content]. Shown while the
- * box is on screen. It never takes focus; mouse input over it goes to [content].
- *
- * [region] narrows it to part of the box (null hides it): the controls step aside for chat
- * floating over the video, so the two windows never overlap.
+ * One surface for the video controls and floating chat. Compose can place and
+ * resize the panel anywhere within it without resizing a native window or
+ * leaving parts of the picture unreachable by the pointer.
  */
 @Composable
 fun VideoOverlayWindow(
     owner: Window,
     anchor: ScreenAnchor,
-    region: ((Rectangle) -> Rectangle?)? = null,
-    content: @Composable BoxScope.() -> Unit,
-) = AnchoredOverlayWindow(
-    owner = owner,
-    anchor = anchor,
-    region = region,
-    show = true,
-    focusable = false,
-    title = tr(Str.OverlayControlsTitle),
-    content = content,
-)
-
-/**
- * Chat floating over the video: a see-through window over [region] of [anchor]'s box,
- * shown while [show]. Unlike the controls it can take the keyboard, so the composer can be
- * typed in, but it never takes it by itself: showing it, moving it or resizing it leaves
- * the main window active until the viewer clicks into it.
- */
-@Composable
-fun ChatOverlayWindow(
-    owner: Window,
-    anchor: ScreenAnchor,
-    show: Boolean,
-    region: (Rectangle) -> Rectangle?,
-    content: @Composable BoxScope.() -> Unit,
-) = AnchoredOverlayWindow(
-    owner = owner,
-    anchor = anchor,
-    region = region,
-    show = show,
-    focusable = true,
-    title = tr(Str.OverlayChatTitle),
-    content = content,
-)
-
-@Composable
-private fun AnchoredOverlayWindow(
-    owner: Window,
-    anchor: ScreenAnchor,
-    region: ((Rectangle) -> Rectangle?)?,
-    show: Boolean,
-    focusable: Boolean,
-    title: String,
+    focusable: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val latestRegion = rememberUpdatedState(region)
-    // Worked out from the anchor (and whatever the region reads) only when one of them
-    // changes: on every recomposition of the screen this read the window's place on
-    // screen, which takes AWT's tree lock on the UI thread.
-    val bounds = remember(anchor, owner) {
-        derivedStateOf {
-            val box = anchor.screenBounds(owner) ?: return@derivedStateOf null
-            val narrow = latestRegion.value
-            if (narrow == null) box else narrow(box)
-        }
-    }
+    val title = tr(Str.OverlayControlsTitle)
+    val bounds = remember(anchor, owner) { derivedStateOf { anchor.screenBounds(owner) } }
     val onScreen by remember(bounds) { derivedStateOf { bounds.value != null } }
     // Set while the overlay is kept cloaked through a change of the window under it.
     val heldCloaked = remember { BooleanArray(1) }
     DialogWindow(
-        visible = show && onScreen,
+        visible = onScreen,
         onPreviewKeyEvent = { false },
         onKeyEvent = { false },
         create = {
@@ -235,17 +184,23 @@ private fun AnchoredOverlayWindow(
                 isUndecorated = true
                 isTransparent = true
                 isResizable = false
-                // The controls never take the keyboard (the player's keys stay with the main
-                // window) and clicking them must not pull activation away from it either.
-                // Chat takes it when clicked into, never on its own.
+                // Let the viewer click into chat without stealing focus on show.
                 focusableWindowState = focusable
                 isAutoRequestFocus = false
+                // Alt+F4 with chat focused must close the player, not hide its controls.
+                defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
+                addWindowListener(object : WindowAdapter() {
+                    override fun windowClosing(e: WindowEvent) {
+                        owner.dispatchEvent(WindowEvent(owner, WindowEvent.WINDOW_CLOSING))
+                    }
+                })
                 this.title = title
                 bounds.value?.let { setBounds(it) }
             }
         },
         dispose = { it.dispose() },
         update = update@{ dialog ->
+            if (dialog.focusableWindowState != focusable) dialog.focusableWindowState = focusable
             // Read first, every time: this block runs again when what it read changes, and
             // the anchor's nudge when a change settles must reach it. The nudge is read
             // directly: through the derived bounds alone it is lost whenever the box already
@@ -334,6 +289,7 @@ fun BoxScope.PlayerOverlayContent(
     adBreakEndsAtMs: Long? = null,
     /** The mouse wheel over the video, one call per notch: true for up (louder). Null leaves the wheel alone. */
     onWheel: ((up: Boolean) -> Unit)? = null,
+    chat: @Composable () -> Unit = {},
     topBar: @Composable () -> Unit,
     notices: @Composable ColumnScope.() -> Unit,
     controls: @Composable () -> Unit,
@@ -393,6 +349,7 @@ fun BoxScope.PlayerOverlayContent(
             },
     )
 
+    chat()
     AdBreakCard(held = adBlockStatus == AdBlockStatus.AD_BREAK_HELD, endsAtMs = adBreakEndsAtMs, modifier = Modifier.align(Alignment.Center))
     BufferingSpinner(buffering = buffering, modifier = Modifier.align(Alignment.Center))
 

@@ -262,6 +262,7 @@ SetChatPlacementUnsupported = Le chat sur la vidéo a besoin d'un bureau capable
 SetChatOverlayOpacity = Chat sur la vidéo
 SetChatOverlayOpacityHint = Son opacité. Il devient plus opaque quand le pointeur est dessus.
 ChatOpacity = Opacité du chat
+ChatOverlayGrip = Faites glisser pour déplacer le chat, tirez les bords pour le redimensionner. Double-cliquez pour réinitialiser.
 SetChatWidth = Largeur du chat
 SetChatWidthHint = Faites glisser le bord du chat à côté de la vidéo pour la modifier, ou double-cliquez sur le bord pour revenir à la largeur d'origine.
 SetNotifications = Notifications

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -120,6 +121,7 @@ object ExpressiveIcons {
     val Fullscreen: ImageVector = Icons.Filled.Fullscreen
     val FullscreenExit: ImageVector = Icons.Filled.FullscreenExit
     val Chat: ImageVector = Icons.AutoMirrored.Filled.Chat
+    val Mentions: ImageVector = Icons.Filled.AlternateEmail
     // Chat floating over the video, and docked beside it again.
     val ChatOverVideo: ImageVector = Icons.Filled.Layers
     val ChatDock: ImageVector = Icons.Filled.ViewSidebar

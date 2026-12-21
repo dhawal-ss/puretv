@@ -262,6 +262,7 @@ SetChatPlacementUnsupported = Chat über dem Video braucht einen Desktop, der Fe
 SetChatOverlayOpacity = Chat über dem Video
 SetChatOverlayOpacityHint = Wie deckend er ist. Er wird deckender, solange der Mauszeiger darauf ist.
 ChatOpacity = Chat-Deckkraft
+ChatOverlayGrip = Ziehen zum Verschieben. An den Rändern ziehen, um die Größe zu ändern. Doppelklick zum Zurücksetzen.
 SetChatWidth = Chatbreite
 SetChatWidthHint = Zieh den Rand des Chats neben dem Video, um sie zu ändern, oder doppelklick auf den Rand, um sie zurückzusetzen.
 SetNotifications = Benachrichtigungen

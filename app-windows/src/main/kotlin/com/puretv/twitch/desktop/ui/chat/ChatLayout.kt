@@ -2,11 +2,13 @@ package com.puretv.twitch.desktop.ui.chat
 
 import com.puretv.twitch.core.i18n.Str
 import com.puretv.twitch.core.i18n.tr
+import com.puretv.twitch.core.model.ChatOverlayBounds
 import com.puretv.twitch.desktop.ui.PlayerMode
 import java.awt.Rectangle
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Where chat sits on the stream screen. Saved by [key]. [OVER_VIDEO_IMMERSIVE] keeps chat
@@ -87,32 +89,50 @@ object ChatLayout {
     /** What the O key switches to: chat that is over the video goes beside it, and the other way. */
     fun toggled(overVideoNow: Boolean): ChatPlacement = if (overVideoNow) ChatPlacement.SIDE else ChatPlacement.OVER_VIDEO
 
-    /** The widest chat may float over a video [videoWidth] wide: half of it, inside the usual limits. */
-    fun overlayMaxWidth(videoWidth: Int, margin: Int): Float =
-        max(MIN_W, min(MAX_W, videoWidth / 2f - margin))
+    // All overlay geometry is relative to the player in dp, independent of monitor DPI.
+    const val MIN_OVERLAY_W = 220
+    const val MIN_OVERLAY_H = 240
 
-    /**
-     * Chat over the [video] rectangle (screen units, which are dp here): along its right edge,
-     * [margin] in from it, [widthDp] wide within [overlayMaxWidth]. Null when the video is too
-     * small to hold it.
-     */
-    fun overlayRect(video: Rectangle, widthDp: Float, margin: Int): Rectangle? {
-        if (video.width < MIN_W + 2 * margin || video.height < 4 * margin + MIN_OVERLAY_H) return null
-        val w = min(widthDp.coerceIn(MIN_W, overlayMaxWidth(video.width, margin)), (video.width - 2 * margin).toFloat()).toInt()
-        return Rectangle(video.x + video.width - w - margin, video.y + margin, w, video.height - 2 * margin)
+    /** A smaller player only constrains what's shown. It never overwrites the saved size. */
+    fun overlayRect(w: Int, h: Int, saved: ChatOverlayBounds?, initialWidth: Float): Rectangle {
+        val width = (saved?.widthDp ?: sanitize(initialWidth).roundToInt()).coerceAtLeast(MIN_OVERLAY_W).coerceAtMost(w)
+        val height = (saved?.heightDp ?: (h * 0.65f).roundToInt()).coerceAtLeast(MIN_OVERLAY_H).coerceAtMost(h)
+        val x = if (saved == null) (w - width - 12).coerceAtLeast(0) else ((w - width) * saved.x).roundToInt()
+        val y = ((h - height) * (saved?.y ?: 0.5f)).roundToInt()
+        return Rectangle(x, y, width, height)
     }
 
-    /**
-     * What the floating controls cover when chat is over the video: the video left of [chat]
-     * and a [gap] before it, so the two see-through windows never overlap and never fight
-     * over clicks. All of the video when there is no chat over it.
-     */
-    fun controlsRect(video: Rectangle, chat: Rectangle?, gap: Int): Rectangle {
-        if (chat == null) return video
-        val width = (chat.x - gap - video.x).coerceAtLeast(1)
-        return Rectangle(video.x, video.y, width, video.height)
+    enum class Grip(val horizontal: Int, val vertical: Int) {
+        MOVE(0, 0), LEFT(-1, 0), RIGHT(1, 0), TOP(0, -1), BOTTOM(0, 1),
+        TOP_LEFT(-1, -1), TOP_RIGHT(1, -1), BOTTOM_LEFT(-1, 1), BOTTOM_RIGHT(1, 1),
     }
 
-    /** The shortest video chat still floats over. */
-    private const val MIN_OVERLAY_H = 200
+    /** Deltas are from pointer-down. Resizing keeps the opposite edge anchored. */
+    fun dragOverlay(w: Int, h: Int, start: Rectangle, grip: Grip, dx: Int, dy: Int): Rectangle {
+        if (grip == Grip.MOVE) return Rectangle(
+            (start.x + dx).coerceIn(0, w - start.width),
+            (start.y + dy).coerceIn(0, h - start.height),
+            start.width, start.height,
+        )
+        val right = start.x + start.width
+        val bottom = start.y + start.height
+        val minW = min(w, MIN_OVERLAY_W)
+        val minH = min(h, MIN_OVERLAY_H)
+        val x = if (grip.horizontal < 0) (start.x + dx).coerceIn(0, right - minW) else start.x
+        val y = if (grip.vertical < 0) (start.y + dy).coerceIn(0, bottom - minH) else start.y
+        val endX = if (grip.horizontal > 0) (right + dx).coerceIn(x + minW, w) else right
+        val endY = if (grip.vertical > 0) (bottom + dy).coerceIn(y + minH, h) else bottom
+        return Rectangle(x, y, endX - x, endY - y)
+    }
+
+    fun saveOverlay(w: Int, h: Int, rect: Rectangle, previous: ChatOverlayBounds?, grip: Grip): ChatOverlayBounds {
+        // Moving a large panel in a temporarily smaller window shouldn't shrink it.
+        val width = if (grip.horizontal == 0 && previous != null) previous.widthDp else rect.width
+        val height = if (grip.vertical == 0 && previous != null) previous.heightDp else rect.height
+        return ChatOverlayBounds(
+            if (w > rect.width) rect.x.toFloat() / (w - rect.width) else previous?.x ?: 1f,
+            if (h > rect.height) rect.y.toFloat() / (h - rect.height) else previous?.y ?: 0.5f,
+            width, height,
+        )
+    }
 }

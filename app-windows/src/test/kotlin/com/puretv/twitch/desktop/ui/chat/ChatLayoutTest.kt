@@ -1,11 +1,12 @@
 package com.puretv.twitch.desktop.ui.chat
 
+import com.puretv.twitch.core.model.ChatOverlayBounds
 import com.puretv.twitch.desktop.ui.PlayerMode
+import com.puretv.twitch.desktop.ui.chat.ChatLayout.Grip
 import java.awt.Rectangle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The chat column's width rules: limits, the video's minimum, drags and the snap to the default. */
@@ -69,29 +70,45 @@ class ChatLayoutTest {
         assertEquals(ChatPlacement.OVER_VIDEO, ChatLayout.toggled(overVideoNow = false))
     }
 
-    @Test fun chatOverTheVideoHugsItsRightEdge() {
-        val video = Rectangle(100, 50, 1600, 900)
-        assertEquals(Rectangle(100 + 1600 - 340 - 12, 62, 340, 900 - 24), ChatLayout.overlayRect(video, 340f, margin = 12))
+    @Test fun theDefaultFloatsOnTheRightWithRoomToMove() {
+        assertEquals(Rectangle(848, 140, 340, 520), ChatLayout.overlayRect(1200, 800, null, 340f))
     }
 
-    @Test fun chatOverTheVideoTakesAtMostHalfOfIt() {
-        val video = Rectangle(0, 0, 1000, 600)
-        assertEquals(488, ChatLayout.overlayRect(video, 600f, margin = 12)!!.width)
-        assertEquals(ChatLayout.MIN_W.toInt(), ChatLayout.overlayRect(video, 100f, margin = 12)!!.width)
+    @Test fun moveReachesEveryCornerAndTheMiddle() {
+        val start = Rectangle(100, 100, 400, 300)
+        for (x in listOf(0, 400, 800)) for (y in listOf(0, 250, 500)) {
+            val moved = ChatLayout.dragOverlay(1200, 800, start, Grip.MOVE, x - 100, y - 100)
+            assertEquals(Rectangle(x, y, 400, 300), moved)
+            val saved = ChatLayout.saveOverlay(1200, 800, moved, null, Grip.MOVE)
+            assertEquals(moved, ChatLayout.overlayRect(1200, 800, saved, 250f))
+        }
+        assertEquals(Rectangle(0, 500, 400, 300), ChatLayout.dragOverlay(1200, 800, start, Grip.MOVE, -900, 900))
     }
 
-    @Test fun aVideoTooSmallForChatOverItHasNone() {
-        assertNull(ChatLayout.overlayRect(Rectangle(0, 0, 200, 600), 340f, margin = 12))
-        assertNull(ChatLayout.overlayRect(Rectangle(0, 0, 1200, 120), 340f, margin = 12))
+    @Test fun everyResizeGripAnchorsItsOppositeAndAllowsMoreThanHalfThePlayer() {
+        val start = Rectangle(300, 200, 400, 300)
+        for (grip in Grip.entries.filter { it != Grip.MOVE }) {
+            val larger = ChatLayout.dragOverlay(1200, 800, start, grip, grip.horizontal * 2000, grip.vertical * 2000)
+            assertEquals(if (grip.horizontal < 0) 0 else 300, larger.x, grip.name)
+            assertEquals(if (grip.vertical < 0) 0 else 200, larger.y, grip.name)
+            assertEquals(if (grip.horizontal > 0) 1200 else 700, larger.x + larger.width, grip.name)
+            assertEquals(if (grip.vertical > 0) 800 else 500, larger.y + larger.height, grip.name)
+            val smaller = ChatLayout.dragOverlay(1200, 800, start, grip, -grip.horizontal * 2000, -grip.vertical * 2000)
+            assertEquals(if (grip.horizontal == 0) 400 else ChatLayout.MIN_OVERLAY_W, smaller.width, grip.name)
+            assertEquals(if (grip.vertical == 0) 300 else ChatLayout.MIN_OVERLAY_H, smaller.height, grip.name)
+        }
     }
 
-    @Test fun theControlsStepAsideForChatSoTheWindowsNeverOverlap() {
-        val video = Rectangle(100, 50, 1600, 900)
-        val chat = ChatLayout.overlayRect(video, 340f, margin = 12)!!
-        val controls = ChatLayout.controlsRect(video, chat, gap = 12)
-        assertEquals(Rectangle(100, 50, chat.x - 12 - 100, 900), controls)
-        assertFalse(controls.intersects(chat))
-        assertEquals(video, ChatLayout.controlsRect(video, null, gap = 12))
+    @Test fun fittingASmallerWindowDoesNotDestroyAFullScreenPreference() {
+        val saved = ChatOverlayBounds(1f, 0.5f, 850, 480)
+        val fitted = ChatLayout.overlayRect(680, 700, saved, 340f)
+        assertEquals(Rectangle(0, 110, 680, 480), fitted)
+        val moved = ChatLayout.dragOverlay(680, 700, fitted, Grip.MOVE, 30, 110)
+        val kept = ChatLayout.saveOverlay(680, 700, moved, saved, Grip.MOVE)
+        assertEquals(Rectangle(1070, 600, 850, 480), ChatLayout.overlayRect(1920, 1080, kept, 340f))
+        val tiny = ChatLayout.overlayRect(150, 170, saved, 340f)
+        assertEquals(Rectangle(0, 0, 150, 170), tiny)
+        for (grip in Grip.entries) assertEquals(tiny, ChatLayout.dragOverlay(150, 170, tiny, grip, 40, -60))
     }
 
     @Test fun oddSavedWidthsLoadSafely() {

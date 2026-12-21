@@ -8,6 +8,7 @@ import com.puretv.twitch.core.api.DeviceAuth
 import com.puretv.twitch.core.api.TokenRefreshException
 import com.puretv.twitch.core.di.TokenHolder
 import com.puretv.twitch.core.model.AppSettings
+import com.puretv.twitch.core.model.ChatOverlayBounds
 import com.puretv.twitch.core.model.CategorySort
 import com.puretv.twitch.core.model.PlaybackBackend
 import com.puretv.twitch.core.model.UpscalingMode
@@ -235,6 +236,7 @@ class DesktopSettingsStore(
         val desktopVideoOutput: String = "auto",
         val desktopChatWidthHintSeen: Boolean = false,
         val desktopChatOverlayOpacity: Float = 0.72f,
+        val desktopChatOverlayBounds: ChatOverlayBounds? = null,
         val desktopChatOpen: Boolean = true,
         // The player's sound. Missing from older files, which then start at half volume, unmuted.
         val playerVolume: Int = 50,
@@ -294,6 +296,9 @@ class DesktopSettingsStore(
         desktopVideoOutput = desktopVideoOutput,
         desktopChatWidthHintSeen = desktopChatWidthHintSeen,
         desktopChatOverlayOpacity = desktopChatOverlayOpacity.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.72f,
+        desktopChatOverlayBounds = desktopChatOverlayBounds?.takeIf {
+            it.widthDp > 0 && it.heightDp > 0 && it.x in 0f..1f && it.y in 0f..1f
+        },
         desktopChatOpen = desktopChatOpen,
         playerVolume = playerVolume.coerceIn(0, 100),
         playerMuted = playerMuted,
@@ -352,6 +357,7 @@ class DesktopSettingsStore(
         desktopVideoOutput = desktopVideoOutput,
         desktopChatWidthHintSeen = desktopChatWidthHintSeen,
         desktopChatOverlayOpacity = desktopChatOverlayOpacity,
+        desktopChatOverlayBounds = desktopChatOverlayBounds,
         desktopChatOpen = desktopChatOpen,
         playerVolume = playerVolume,
         playerMuted = playerMuted,

@@ -794,6 +794,7 @@ enum class Str(val en: String, val plural: Boolean = false) {
 
     OverlayControlsTitle("PureTV player controls"),
     OverlayChatTitle("PureTV chat"),
+    ChatOverlayGrip("Drag to move chat. Drag edges to resize. Double-click to reset."),
 
     // ── Phone settings ───────────────────────────────────────────────────────
     SetExpressivenessHintPhone("How far corners round, morph on press, and how springy the motion feels."),

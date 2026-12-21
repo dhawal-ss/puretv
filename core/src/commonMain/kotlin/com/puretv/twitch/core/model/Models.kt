@@ -284,6 +284,10 @@ enum class UpscalingMode(private val labelKey: Str) {
  *  MPV  — libmpv via JNA (opt-in; enables GPU upscaling via libplacebo/Anime4K). */
 enum class PlaybackBackend(val label: String) { VLC("VLC"), MPV("mpv") }
 
+/** Desktop floating chat. Position is a fraction of the space left after fitting the panel. */
+@Serializable
+data class ChatOverlayBounds(val x: Float, val y: Float, val widthDp: Int, val heightDp: Int)
+
 data class AppSettings(
     // Playback
     val preferredQuality: String = "auto",
@@ -367,6 +371,7 @@ data class AppSettings(
     /** Desktop: the one-time "drag the edge to resize chat" hint has been shown. */
     val desktopChatWidthHintSeen: Boolean = false,
     val desktopChatOverlayOpacity: Float = 0.72f,
+    val desktopChatOverlayBounds: ChatOverlayBounds? = null,
     val desktopChatOpen: Boolean = true,
     // The player's volume (0 to 100) and mute, kept between sessions. Desktop only for now.
     val playerVolume: Int = 50,
