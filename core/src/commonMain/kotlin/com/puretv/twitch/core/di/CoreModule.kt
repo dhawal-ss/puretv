@@ -61,7 +61,7 @@ val coreModule = module {
     // shared HttpClient + StreamResolver to mint alternate-player-type tokens.
     single { com.puretv.twitch.core.adblock.BackupStreamResolver(get(), get()) }
     // Resolved streams shared app-wide: dedupes opens and backs hover/focus prewarm.
-    single { com.puretv.twitch.core.stream.PlayableStreamCache(get()) }
+    single { com.puretv.twitch.core.stream.PlayableStreamCache(get(), backups = get()) }
 
     // Chat
     factory { TwitchChatClient(get()) }

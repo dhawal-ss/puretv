@@ -1,5 +1,10 @@
 package com.puretv.twitch.core.adblock
 
+import com.puretv.twitch.core.model.PlaylistVariant
+import com.puretv.twitch.core.model.StreamQuality
+import com.puretv.twitch.core.stream.HlsMasterParser
+import com.puretv.twitch.core.stream.HlsMasterParser.VariantTarget
+import com.puretv.twitch.core.stream.MasterPlaylistResult
 import com.puretv.twitch.core.stream.PlayerTypeOrder
 import com.puretv.twitch.core.stream.StreamResolver
 import io.ktor.client.HttpClient
@@ -12,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -21,8 +27,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.concurrent.Volatile
-import kotlin.jvm.Synchronized
 
 /**
  * SECTION 4.1 [CRITICAL — the actual ad remover] — backup player-type swap.
@@ -37,7 +41,7 @@ import kotlin.jvm.Synchronized
  *   2. rebuild the usher master URL and fetch it,
  *   3. pull the SAME quality's media playlist out of that master,
  *   4. and if it's clean (no `stitched` signifier), serve it verbatim.
- * First clean player type wins → seamless, ad-free, no freeze.
+ * A clean match beats a lower-quality fallback, regardless of player type.
  *
  * Only if every backup player type is also showing the ad do we fall back to
  * segment stripping. Master playlists per player type are cached briefly
@@ -55,16 +59,15 @@ class BackupStreamResolver(
     private val streamResolver: StreamResolver,
     /**
      * Player types to try, in order of preference ([PlayerTypeOrder.BACKUPS]).
-     * Never the primary's own type, which would only re-ask the session that
-     * just served the ad. All of them deliver Source quality on the default
-     * `web` platform, so they need no GQL hash or variable changes.
+     * A startup promotion removes the winning session from the backup
+     * cache so a break always gets an independent session.
      */
     private val backupPlayerTypes: List<String> = DEFAULT_BACKUP_PLAYER_TYPES,
     /**
      * How long a backup master is reused. Its playback token lives about 20
      * minutes and its media playlist URLs stay valid for over half an hour, so
      * ten minutes is safe; a master that did go stale answers 4xx and is
-     * dropped at once (see [tryPlayerType]). Shorter meant re-minting during
+     * dropped at once (see [fetchMedia]). Shorter meant re-minting during
      * most ad breaks, with the player waiting on it.
      */
     private val cacheTtlMs: Long = 600_000,
@@ -100,7 +103,7 @@ class BackupStreamResolver(
     private val rescueMaxPerWindow: Int = 30,
     private val rescueWindowMs: Long = 600_000,
 ) {
-    private data class CachedMaster(val master: String, val fetchedAtMs: Long)
+    private data class CachedMaster(val master: MasterPlaylistResult, val fetchedAtMs: Long)
 
     // Per channel: when rescues ran (for the limits) and the fresh sessions they opened.
     private val rescuesAt = HashMap<String, ArrayDeque<Long>>()
@@ -110,7 +113,7 @@ class BackupStreamResolver(
     // key = "channel|playerType"
     private val masterCache = HashMap<String, CachedMaster>()
     private val failedAtMs = HashMap<String, Long>()
-    private val inFlight = HashMap<String, Deferred<String?>>()
+    private val inFlight = HashMap<String, Deferred<MasterPlaylistResult?>>()
     private val cacheLock = Mutex()
 
     /**
@@ -118,11 +121,9 @@ class BackupStreamResolver(
      * quality, or null if no backup player type produced a clean one in time
      * (caller should then fall back to [ManifestRewriter]).
      *
-     * Every backup type is asked at once, and the most preferred clean answer
-     * wins: a type is only passed over once it has answered with an ad or an
-     * error. When [budgetMs] runs out first, the best clean answer already in
-     * is used, so a quick second choice is not thrown away while the first
-     * choice is still minting. The mints carry on in the background either way.
+     * Ask in parallel. Prefer a clean match, breaking ties by player type.
+     * Once we have playable content, wait only briefly for a better answer
+     * within [budgetMs]. Slow mints still warm the next refresh.
      *
      * [nowMs] is supplied by the caller (e.g. `System.currentTimeMillis()` on
      * the JVM) to keep this class in `commonMain` without a platform clock.
@@ -139,26 +140,103 @@ class BackupStreamResolver(
     ): BackupResult? {
         val types = onlyPlayerType?.let { listOf(it) }
             ?: (backupPlayerTypes + cacheLock.withLock { rescuedLabels[channelLogin].orEmpty() })
-        val answers = Answers(types.size)
-        val found = coroutineScope {
+        val target = VariantTarget(targetResolution, targetFrameRate)
+        val answers = race(channelLogin, types, nowMs, oauthToken, budgetMs, target::exact, target::select)
+        val best = answers.filterNot { it.hasAds }.minWithOrNull(compareBy(target.order) { it.variant })
+        if (best == null) {
+            if (onlyPlayerType == null && answers.any { it.hasAds }) rescue(channelLogin, nowMs, oauthToken)
+            return null
+        }
+        // The media URL path changes on a fresh mint. Mark that switch on the timeline too.
+        return BackupResult(
+            playerType = best.type,
+            mediaPlaylist = best.media,
+            session = "${best.type}@${best.variant.url.substringBefore('?')}",
+            exactMatch = target.exact(best.variant),
+        )
+    }
+
+    /**
+     * When the initial master falls short of full HD, check the sessions we warm
+     * for ad breaks. Only fetch media for an actual upgrade. Keep the whole signed
+     * master together, including the lower renditions for Auto and audio only.
+     */
+    internal suspend fun bestStartupMaster(
+        channelLogin: String,
+        primary: MasterPlaylistResult,
+        nowMs: Long,
+    ): MasterPlaylistResult {
+        val top = primary.variants.maxWithOrNull(VIDEO_ORDER) ?: return primary
+        val pixels = HlsMasterParser.pixelCount(top.resolution)
+        if (pixels <= 0 || pixels >= 1920 * 1080) return primary
+        val answers = race(channelLogin, backupPlayerTypes, nowMs, null, STARTUP_BUDGET_MS, { false }) { variants ->
+            // A higher ceiling must not take away a fixed quality or audio-only choice.
+            if (!primary.variants.all { old -> variants.any { it.resolution == old.resolution } }) return@race null
+            variants.maxWithOrNull(VIDEO_ORDER)?.takeIf {
+                HlsMasterParser.pixelCount(it.resolution) > pixels && it.frameRate + 1 >= top.frameRate
+            }
+        }
+        val best = answers.filterNot { it.hasAds }.maxWithOrNull(compareBy(VIDEO_ORDER) { it.variant })
+            ?: return primary
+        // Never try to fill a break with the same session we just promoted.
+        invalidate(channelLogin, best.type, best.master)
+        return best.master
+    }
+
+    private class Candidate(val type: String, val master: MasterPlaylistResult, val variant: PlaylistVariant, val media: String) {
+        val hasAds = AdMarkers.containsAds(media)
+    }
+
+    /** Collect in completion order but return in preference order. Only the receiver mutates answers. */
+    private suspend fun race(
+        channelLogin: String,
+        types: List<String>,
+        nowMs: Long,
+        oauthToken: String?,
+        budgetMs: Long,
+        exact: (PlaylistVariant) -> Boolean,
+        select: (List<PlaylistVariant>) -> PlaylistVariant?,
+    ): List<Candidate> {
+        val answers = arrayOfNulls<Candidate>(types.size)
+        coroutineScope {
+            val completed = Channel<Pair<Int, Candidate?>>(types.size)
             val attempts = types.mapIndexed { index, playerType ->
-                async {
-                    tryPlayerType(channelLogin, playerType, targetResolution, targetFrameRate, nowMs, oauthToken, answers)
-                        ?.also { answers.set(index, it) }
+                launch {
+                    var answer: Candidate? = null
+                    try {
+                        val master = cachedOrFetchMaster(channelLogin, playerType, oauthToken, nowMs) ?: return@launch
+                        val variant = select(master.variants) ?: return@launch
+                        val media = fetchMedia(channelLogin, playerType, master, variant.url) ?: return@launch
+                        answer = Candidate(playerType, master, variant, media)
+                    } finally {
+                        completed.trySend(index to answer)
+                    }
+                }
+            }
+            val pending = types.indices.toMutableSet()
+            var bestExact = types.size
+            var clean = false
+            suspend fun receive() {
+                val (index, candidate) = completed.receive()
+                pending.remove(index)
+                answers[index] = candidate
+                if (candidate != null && !candidate.hasAds) {
+                    clean = true
+                    if (exact(candidate.variant)) bestExact = minOf(bestExact, index)
                 }
             }
             try {
                 withTimeoutOrNull(budgetMs) {
-                    for (attempt in attempts) attempt.await()?.let { return@withTimeoutOrNull it }
-                    null
-                } ?: answers.best()
+                    while (pending.isNotEmpty() && !clean) receive()
+                    withTimeoutOrNull(QUALITY_GRACE_MS) {
+                        while (pending.any { it < bestExact }) receive()
+                    }
+                }
             } finally {
                 attempts.forEach { it.cancel() }
             }
         }
-        // Every session asked is in the break: open fresh ones for the next refresh.
-        if (found == null && onlyPlayerType == null && answers.sawAd) rescue(channelLogin, nowMs, oauthToken)
-        return found
+        return answers.filterNotNull()
     }
 
     /**
@@ -217,18 +295,12 @@ class BackupStreamResolver(
         }
     }
 
-    private suspend fun tryPlayerType(
+    private suspend fun fetchMedia(
         channelLogin: String,
         playerType: String,
-        targetResolution: String,
-        targetFrameRate: Double,
-        nowMs: Long,
-        oauthToken: String?,
-        answers: Answers? = null,
-    ): BackupResult? {
-        val master = cachedOrFetchMaster(channelLogin, playerType, oauthToken, nowMs) ?: return null
-        val variantUrl = streamResolver.selectVariantUrl(master, targetResolution, targetFrameRate) ?: return null
-
+        master: MasterPlaylistResult,
+        variantUrl: String,
+    ): String? {
         // Bounded on its own, like the primary's refresh: a hung edge must not
         // hold the player's refresh for the client's 15 s.
         val response = attempt { withTimeoutOrNull(mediaTimeoutMs) { httpClient.get(variantUrl) } } ?: return null
@@ -239,17 +311,11 @@ class BackupStreamResolver(
             // A 4xx means the cached master/token is stale (stream restarted or
             // token expired): drop it so the next attempt re-mints. A 5xx or a
             // timeout says nothing about the token and keeps it.
-            if (response.status.value !in 500..599) invalidate(channelLogin, playerType)
+            if (response.status.value !in 500..599) invalidate(channelLogin, playerType, master)
             return null
         }
-        if (AdMarkers.containsAds(media)) {
-            answers?.sawAd = true
-            return null
-        }
-        // The media URL path is per session: a re-mint of the same type (after a
-        // 4xx, or once the cached master ages out) is a new session, and the
-        // timeline has to mark the switch to it like any other.
-        return BackupResult(playerType = playerType, mediaPlaylist = media, session = "$playerType@${variantUrl.substringBefore('?')}")
+        if ("#EXTINF:" !in media || MediaPlaylistCleaner.segmentCount(media) == 0) return null
+        return media
     }
 
     private suspend fun cachedOrFetchMaster(
@@ -257,7 +323,7 @@ class BackupStreamResolver(
         playerType: String,
         oauthToken: String?,
         nowMs: Long,
-    ): String? {
+    ): MasterPlaylistResult? {
         val key = "$channelLogin|$playerType"
         val pending = cacheLock.withLock {
             val cached = masterCache[key]
@@ -284,12 +350,13 @@ class BackupStreamResolver(
         }
     }
 
-    private suspend fun mint(key: String, channelLogin: String, playerType: String, oauthToken: String?, nowMs: Long): String? {
-        var master: String? = null
+    private suspend fun mint(key: String, channelLogin: String, playerType: String, oauthToken: String?, nowMs: Long): MasterPlaylistResult? {
+        var master: MasterPlaylistResult? = null
         var failed = false
         try {
             // A rescue's label ("embed" + FRESH) is a fresh session of the plain type.
-            master = attempt { streamResolver.resolveMasterPlaylist(channelLogin, oauthToken, playerType.removeSuffix(FRESH)).rawContent }
+            master = attempt { streamResolver.resolveMasterPlaylist(channelLogin, oauthToken, playerType.removeSuffix(FRESH)) }
+                ?.takeIf { it.variants.isNotEmpty() }
             failed = master == null
         } finally {
             // Also on cancellation, so a shut-down mint is not waited on forever.
@@ -321,28 +388,9 @@ class BackupStreamResolver(
         }
     }
 
-    private suspend fun invalidate(channelLogin: String, playerType: String) {
-        cacheLock.withLock { masterCache.remove("$channelLogin|$playerType") }
-    }
-
-    /**
-     * The clean answers in so far, by preference. Written by attempts that can
-     * run on other threads (the caller's dispatcher may be a pool) and read by
-     * the refresh once its budget runs out, without an await to order the two.
-     */
-    private class Answers(size: Int) {
-        private val byPreference = arrayOfNulls<BackupResult>(size)
-
-        /** At least one session answered with an ad (rather than only errors or timeouts). */
-        @Volatile var sawAd = false
-
-        @Synchronized
-        fun set(index: Int, answer: BackupResult) {
-            byPreference[index] = answer
-        }
-
-        @Synchronized
-        fun best(): BackupResult? = byPreference.firstOrNull { it != null }
+    private suspend fun invalidate(channelLogin: String, playerType: String, master: MasterPlaylistResult) {
+        val key = "$channelLogin|$playerType"
+        cacheLock.withLock { if (masterCache[key]?.master === master) masterCache.remove(key) }
     }
 
     data class BackupResult(
@@ -350,9 +398,18 @@ class BackupStreamResolver(
         val mediaPlaylist: String,
         /** Which session of [playerType] answered; changes when the type is minted afresh. */
         val session: String = playerType,
+        /** Only a matching rendition can replace the primary past the end of the break. */
+        val exactMatch: Boolean = true,
     )
 
     companion object {
+        private const val QUALITY_GRACE_MS = 250L
+        private const val STARTUP_BUDGET_MS = 500L
+        private val VIDEO_ORDER = compareBy<PlaylistVariant>(
+            { it.quality != StreamQuality.AUDIO_ONLY }, { HlsMasterParser.pixelCount(it.resolution) },
+            { it.frameRate }, { it.bandwidth },
+        )
+
         /** The backup order every app ships with (see the constructor). */
         val DEFAULT_BACKUP_PLAYER_TYPES: List<String> = PlayerTypeOrder.BACKUPS
 

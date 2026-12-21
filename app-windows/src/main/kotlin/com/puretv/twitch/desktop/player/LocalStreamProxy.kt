@@ -205,15 +205,16 @@ class LocalStreamProxy(
 
         /**
          * Whether a master playlist's `#EXT-X-STREAM-INF` line is the rendition for [quality].
-         * By name first (VIDEO="720p60"), then by height: Twitch names its top rendition
+         * Use the advertised height when present. Twitch names its top rendition
          * "chunked" (Source) even when it is the 1080p60 one, so on most channels a 1080p60
          * pick matched nothing by name, VLC got every rendition, and it started at 160p and
          * climbed, rebuilding its video output at each step.
          */
         internal fun variantMatches(streamInf: String, quality: StreamQuality): Boolean {
             val name = hlsAttr(streamInf, "VIDEO")
-            if (name.isNotBlank() && StreamQuality.fromVariantName(name) == quality) return true
-            val height = hlsAttr(streamInf, "RESOLUTION").substringAfter('x', "").toIntOrNull() ?: return false
+            if (quality == StreamQuality.SOURCE) return name.equals("chunked", ignoreCase = true)
+            val height = hlsAttr(streamInf, "RESOLUTION").substringAfter('x', "").toIntOrNull()
+                ?: return name.isNotBlank() && StreamQuality.fromVariantName(name) == quality
             return when (quality) {
                 StreamQuality.P1080P60 -> height == 1080
                 StreamQuality.P720P60 -> height == 720
@@ -226,9 +227,7 @@ class LocalStreamProxy(
         /**
          * Which of a master playlist's `#EXT-X-STREAM-INF` lines plays [quality], by index,
          * or null when there is nothing to choose from.
-         *  - Source: the "chunked" rendition when Twitch names one, otherwise the highest
-         *    bandwidth (many channels name their top rendition "1080p60", and Twitch may
-         *    list 360p first).
+         *  - Source: the largest picture, then frame rate. Prefer "chunked" on a tie.
          *  - A height (1080p60 ... 360p): that rendition (see [variantMatches]); when the
          *    channel has none, the nearest one below it, else the lowest above it.
          *  - Anything else (Auto, audio only): null, the caller keeps its own handling.
@@ -237,19 +236,26 @@ class LocalStreamProxy(
             if (streamInfs.isEmpty()) return null
             fun height(line: String) = hlsAttr(line, "RESOLUTION").substringAfter('x', "").toIntOrNull() ?: 0
             fun bandwidth(line: String) = hlsAttr(line, "BANDWIDTH").toLongOrNull() ?: 0L
+            val best = compareBy<Int>(
+                { height(streamInfs[it]) },
+                { hlsAttr(streamInfs[it], "FRAME-RATE").toDoubleOrNull() ?: 0.0 },
+                { variantMatches(streamInfs[it], StreamQuality.SOURCE) },
+                { bandwidth(streamInfs[it]) },
+            )
             val wanted = when (quality) {
-                StreamQuality.SOURCE -> return streamInfs.indexOfFirst { hlsAttr(it, "VIDEO").equals("chunked", ignoreCase = true) }
-                    .takeIf { it >= 0 } ?: streamInfs.indices.maxByOrNull { bandwidth(streamInfs[it]) }
+                StreamQuality.SOURCE -> return streamInfs.indices.maxWithOrNull(best)
                 StreamQuality.P1080P60 -> 1080
                 StreamQuality.P720P60 -> 720
                 StreamQuality.P480P -> 480
                 StreamQuality.P360P -> 360
                 else -> return null
             }
-            streamInfs.indexOfFirst { variantMatches(it, quality) }.takeIf { it >= 0 }?.let { return it }
+            streamInfs.indices.filter { variantMatches(streamInfs[it], quality) }.maxWithOrNull(best)?.let { return it }
             val video = streamInfs.indices.filter { height(streamInfs[it]) > 0 }
-            return video.filter { height(streamInfs[it]) <= wanted }.maxByOrNull { height(streamInfs[it]) * 10_000_000L + bandwidth(streamInfs[it]) }
-                ?: video.minByOrNull { height(streamInfs[it]) }
+            val ceiling = video.filter { height(streamInfs[it]) <= wanted }
+            if (ceiling.isNotEmpty()) return ceiling.maxWithOrNull(best)
+            val lowest = video.minOfOrNull { height(streamInfs[it]) } ?: return null
+            return video.filter { height(streamInfs[it]) == lowest }.maxWithOrNull(best)
         }
 
         // Fixed, so a second launch finds it busy (see SingleInstance). The property is only
@@ -555,7 +561,8 @@ class LocalStreamProxy(
                     // from a tile that was just closed cannot bring the channel back to life.
                     if (capHeight == null) adBlockEngine.claimChannel(channel)
                     runCatching {
-                        val playable = playableStreamCache.get(channel)
+                        val requestQuality = if (capHeight != null && capHeight <= 720) StreamQuality.P720P60 else quality
+                        val playable = playableStreamCache.get(channel, requestQuality)
                         // Mint the backup sessions while VLC is still reading the master,
                         // so a pre-roll on the first media playlist finds them ready.
                         backupStreamResolver.prewarm(channel, System.currentTimeMillis())
@@ -1110,13 +1117,13 @@ class LocalStreamProxy(
             "last_master_failure": ${snap(failure)},
             "last_variant": ${snap(lastVariant.get())},
             "notes": [
-                "variant_backup_swaps > 0 means a stitched ad was detected and a clean same-quality backup playlist was served.",
+                "variant_backup_swaps counts clean backup refreshes, including temporary quality fallbacks and session failover.",
                 "variant_sequence_normalizations > 0 means backup/primary HLS session timelines were mapped onto one continuous VLC timeline; this prevents ad-transition freezes.",
                 "variant_timeline_segments_trimmed > 0 means overlapping backup segments were removed to keep the served timeline monotonic.",
                 "variant_ad_segments_stripped > 0 means every backup player type was also showing the ad, so ad segments were removed and HLS sequence metadata was repaired.",
                 "prefetch_refused > 0 means a low-latency prefetch hint turned out to be an ad segment (or was never confirmed) and the player skipped it instead of playing it.",
                 "variant_fetches grows at roughly 1/sec per active stream once VLC settles, since live variants refresh every 2s.",
-                "the primary stream is resolved with playerType='${StreamResolver.PRIMARY_PLAYER_TYPE}', which Twitch targets with far fewer ads than the default 'site' web player, so many streams never trigger a swap at all."
+                "the primary stream starts with playerType='${StreamResolver.PRIMARY_PLAYER_TYPE}'. If it falls short of full HD, a clean higher resolution can be selected at startup."
             ]
         }
         """.trimIndent()

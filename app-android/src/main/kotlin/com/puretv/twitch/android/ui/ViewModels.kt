@@ -903,7 +903,7 @@ class StreamViewModel(
      */
     private suspend fun resolvePlayable() {
         _state.update { it.copy(playbackError = null) }
-        runCatchingCancellable { playableStreamCache.get(channelLogin) }
+        runCatchingCancellable { playableStreamCache.get(channelLogin, _state.value.quality) }
             .onSuccess { playable ->
                 openTiming.mark("playable_url")
                 val lowLatency = settingsStore.flow.first().lowLatencyMode

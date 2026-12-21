@@ -90,7 +90,7 @@ class MediaPlaylistCleaner(
      * the player's retry, on different threads), so each field is volatile.
      */
     private class VariantState {
-        /** The backup player type being served, kept until it shows an ad or fails. */
+        /** Only a matching rendition stays selected across refreshes. */
         @Volatile var stickyBackup: String? = null
         /** The session the last refresh was served from ([PRIMARY_SESSION] or a backup session, see [BackupStreamResolver.BackupResult.session]). */
         @Volatile var lastSource: String? = null
@@ -128,6 +128,8 @@ class MediaPlaylistCleaner(
         val segmentsTrimmed: Int = 0,
         /** How much of the upstream window was ad, before any swap or strip. */
         val verdict: AdVerdict = AdVerdict.CLEAN,
+        /** True when the clean backup could not match the requested resolution or frame rate. */
+        val qualityFallback: Boolean = false,
     )
 
     /** Per-refresh inputs that do not change while a refresh is held. */
@@ -202,7 +204,7 @@ class MediaPlaylistCleaner(
         val backup = state.stickyBackup?.let { resolveBackup(channelLogin, quality, fullWindowBudgetMs, only = it) }
             ?: resolveBackup(channelLogin, quality, fullWindowBudgetMs, only = null)
             ?: return null.also { state.stickyBackup = null }
-        state.stickyBackup = backup.playerType
+        state.stickyBackup = backup.playerType.takeIf { backup.exactMatch }
         val result = backupResult(backup, refresh, AdVerdict.CLEAN)
         state.lastSource = backup.session
         state.lastVerdict = AdVerdict.CLEAN
@@ -225,14 +227,14 @@ class MediaPlaylistCleaner(
             else -> adBlockEngine.classify(raw).takeUnless { it == AdVerdict.CLEAN } ?: AdVerdict.PARTIAL
         }
 
-        // Once a backup is serving, stay on it until it shows an ad or fails,
-        // even after the primary is clean again. Its live edge can sit a few
-        // seconds from the primary's, and every switch back and forth was a
-        // jump the player could see.
+        // Keep a matching backup to avoid jumping between different live edges.
+        // A lower rendition only bridges the break. Recheck the other sessions
+        // on the next refresh, or go straight back to the clean primary.
         val sticky = state.stickyBackup
         if (sticky != null && !channelLogin.isNullOrBlank() && quality != null) {
             val kept = resolveBackup(channelLogin, quality, if (verdict == AdVerdict.FULL) fullWindowBudgetMs else partialWindowBudgetMs, sticky)
-            if (kept != null) return backupResult(kept, refresh, verdict)
+            // A fresh mint of the same player type can lose the rendition.
+            if (kept?.exactMatch == true) return backupResult(kept, refresh, verdict)
             state.stickyBackup = null
         }
 
@@ -248,7 +250,7 @@ class MediaPlaylistCleaner(
             val budget = if (firstEntry || verdict == AdVerdict.FULL) fullWindowBudgetMs else partialWindowBudgetMs
             val backup = resolveBackup(channelLogin, quality, budget, only = null)
             if (backup != null) {
-                state.stickyBackup = backup.playerType
+                state.stickyBackup = backup.playerType.takeIf { backup.exactMatch }
                 return backupResult(backup, refresh, verdict)
             }
         }
@@ -300,6 +302,7 @@ class MediaPlaylistCleaner(
             Strategy.BACKUP,
             backupPlayerType = backup.playerType,
             backupSession = backup.session,
+            qualityFallback = !backup.exactMatch,
             verdict = verdict,
         )
     }

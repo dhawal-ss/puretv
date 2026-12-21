@@ -1330,7 +1330,7 @@ class StreamViewModel(
         // A flip while this was resolving moved on to another channel: its answer is stale.
         val login = currentLogin
         _state.update { it.copy(playbackError = null) }
-        runCatchingCancellable { playableStreamCache.get(login) }
+        runCatchingCancellable { playableStreamCache.get(login, _state.value.quality ?: StreamQuality.AUTO) }
             .onSuccess { playable ->
                 if (login != currentLogin) return
                 openTiming.mark("playable_url")

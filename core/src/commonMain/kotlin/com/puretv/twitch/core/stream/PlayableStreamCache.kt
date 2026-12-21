@@ -1,5 +1,9 @@
 package com.puretv.twitch.core.stream
 
+import com.puretv.twitch.core.adblock.BackupStreamResolver
+import com.puretv.twitch.core.adblock.attempt
+import com.puretv.twitch.core.model.StreamQuality
+import io.ktor.util.date.GMTDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -33,8 +37,11 @@ class PlayableStreamCache(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val ttl: Duration = 60.seconds,
     private val maxEntries: Int = 8,
+    private val backups: BackupStreamResolver? = null,
 ) {
-    private class Entry(val result: Deferred<MasterPlaylistResult>, val createdAt: TimeMark)
+    private class Entry(val result: Deferred<MasterPlaylistResult>, val createdAt: TimeMark) {
+        var checked: Deferred<MasterPlaylistResult>? = null
+    }
 
     private class Body(val content: String, val fetchedAt: TimeMark)
 
@@ -44,14 +51,33 @@ class PlayableStreamCache(
     private val bodies = LinkedHashMap<String, Body>()
 
     /** Resolves [channelLogin], reusing a fresh or in-flight resolution when there is one. */
-    suspend fun get(channelLogin: String): MasterPlaylistResult {
-        val entry = entryFor(channelLogin.lowercase())
+    suspend fun get(channelLogin: String, quality: StreamQuality = StreamQuality.AUTO): MasterPlaylistResult {
+        val key = channelLogin.lowercase()
+        val entry = entryFor(key)
         return try {
-            entry.result.await()
+            val primary = entry.result.await()
+            when (quality) {
+                StreamQuality.AUTO, StreamQuality.SOURCE, StreamQuality.P1080P60 ->
+                    checkedMaster(key, entry, primary).await()
+                else -> primary
+            }
         } catch (e: Throwable) {
-            forget(channelLogin.lowercase(), entry)
+            if (entry.result.isCancelled) forget(key, entry)
             throw e
         }
+    }
+
+    // Hover/focus still costs just one session. Only actual playback checks the
+    // backup ladders, once per cached primary even with concurrent players.
+    @Synchronized
+    private fun checkedMaster(key: String, entry: Entry, primary: MasterPlaylistResult): Deferred<MasterPlaylistResult> {
+        val resolver = backups ?: return entry.result
+        return entry.checked ?: scope.async {
+            // An optional upgrade must never turn a playable stream into a failed open.
+            val chosen = attempt { resolver.bestStartupMaster(key, primary, GMTDate().timestamp) } ?: primary
+            if (chosen !== primary) recordBody(chosen)
+            chosen
+        }.also { entry.checked = it }
     }
 
     /** Starts resolving [channelLogin] in the background. Errors are dropped; [get] retries. */

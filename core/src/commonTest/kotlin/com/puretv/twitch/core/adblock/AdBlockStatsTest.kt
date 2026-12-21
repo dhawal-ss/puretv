@@ -11,7 +11,7 @@ class AdBlockStatsTest {
     @Test fun countsWhatTheBlockerDid() {
         val stats = AdBlockStats()
         stats.record(Result("a", Strategy.CLEAN))
-        stats.record(Result("a", Strategy.BACKUP, backupPlayerType = "frontpage", verdict = AdVerdict.FULL))
+        stats.record(Result("a", Strategy.BACKUP, backupPlayerType = "frontpage", verdict = AdVerdict.FULL, qualityFallback = true))
         stats.record(Result("a", Strategy.BACKUP, backupPlayerType = "embed" + BackupStreamResolver.FRESH, verdict = AdVerdict.FULL))
         stats.record(Result("a", Strategy.STRIP, adSegmentsRemoved = 3, verdict = AdVerdict.PARTIAL))
         stats.record(Result("a", Strategy.STRIP, adSegmentsRemoved = 2, heldMs = 12_000, verdict = AdVerdict.FULL))
@@ -20,6 +20,7 @@ class AdBlockStatsTest {
         assertEquals(6, s.refreshes)
         assertEquals(5, s.adRefreshes)
         assertEquals(2, s.backupServed)
+        assertEquals(1, s.qualityFallbacks)
         assertEquals(1, s.rescued)
         assertEquals(2, s.stripped)
         assertEquals(5, s.adSegmentsRemoved)

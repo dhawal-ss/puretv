@@ -102,6 +102,32 @@ class BackupContinuityTest {
     }
 
     @Test
+    fun aLowerRenditionOnlyBridgesTheBreakAndReturnsOnTheSameTimeline() = runTest {
+        val cleaner = cleaner()
+        val source = MediaPlaylistCleaner.VariantQuality("1920x1080", 60.0)
+        cleaner.clean(variantUrl, window(99, "p"), "somechannel", source)
+        backupMedia = window(100, "b")
+        val bridge = cleaner.clean(variantUrl, window(100, "p", adFrom = 102), "somechannel", source)
+        assertEquals("frontpage", bridge.backupPlayerType)
+        assertTrue(bridge.qualityFallback)
+        backupMedia = window(101, "b")
+        val restored = cleaner.clean(variantUrl, window(101, "p"), "somechannel", source)
+        assertEquals(MediaPlaylistCleaner.Strategy.CLEAN, restored.strategy)
+        assertTrue("/p/104.ts" in restored.content, restored.content)
+        assertTrue("#EXT-X-DISCONTINUITY" in restored.content, restored.content)
+    }
+
+    @Test
+    fun aLowerFailoverDoesNotPinPlaybackOnceThePrimaryRecovers() = runTest {
+        val cleaner = cleaner()
+        val source = MediaPlaylistCleaner.VariantQuality("1920x1080", 60.0)
+        backupMedia = window(100, "b")
+        assertEquals("frontpage", cleaner.failover(variantUrl, "somechannel", source)?.backupPlayerType)
+        val restored = cleaner.clean(variantUrl, window(101, "p"), "somechannel", source)
+        assertEquals(MediaPlaylistCleaner.Strategy.CLEAN, restored.strategy)
+    }
+
+    @Test
     fun aReMintedSessionOfTheSameBackupTypeIsMarkedAsASwitch() = runTest {
         val cleaner = cleaner()
         backupMedia = window(first = 100, session = "b1")

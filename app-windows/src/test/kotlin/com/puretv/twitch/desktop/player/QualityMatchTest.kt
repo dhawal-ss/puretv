@@ -39,7 +39,19 @@ class QualityMatchTest {
         """#EXT-X-STREAM-INF:BANDWIDTH=1327200,RESOLUTION=852x480,VIDEO="480p30",FRAME-RATE=30.000""",
     )
 
-    @Test fun sourceIsTheHighestBandwidthWhenNothingIsNamedChunked() {
+    @Test fun sourcePrefersResolutionOverMisleadingNamesAndBitrates() {
+        val misleading = p720.replace("720p60", "chunked").replace("3422999", "9500000")
+        val hd = source1080.replace("chunked", "1080p60")
+        assertEquals(1, LocalStreamProxy.chooseVariant(listOf(misleading, hd), StreamQuality.SOURCE))
+        assertEquals(1, LocalStreamProxy.chooseVariant(listOf(misleading.replace("chunked", "1080p60"), hd), StreamQuality.P1080P60))
+    }
+
+    @Test fun fixedQualityPrefers60fpsOverAnEarlier30fpsAtTheSameHeight() {
+        val variants = listOf(source1080.replace("60.000", "30.000"), source1080)
+        assertEquals(1, LocalStreamProxy.chooseVariant(variants, StreamQuality.P1080P60))
+    }
+
+    @Test fun sourceFindsTheHighestResolutionWhenNothingIsNamedChunked() {
         assertEquals(2, LocalStreamProxy.chooseVariant(noChunked, StreamQuality.SOURCE))
     }
 

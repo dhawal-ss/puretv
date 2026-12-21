@@ -23,11 +23,13 @@ class AdBlockStats {
         val heldMs: Long,
         val longestHeldMs: Long,
         val failed: Int,
+        val qualityFallbacks: Int,
     )
 
     private var refreshes = 0
     private var adRefreshes = 0
     private var backupServed = 0
+    private var qualityFallbacks = 0
     private var rescued = 0
     private var stripped = 0
     private var adSegmentsRemoved = 0
@@ -46,6 +48,7 @@ class AdBlockStats {
         when (result.strategy) {
             MediaPlaylistCleaner.Strategy.BACKUP -> {
                 backupServed++
+                if (result.qualityFallback) qualityFallbacks++
                 if (result.backupPlayerType?.endsWith(BackupStreamResolver.FRESH) == true) rescued++
             }
             MediaPlaylistCleaner.Strategy.STRIP -> {
@@ -63,11 +66,12 @@ class AdBlockStats {
     }
 
     @Synchronized
-    fun snapshot() = Snapshot(refreshes, adRefreshes, backupServed, rescued, stripped, adSegmentsRemoved, heldRefreshes, heldMs, longestHeldMs, failed)
+    fun snapshot() = Snapshot(refreshes, adRefreshes, backupServed, rescued, stripped, adSegmentsRemoved, heldRefreshes, heldMs, longestHeldMs, failed, qualityFallbacks)
 
     @Synchronized
     fun reset() {
         refreshes = 0; adRefreshes = 0; backupServed = 0; rescued = 0; stripped = 0
+        qualityFallbacks = 0
         adSegmentsRemoved = 0; heldRefreshes = 0; heldMs = 0; longestHeldMs = 0; failed = 0
     }
 
@@ -77,7 +81,7 @@ class AdBlockStats {
         if (s.refreshes == 0) return "no playlist refreshed yet"
         return buildString {
             appendLine("playlist refreshes ${s.refreshes}, with an ad ${s.adRefreshes}")
-            appendLine("clean backup served ${s.backupServed} (fresh session ${s.rescued}), ad cut out ${s.stripped} (${s.adSegmentsRemoved} segments)")
+            appendLine("clean backup served ${s.backupServed} (fresh session ${s.rescued}, quality fallback ${s.qualityFallbacks}), ad cut out ${s.stripped} (${s.adSegmentsRemoved} segments)")
             append("held ${s.heldRefreshes} refreshes, ${s.heldMs / 1000} s in all, longest ${s.longestHeldMs / 1000} s; failed ${s.failed}")
         }
     }

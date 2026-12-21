@@ -16,6 +16,23 @@ import kotlin.test.assertTrue
 class BackupVariantSelectionTest {
 
     @Test
+    fun anUnlabelledAudioRenditionCannotWinAVideoRequest() {
+        val audio = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=160000,CODECS=\"mp4a.40.2\"\nhttps://cdn.example/audio.m3u8"
+        assertNull(HlsMasterParser.selectVariantUrl(audio, "1920x1080", 60.0))
+        assertEquals("https://cdn.example/audio.m3u8", HlsMasterParser.selectVariantUrl(audio, "", 0.0))
+    }
+
+    @Test
+    fun matchingFrameRateWinsOverHigherBitrateAndPlaylistOrder() {
+        val extra = "#EXT-X-STREAM-INF:BANDWIDTH=7000000,RESOLUTION=1920x1080,FRAME-RATE=30.0,VIDEO=\"chunked\"\n" +
+            "https://cdn.example/1080p30.m3u8\n"
+        val master = MASTER.replace("#EXTM3U\n", "#EXTM3U\n$extra")
+        assertEquals("https://cdn.example/1080p60.m3u8", HlsMasterParser.selectVariantUrl(master, "1920x1080", 59.94))
+        assertEquals("https://cdn.example/1080p60.m3u8", HlsMasterParser.selectVariantUrl(master, "1920x1080", 0.0))
+        assertEquals("https://cdn.example/1080p30.m3u8", HlsMasterParser.selectVariantUrl(master, "1920x1080", 30.0))
+    }
+
+    @Test
     fun picksExactResolutionAndFrameRate() {
         val url = HlsMasterParser.selectVariantUrl(MASTER, targetResolution = "1920x1080", targetFrameRate = 60.0)
         assertEquals("https://cdn.example/1080p60.m3u8", url)

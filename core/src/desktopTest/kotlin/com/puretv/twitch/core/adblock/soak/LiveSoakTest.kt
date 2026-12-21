@@ -147,6 +147,7 @@ class LiveSoakTest {
                 .maxWithOrNull(compareBy({ pixels(it.resolution) }, { it.frameRate }))
                 ?: run { report.log("$login: no video variant"); delay(30_000); return }
             val quality = MediaPlaylistCleaner.VariantQuality(variant.resolution, variant.frameRate)
+            report.log("$login: ${variant.resolution}@${variant.frameRate}")
             val stats = report.sessionOpened(login)
             val player = LivePlayer()
             val sessionEnd = minOf(endAt, System.currentTimeMillis() + SESSION_MINUTES * 60_000L)
@@ -240,8 +241,9 @@ class LiveSoakTest {
             for (type in ENTRY_TYPES) {
                 val outcome = runCatching {
                     val m = resolver.resolveMasterPlaylist(login, null, type)
-                    val v = m.variants.filter { it.resolution.contains('x') }
-                        .maxByOrNull { pixels(it.resolution) } ?: return@runCatching null
+                    val video = m.variants.filter { it.resolution.contains('x') }
+                    val v = video.maxByOrNull { pixels(it.resolution) } ?: return@runCatching null
+                    report.log("entry $i $type " + video.joinToString { "${it.resolution}@${it.frameRate}" })
                     val body = withTimeoutOrNull(5_000) { runCatching { http.get(v.url).bodyAsText() }.getOrNull() }
                         ?: return@runCatching null
                     Oracle.windowHasAd(body) to v.resolution
@@ -417,6 +419,8 @@ class LiveSoakTest {
         val preRolls = AtomicInteger()
         val refreshes = AtomicInteger()
         val adRefreshes = AtomicInteger()
+        val backupRefreshes = AtomicInteger()
+        val qualityFallbacks = AtomicInteger()
         val leakedSegments = AtomicInteger()
         val leakRefreshes = AtomicInteger()
         val strategies = ConcurrentHashMap<String, AtomicInteger>()
@@ -442,6 +446,8 @@ class LiveSoakTest {
 
         fun refresh(s: SessionStats, raw: String, r: MediaPlaylistCleaner.Result, leaked: Set<String>, first: Boolean, upstreamAd: Boolean) {
             refreshes.incrementAndGet()
+            if (r.strategy == MediaPlaylistCleaner.Strategy.BACKUP) backupRefreshes.incrementAndGet()
+            if (r.qualityFallback) qualityFallbacks.incrementAndGet()
             if (upstreamAd) {
                 adRefreshes.incrementAndGet()
                 if (first) preRolls.incrementAndGet()
@@ -511,6 +517,7 @@ class LiveSoakTest {
                     (if (podCount > 0) " (${cleanPods * 100 / podCount}%)" else ""))
                 appendLine("leaked ad segments ${leakedSegments.get()} in ${leakRefreshes.get()} refreshes")
                 appendLine("strategies on ad refreshes: ${strategies.mapValues { it.value.get() }}")
+                appendLine("backup refreshes ${backupRefreshes.get()}, quality fallbacks ${qualityFallbacks.get()}")
                 appendLine("time held ${heldMs.get() / 1000}s; player stalled ${stalls.get() / 1000}s in all, longest ${longestStall.get() / 1000}s")
                 if (podCount > 0) {
                     val stalled = podStats.map { it[1] / 1000 }.sorted()
